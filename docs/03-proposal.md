@@ -200,7 +200,7 @@ desktop 当前没有选择旧 `dsh-multiagent`；web 选择了。安装时检测
 
 已确认组合：**方案 A；ZCode 3.18.2 为基线；保留官方 Team，actor 不自动加入团队；工作流信息结构和交互对齐 ZCode，外部控件适配 dsh。**
 
-已完成实现：上游核心移植、SQLite journal、模型绑定、continuable actor/ask 驱动、动态 typed submit/nudge、Host RPC 与工具、保存定义基础、受管 sandbox subprocess、用户审批边界、工作流中心与原生 Client slots。验证包括本地 96 项测试、上游 2,148 项测试、构建和类型检查。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装 `dsh-workflow@0.1.0`；检查确认 profile bundle 栈同时包含 `dsh-workflow` 与官方 Agent Team，安装目录含 Host/Client 入口及 skill。当前桌面应用仍在运行，需重启后才能验收运行时加载。桌面 profile 由 Electron 应用管理，CLI 的 `--dump-config` 会拒绝读取该 profile。
+已完成实现：上游核心移植、SQLite journal、模型绑定、continuable actor/ask 驱动、动态 typed submit/nudge、Host RPC 与工具、保存定义基础、受管 sandbox subprocess、用户审批边界、工作流中心与原生 Client slots。验证包括本地 96 项测试、上游 2,148 项测试、构建和类型检查。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装 `dsh-workflow@0.1.0`；检查确认 profile bundle 栈同时包含 `dsh-workflow` 与官方 Agent Team，安装目录含 Host/Client 入口及 skill。当前未检测到运行中的桌面应用，新 bundle 会在下次启动时加载。桌面 profile 由 Electron 应用管理，CLI 的 `--dump-config` 会拒绝读取该 profile。
 
 仍未完成：连接的 dsh Host 集成测试、真实权限/容量/Team 并行验收、restart resume/amend 的完整对照、全部保存参数控件、ZCode 完整图形时间线细节和所有产物类型、桌面实际渲染验收，以及卸载/升级验证。安装期间 CLI 对 profile 中两个 computer-use 插件报告与当前 dsh 版本不兼容；本次未修改这些插件或豁免设置。不得把当前里程碑称作完整复刻。
 
