@@ -104,7 +104,15 @@ export class WorkflowService {
   snapshot(owner:string,id:string){const run=this.assertRun(owner,id);return{...run,meta:this.journal.metadata<Meta>(id),actors:this.journal.listActors(id,{withPersona:false}),nodes:this.journal.listNodes(id,{kinds:'all',withResult:true,limit:1000,maxResultBytes:8*1024*1024}),events:this.journal.listEvents(id,{types:'all',reportItems:{limit:256},limit:4000}),questions:this.journal.questions(id),holes:this.active.get(id)?.engine.openHoles()??[]};}
   list(owner:string){return{cursor:this.sequence(),runs:this.journal.listRuns(owner).map(run=>({...run,scriptText:undefined})),approvals:[...this.approvals.values()].filter(x=>x.owner===owner).map(x=>({id:x.id,createdAt:x.createdAt,name:x.input.prepared.name,script:x.compilation.script,graph:x.input.prepared.meta.graph,maxConcurrency:x.input.prepared.max,route:x.input.prepared.meta.defaultRoute}))};}
   async stop(owner:string,id:string,reason:any='user'){this.assertRun(owner,id);const active=this.active.get(id);if(!active)return{stopped:false};active.controller.abort(reason);await active.done;return{stopped:true};}
-  async resume(parent:Host,id:string){const run=this.assertRun(parent.id,id);if(run.status!=='stopped')throw new Error('Only a stopped workflow can resume');if(this.active.has(id))throw new Error('Workflow is already running');const meta=this.journal.metadata<Meta>(id)!;const compilation=compile(run.scriptText!);if(compilation.hash!==run.scriptHash)throw new Error('Workflow script hash does not match');return this.launch(parent,{compilation,args:run.args??{},meta,name:run.name??'Workflow',max:run.caps.maxConcurrency},id,run.toolCallId,run.resumedFrom,run.resumedFrom?this.importCache(run.resumedFrom):undefined);}
+  async resume(parent:Host,id:string,signal:AbortSignal,confirmed=false){
+    const run=this.assertRun(parent.id,id);if(run.status!=='stopped')throw new Error('Only a stopped workflow can resume');if(this.active.has(id))throw new Error('Workflow is already running');
+    const meta=this.journal.metadata<Meta>(id)!;const compilation=compile(run.scriptText!);if(compilation.hash!==run.scriptHash)throw new Error('Workflow script hash does not match');
+    let prepared={compilation,args:run.args??{},meta,name:run.name??'Workflow',max:run.caps.maxConcurrency};
+    if(!confirmed)prepared=await this.authorize(parent.id,{operation:'resume',run_id:id},prepared,signal);
+    signal.throwIfAborted();
+    const current=this.assertRun(parent.id,id);if(current.status!=='stopped'||this.active.has(id)||current.scriptHash!==run.scriptHash)throw new Error('Workflow changed while resume was awaiting approval; review the current run before trying again');
+    return this.launch(parent,prepared,id,run.toolCallId,run.resumedFrom,run.resumedFrom?this.importCache(run.resumedFrom):undefined);
+  }
   importCache(id:string):ImportedRunCache{
     const actors=new Map();const world=new Map();
     for(const actor of this.journal.listActors(id,{withPersona:true})){
@@ -116,20 +124,33 @@ export class WorkflowService {
     for(const node of this.journal.listNodes(id,{kinds:['world-read','world-run'],withResult:true}))if(node.status==='completed'){const values=world.get(node.inputHash)??[];values.push({inputHash:node.inputHash,kind:node.kind,result:node.result});world.set(node.inputHash,values);}
     return{actors,world};
   }
-  async amend(parent:Host,input:any,signal:AbortSignal){
+  async amend(parent:Host,input:any,signal:AbortSignal,confirmed=false){
     const previous=this.assertRun(parent.id,input.run_id);const live=this.active.get(input.run_id);
-    if(input.script===undefined&&input.path===undefined&&input.subagent_model===undefined&&input.name===undefined&&input.max_concurrency!==undefined&&live){if(!Number.isSafeInteger(input.max_concurrency)||input.max_concurrency<1)throw new Error('Invalid concurrency');const changed=live.engine.setMaxConcurrency(input.max_concurrency);this.publish();return{runId:input.run_id,retuned:changed};}
+    if(input.script===undefined&&input.path===undefined&&input.subagent_model===undefined&&input.name===undefined&&input.max_concurrency!==undefined&&live){
+      if(!Number.isSafeInteger(input.max_concurrency)||input.max_concurrency<1)throw new Error('Invalid concurrency');
+      const prepared={compilation:live.compilation,args:previous.args??{},meta:this.journal.metadata<Meta>(input.run_id)!,name:previous.name??'Workflow',max:input.max_concurrency};
+      if(!confirmed)await this.authorize(parent.id,{...input,operation:'retune'},prepared,signal);
+      signal.throwIfAborted();if(this.active.get(input.run_id)!==live)throw new Error('Workflow finished while the concurrency change was awaiting approval');
+      const changed=live.engine.setMaxConcurrency(input.max_concurrency);this.publish();return{runId:input.run_id,retuned:changed};
+    }
     const old=this.journal.metadata<Meta>(input.run_id)!;const source:LaunchInput={script:input.script??previous.scriptText,name:input.name??previous.name,max_concurrency:input.max_concurrency??previous.caps.maxConcurrency,subagent_model:input.subagent_model};
     if(input.path){delete source.script;source.path=input.path;}
     let prepared=await this.prepare(parent,source);prepared.args=previous.args??{};if(!input.subagent_model)prepared.meta.defaultRoute=old.defaultRoute;
+    if(!confirmed)prepared=await this.authorize(parent.id,{...input,operation:'amend'},prepared,signal);signal.throwIfAborted();
+    const current=this.assertRun(parent.id,input.run_id);if(current.scriptHash!==previous.scriptHash||current.supersededBy!==previous.supersededBy||(this.active.has(input.run_id)&&this.active.get(input.run_id)!==live))throw new Error('Workflow changed while amendment was awaiting approval; review the current run before trying again');
     const id=`dwfrun-${randomUUID()}`;if(live)await this.stop(parent.id,input.run_id,{superseded:id});
     return this.launch(parent,prepared,id,undefined,input.run_id,this.importCache(input.run_id));
   }
-  async fill(parent:Host,id:string,name:string,body:string){
-    this.assertRun(parent.id,id);const active=this.active.get(id);if(!active)throw new Error('Workflow is not active');
+  async fill(parent:Host,id:string,name:string,body:string,signal:AbortSignal,confirmed=false){
+    const previous=this.assertRun(parent.id,id);const active=this.active.get(id);if(!active)throw new Error('Workflow is not active');
+    const previousCompilation=active.compilation;
     const before=collectSites(createWorkflowProgram(active.compilation.script));const hole=before.holes.find(h=>h.name===name||h.id===name);if(!hole)throw new Error('Unknown hole');
     const spliced=spliceHoleBody(active.compilation.script,before,hole.id,body);if(!spliced)throw new Error('Hole is already filled');
-    const next=compile(spliced.text);const after=collectSites(createWorkflowProgram(next.script));const stability=checkSiteStability(before,after,hole.id,spliced.insertedAtLine,spliced.insertedLines);if(!stability.ok)throw new Error(stability.detail);
+    const prepared=await this.prepare(parent,{script:spliced.text,name:previous.name,max_concurrency:previous.caps.maxConcurrency});
+    const next=prepared.compilation;const after=collectSites(createWorkflowProgram(next.script));const stability=checkSiteStability(before,after,hole.id,spliced.insertedAtLine,spliced.insertedLines);if(!stability.ok)throw new Error(stability.detail);
+    if(!confirmed)await this.authorize(parent.id,{operation:'fill-hole',run_id:id,name,body},prepared,signal);
+    signal.throwIfAborted();
+    if(this.active.get(id)!==active||active.compilation!==previousCompilation)throw new Error('Workflow changed while the hole was awaiting approval; review the current run before trying again');
     const result=active.engine.fillHole({siteId:hole.id,code:next.lowered.holeBodies[hole.id],script:{text:next.script,hash:next.hash},askSpecs:next.askSpecs,sitePhases:next.sitePhases,...collectPhaseNames(next.analysis.flow),filledBy:parent.id});
     if(result.ok){active.compilation=next;const meta=this.journal.metadata<Meta>(id)!;meta.graph=boundCausalityGraph(next.analysis.causality!,next.analysis.flow,next.analysis.handoff);this.journal.setMetadata(id,meta);}this.publish();return result;
   }

@@ -200,7 +200,7 @@ desktop 当前没有选择旧 `dsh-multiagent`；web 选择了。安装时检测
 
 已确认组合：**方案 A；ZCode 3.18.2 为基线；保留官方 Team，actor 不自动加入团队；工作流信息结构和交互对齐 ZCode，外部控件适配 dsh。**
 
-已完成实现：上游核心移植、SQLite journal、模型绑定、continuable actor/ask 驱动、动态 typed submit/nudge、Host RPC 与工具、保存定义基础、受管 sandbox subprocess、工作流中心与原生 Client slots。验证包括本地 90 项测试、上游 2,148 项测试、构建和类型检查。
+已完成实现：上游核心移植、SQLite journal、模型绑定、continuable actor/ask 驱动、动态 typed submit/nudge、Host RPC 与工具、保存定义基础、受管 sandbox subprocess、用户审批边界、工作流中心与原生 Client slots。验证包括本地 96 项测试、上游 2,148 项测试、构建和类型检查。
 
 仍未完成：连接的 dsh Host 集成测试、真实权限/容量/Team 并行验收、restart resume/amend 的完整对照、全部保存参数控件、ZCode 完整图形时间线细节和所有产物类型、桌面实际渲染验收、安装/卸载/升级验证。不得把当前里程碑称作完整复刻。
 

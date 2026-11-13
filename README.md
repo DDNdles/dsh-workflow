@@ -10,7 +10,7 @@ ZCode `/workflow` 是内置命令、`dynamic-workflows` skill、TypeScript 编�
 
 移植其独立的编译器与执行核心，编写 dsh 宿主适配层和原生界面，保留官方 Agent Teams。两套编排共用 dsh 子智能体基础设施，但分别管理工作流实例与团队任务。
 
-当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`，以及工作流中心的原生 Client slots。90 项本地测试、2,148 项上游测试、构建和类型检查通过。真实 dsh Host/模型联调及完整 UI/恢复验收尚未完成。
+当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`、用户审批边界，以及工作流中心的原生 Client slots。96 项本地测试、2,148 项上游测试、构建和类型检查通过。真实 dsh Host/模型联调及完整 UI/恢复验收尚未完成。
 
 ## 文档
 

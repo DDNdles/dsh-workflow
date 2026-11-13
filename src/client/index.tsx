@@ -310,8 +310,10 @@ function WorkflowRunTab(props: any) {
   const { value: list, refresh } = useWorkflowList(props.ctx, sessionId);
   const run = list?.runs?.find((item: any) => item.runId === runId);
   const snapshot = useRunSnapshot(props.ctx, sessionId, runId, list?.cursor ?? 0);
-  if (!run) return <div className="dwf-empty"><div><strong>{props.t('runs.select')}</strong>{props.t('source.unavailable')}</div></div>;
-  return <div className="dwf" style={{ padding: 14, boxSizing: 'border-box' }}><RunDetail ctx={props.ctx} sessionId={sessionId} run={run} snapshot={snapshot.value} t={props.t} onChanged={refresh} /></div>;
+  return <div className="dwf" style={{ padding: 14, boxSizing: 'border-box' }}>
+    {(list?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} ctx={props.ctx} sessionId={sessionId} approval={approval} t={props.t} onChanged={refresh} />)}
+    {run ? <RunDetail ctx={props.ctx} sessionId={sessionId} run={run} snapshot={snapshot.value} t={props.t} onChanged={refresh} /> : <div className="dwf-empty"><div><strong>{props.t('runs.select')}</strong>{props.t('source.unavailable')}</div></div>}
+  </div>;
 }
 
 function WorkflowTabTitle(props: any) {
