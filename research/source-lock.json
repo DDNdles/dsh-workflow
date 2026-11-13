@@ -69,7 +69,14 @@
     "installedArchiveInspection": true,
     "versionTagComparison": true,
     "pluginImplemented": true,
-    "profileModified": false,
+    "profileModified": true,
+    "installation": {
+      "profile": "desktop",
+      "package": "dsh-workflow@0.1.0",
+      "method": "dsh plugin --profile desktop add file:<workspace>",
+      "packageFilesVerified": true,
+      "runtimeActivationVerified": false
+    },
     "modelTaskExecuted": false,
     "localTestsPassed": true,
     "upstreamTestsPassed": true,
