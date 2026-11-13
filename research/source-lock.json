@@ -2,7 +2,8 @@
   "schemaVersion": 1,
   "observedDate": "2026-11-13",
   "userTimeZone": "Asia/Shanghai",
-  "status": "research-only-awaiting-user-confirmation",
+  "status": "implementation-approved-option-a-latest-open-source",
+  "implementationBaseline": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
   "upstream": [
     {
       "name": "ZCode",
@@ -13,7 +14,7 @@
       "license": "Apache-2.0"
     },
     {
-      "name": "ZCode-local-version-baseline",
+      "name": "ZCode-installed-version-reference",
       "url": "https://github.com/zai-org/ZCode",
       "tag": "v3.17.2",
       "revision": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
@@ -67,9 +68,12 @@
     "upstreamClones": true,
     "installedArchiveInspection": true,
     "versionTagComparison": true,
-    "pluginImplemented": false,
+    "pluginImplemented": true,
     "profileModified": false,
     "modelTaskExecuted": false,
+    "localTestsPassed": true,
+    "upstreamTestsPassed": true,
+    "hostIntegrationTested": false,
     "runtimeParityTested": false,
     "uiParityTested": false
   }

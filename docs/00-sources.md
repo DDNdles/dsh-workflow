@@ -11,7 +11,7 @@
 | dsh Node | `24.21.0` | `resources/runtime/versions.json` 与用户 runtime 元数据 |
 | 本机 ZCode | `3.17.2` | ASAR 根 `package.json`；EXE 产品版本 `3.17.2.9661` |
 | ZCode 对应源码 | `v3.17.2`，`a9fe401eede6e6e5e01be9048679c206fe6f02d9` | 官方 tag，独立只读用途工作树 |
-| ZCode 主分支 | `fec975905a2abd4c07e35c40d51fa097a2258ec9` | 采集时最新提交说明为 sync source v3.18.2 |
+| ZCode 实现基线 | `3.18.2`，`fec975905a2abd4c07e35c40d51fa097a2258ec9` | 用户确认的最新开源版基线，源码位于 `.research/ZCode/` |
 | 官方插件市场 | `326805e8e6f7249fdec9c98f3478be468c14a064` | `zai-org/zcode-plugins` |
 | 本机旧自定义插件 | `dsh-multiagent 0.1.0` | web profile manifest 与插件文件 |
 
@@ -54,7 +54,7 @@ ZCode 本机 ASAR 是打包后的宿主 JS 和前端 chunks；官方源码已完
 
 ## 4. ZCode 证据索引
 
-以下路径相对 [ZCode v3.17.2](https://github.com/zai-org/ZCode/tree/a9fe401eede6e6e5e01be9048679c206fe6f02d9)，本地位于 `.research/ZCode-v3.17.2/`。
+以下 ZCode 路径以实现基线 commit `fec975905a2abd4c07e35c40d51fa097a2258ec9` 为准，本地位于 `.research/ZCode/`。`.research/ZCode-v3.17.2/` 仅用于本机版本差异核查。
 
 | ID | 路径 | 已核实的内容 |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ ZCode 本机 ASAR 是打包后的宿主 JS 和前端 chunks；官方源码已完
 | Z17 | `docs/dynamic-workflow/transcript-and-notifications.md` | 通知、摘要、子代理转录、完成卡 |
 | Z18 | `packages/ui/package.json` | React 19、Zustand、Radix、Tailwind 等 UI 依赖 |
 
-主分支与 v3.17.2 的 workflow 相关差异包括 actor 搜索预算、模型绑定细节、UI 动画及 VM 跨 realm 隔离修复。运行时修复见主分支 `dynamic-workflow-runtime/src/child-source.ts` 和 `tests/security.test.ts` 的对应 diff；没有在本机安装版上尝试利用。
+实现使用 3.18.2 的 actor 搜索预算、模型绑定、UI 时间线模型和 VM 跨 realm 隔离语义。本机 ZCode 仍为 3.17.2；本插件不会修改该安装版本。VM 隔离相关测试位于上游 `dynamic-workflow-runtime/tests/security.test.ts`。
 
 市场结构证据来自 [zcode-plugins](https://github.com/zai-org/zcode-plugins/tree/326805e8e6f7249fdec9c98f3478be468c14a064)：`AGENTS.md`、`marketplace.json`、`docs/PLUGIN_DEVELOPMENT.md`、`UI_PLUGIN.en.md`。
 
@@ -92,7 +92,7 @@ node scripts/inspect-asar.mjs "$env:LOCALAPPDATA/Programs/ZCode/resources/app.as
 git -C .research/ZCode rev-parse HEAD
 git -C .research/ZCode-v3.17.2 rev-parse HEAD
 git -C .research/zcode-plugins rev-parse HEAD
-git -C .research/ZCode diff v3.17.2 HEAD -- apps/zcode-cli/packages/dynamic-workflow-runtime
+git -C .research/ZCode diff a9fe401eede6e6e5e01be9048679c206fe6f02d9 HEAD -- apps/zcode-cli/packages/dynamic-workflow-runtime
 ```
 
-上游源码均保留其原仓库与许可证。本仓库目前只提交原创调研和提取工具；未来复制 Apache-2.0 / MIT 代码时，需要连同版权、许可证和适用 NOTICE 保留来源与修改记录。
+上游源码均保留其原仓库与许可证。本插件内 vendored 的 Apache-2.0 / MIT 源码附带上游版权头、`LICENSE` 与 `THIRD_PARTY_NOTICES.md`；主机适配代码另行维护，并在后续版本更新时重新比对来源锁。

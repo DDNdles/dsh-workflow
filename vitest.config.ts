@@ -1,0 +1,6 @@
+import {defineConfig} from 'vitest/config';
+import {fileURLToPath} from 'node:url';
+export default defineConfig({
+  resolve:{alias:{'@deepseek-ai/dsh-subagent':fileURLToPath(new URL('./tests/mocks/dsh-subagent.ts',import.meta.url))}},
+  test:{include:['tests/**/*.test.ts'],testTimeout:30000,pool:'forks',maxWorkers:2},
+});

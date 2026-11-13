@@ -6,3 +6,9 @@ node_modules/
 !.env.example
 credentials.json
 *.asar
+dist/
+vendor/**/dist/
+vendor/**/src/compiler/libs.generated.ts
+vendor/**/node_modules/
+.test-data/
+coverage/

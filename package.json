@@ -1,0 +1,87 @@
+{
+  "name": "dsh-workflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZCode dynamic workflows for DeepSeek Harness",
+  "type": "module",
+  "main": "./dist/host/index.js",
+  "exports": {
+    ".": "./dist/host/index.js",
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "dist",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "skills",
+    "vendor/zcode/dynamic-workflow/package.json",
+    "vendor/zcode/dynamic-workflow/dist",
+    "vendor/zcode/dynamic-workflow-runtime/package.json",
+    "vendor/zcode/dynamic-workflow-runtime/dist",
+    "vendor/zcode/presentation",
+    "vendor/zcode/LICENSE",
+    "vendor/zcode/SOURCE.json",
+    "vendor/zcode/UPSTREAM_NOTICE.md",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "vendor/zcode/dynamic-workflow",
+    "vendor/zcode/dynamic-workflow-runtime"
+  ],
+  "scripts": {
+    "vendor": "node scripts/vendor-zcode.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "test:upstream": "vitest run --config vitest.upstream.config.ts",
+    "verify": "npm run build && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@zcode/dynamic-workflow": "file:vendor/zcode/dynamic-workflow",
+    "@zcode/dynamic-workflow-runtime": "file:vendor/zcode/dynamic-workflow-runtime",
+    "fast-glob": "3.3.3",
+    "lucide-react": "0.468.0",
+    "yaml": "^2.8.1",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "18.3.27",
+    "@types/react-dom": "18.3.7",
+    "esbuild": "0.27.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DDNdles/dsh-workflow.git"
+  }
+}
