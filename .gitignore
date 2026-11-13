@@ -1,0 +1,8 @@
+.research/
+node_modules/
+*.log
+.env
+.env.*
+!.env.example
+credentials.json
+*.asar

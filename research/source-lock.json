@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "observedDate": "2026-11-13",
+  "userTimeZone": "Asia/Shanghai",
+  "status": "research-only-awaiting-user-confirmation",
+  "upstream": [
+    {
+      "name": "ZCode",
+      "url": "https://github.com/zai-org/ZCode",
+      "revision": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "sourceVersion": "3.18.2",
+      "path": ".research/ZCode",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "ZCode-local-version-baseline",
+      "url": "https://github.com/zai-org/ZCode",
+      "tag": "v3.17.2",
+      "revision": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+      "path": ".research/ZCode-v3.17.2",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "zcode-plugins",
+      "url": "https://github.com/zai-org/zcode-plugins",
+      "revision": "326805e8e6f7249fdec9c98f3478be468c14a064",
+      "path": ".research/zcode-plugins",
+      "license": "Apache-2.0"
+    }
+  ],
+  "installed": [
+    {
+      "name": "DeepSeek Harness",
+      "version": "0.2.2-rc.1",
+      "buildCommit": "c59d10aff167ad7eefead4b3a9082fb57c8fbfe8",
+      "buildDirty": false,
+      "channel": "nightly",
+      "archivePath": "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/app.asar",
+      "archiveSha256": "5fa8a6b21bceb8f3e99e30efa2270efd0cc773a11e42aa0488f804a64b34e637",
+      "extractedPath": ".research/dsh",
+      "nodeVersion": "24.21.0",
+      "license": "MIT"
+    },
+    {
+      "name": "ZCode",
+      "version": "3.17.2",
+      "executableProductVersion": "3.17.2.9661",
+      "archivePath": "%LOCALAPPDATA%/Programs/ZCode/resources/app.asar",
+      "archiveSha256": "b11a6bc5bb957af5b735701d94452ec6c3119a5d957fb772eb40a3cc94bcb24c",
+      "extractedPath": ".research/zcode-local"
+    },
+    {
+      "name": "dsh-multiagent",
+      "version": "0.1.0",
+      "selectedProfile": "web",
+      "path": "%USERPROFILE%/.dsh/profiles/web/local-plugins/dsh-multiagent",
+      "verified": "manifest-and-source-only"
+    },
+    {
+      "name": "@deepseek-ai/dsh-subagent-codex",
+      "version": "0.2.2-rc.1",
+      "selectedProfile": "desktop",
+      "verified": "profile-manifest-and-package-documentation-only"
+    }
+  ],
+  "verification": {
+    "upstreamClones": true,
+    "installedArchiveInspection": true,
+    "versionTagComparison": true,
+    "pluginImplemented": false,
+    "profileModified": false,
+    "modelTaskExecuted": false,
+    "runtimeParityTested": false,
+    "uiParityTested": false
+  }
+}
