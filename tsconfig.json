@@ -10,7 +10,8 @@
     "jsx": "react-jsx",
     "types": ["node", "react"],
     "allowSyntheticDefaultImports": true,
-    "allowJs": true
+    "allowJs": true,
+    "resolveJsonModule": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

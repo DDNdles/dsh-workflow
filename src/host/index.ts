@@ -5,11 +5,12 @@ import Schema from '@deepseek-ai/schemastery';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { FACADE_DTS } from '@zcode/dynamic-workflow';
-import { parse as parseYaml } from 'yaml';
 import { WorkflowService } from './service.js';
+import { WorkflowRpcService } from './rpc.js';
+import { parseSkill } from './skill.js';
 
 export const name='dsh-workflow';
-export const inject=['agents','subagents','sessionPersistence','sessionQuery','ptcRuntime','sandboxPolicy','sandbox','subprocess','workingDirectory','fs','tools','skills','commands','llm','connection'];
+export const inject=['agents','subagents','sessionPersistence','sessionQuery','ptcRuntime','sandboxPolicy','sandbox','subprocess','workingDirectory','fs','tools','skills','commands','llm','typertGateway'];
 export const Config=Schema.object({dataDir:Schema.string().default('')});
 const jsonOutput={schema:{},render:(_args:unknown,value:unknown)=>[{type:'text',text:JSON.stringify(value,null,2)}]};
 
@@ -21,10 +22,9 @@ export async function apply(ctx:any,config:{dataDir?:string}={}){
   const loaded=new Set<string>();
   ctx.on('tools/result',(exec:any,result:any)=>{if(exec.name==='skill'&&exec.arguments?.name==='dynamic-workflows'&&!result.isError&&exec.agent)loaded.add(exec.agent.id);});
   const base=fileURLToPath(new URL('../../',import.meta.url));
-  const skill=await fs.readFile(path.join(base,'skills/dynamic-workflows/SKILL.md'),'utf8');
-  const end=skill.indexOf('\n---',4);const front=parseYaml(skill.slice(4,end));
-  const skillBody=`${skill.slice(end+4)}\n\n## DSH host facade\n\n\`\`\`typescript\n${FACADE_DTS}\n\`\`\`\n\nThis workflow runs inside DeepSeek Harness. Saved definitions use .dsh/workflows. Use skill({name:"dynamic-workflows"}) before writing scripts. The main agent must remain available for workflow notifications, questions and holes.`;
-  ctx.effect(()=>ctx.skills.register({name:'dynamic-workflows',description:front.description,content:skillBody,resourceBase:{kind:'directory',path:path.join(base,'skills/dynamic-workflows')}}));
+  const skill=parseSkill(await fs.readFile(path.join(base,'skills/dynamic-workflows/SKILL.md'),'utf8'));
+  const skillBody=`${skill.body}\n\n## DSH host facade\n\n\`\`\`typescript\n${FACADE_DTS}\n\`\`\`\n\nThis workflow runs inside DeepSeek Harness. Saved definitions use .dsh/workflows. Use skill({name:"dynamic-workflows"}) before writing scripts. The main agent must remain available for workflow notifications, questions and holes.`;
+  ctx.effect(()=>ctx.skills.register({name:'dynamic-workflows',description:skill.description,content:skillBody,resourceBase:{kind:'directory',path:path.join(base,'skills/dynamic-workflows')}}));
   const register=(toolName:string,description:string,properties:Record<string,unknown>,required:string[],operation:(args:any,exec:any)=>Promise<unknown>|unknown,gate=false)=>ctx.effect(()=>ctx.tools.register({name:toolName,description,parameters:{type:'object',properties,required,additionalProperties:false},output:jsonOutput,async execute(args:any,exec:any){if(!exec.agent)throw new Error('Workflow tools require a live DSH session');if(gate&&!loaded.has(exec.agent.id))throw new Error('Load the dynamic-workflows skill before authoring a workflow.');return operation(args,exec);}}));
   const string={type:'string'};
   const run={run_id:{type:'string'}};
@@ -50,7 +50,7 @@ export async function apply(ctx:any,config:{dataDir?:string}={}){
     await agent.followup(createUserMessage({content:[{type:'text',text:`Use skill({name:"dynamic-workflows"}), decide the subagent topology, write a TypeScript script and call CreateWorkflow for this request:\n${rawInput.trim()}\nDo not use the legacy workflow tool. Wait for the user confirmation and handle run notifications.`}]}));
     return{kind:'success'};
   }}));
-  ctx.effect(()=>ctx.connection.rpc.handle('/dsh-workflow',async(endpoint:string,payload:any,signal:AbortSignal,peer:any)=>{
+  new WorkflowRpcService(ctx,async(endpoint:string,payload:any,signal:AbortSignal,peer:any)=>{
     try{
       if(!peer||peer.principal?.kind!=='owner')throw new Error('Workflow UI requires an authenticated owner');
       if(['approve','create','runSaved','stop','resume','amend','fill','answer','save','delete'].includes(endpoint)&&peer.interactions!=='answer')throw new Error('Peer cannot change workflows');
@@ -77,6 +77,5 @@ export async function apply(ctx:any,config:{dataDir?:string}={}){
         default:throw new Error('Unknown workflow operation');
       }return{ok:true,value};
     }catch(error){return{ok:false,error:{code:'workflow/error',message:error instanceof Error?error.message:String(error),details:{}}};}
-  }));
-  return service;
+  });
 }

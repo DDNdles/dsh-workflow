@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Check, ChevronRight, CircleHelp, Code2, ExternalLink, FileText, GitBranch, Play, Plus, RefreshCw, Save, Send, Square, Trash2, Workflow, X } from 'lucide-react';
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
+import en from '../../locale/en.json' with { type: 'json' };
+import zh from '../../locale/zh.json' with { type: 'json' };
+import { flattenDictionary } from './locale.js';
 
 const NS = 'dsh-workflow';
 const PANEL_ID = 'dsh-workflow';
 const TAB_ID = 'dsh-workflow-run';
 const TAB_KIND = 'dshWorkflowRun';
+
+// Package-level dsh.client.inject loads modules; Cordis inject grants service access.
+export const inject = ['connection', 'locale', 'slots', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace'];
 
 const css = `
 .dwf{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:inherit;font-size:13px;line-height:1.45;overflow:hidden}
@@ -20,7 +26,7 @@ const css = `
 type Translator = (key: string, params?: Record<string, unknown>) => string;
 
 function rpc(ctx: any, sessionId: string, endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) {
-  return ctx.connection.rpc.call('/dsh-workflow', endpoint, { sessionId, ...payload }, signal).then((response: any) => {
+  return ctx.connection.rpc.call('/api', 'dshWorkflow/call', { args: { endpoint, payload: { sessionId, ...payload } } }, signal).then((response: any) => {
     if (!response?.ok) throw new Error(response?.error?.message ?? 'Workflow request failed');
     return response.value;
   });
@@ -330,6 +336,7 @@ function WorkflowTurnCard({ ctx, sessionId, t }: any) {
 }
 
 export function apply(ctx: any) {
+  ctx.effect(() => ctx.locale.register(NS, { en: flattenDictionary(en), zh: flattenDictionary(zh) }));
   const t = ctx.locale.bind(NS);
   ctx.effect(() => {
     const style = document.createElement('style');

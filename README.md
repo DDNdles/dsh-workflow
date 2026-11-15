@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 中实现 ZCode Dynamic Workflow。上游功能基线为 ZCode `3.18.2`，提交 `fec975905a2abd4c07e35c40d51fa097a2258ec9`。
 
-当前阶段：**方案 A 已实现可安装版本 0.1.0，并已加入本机 dsh `desktop` profile；须经重启后的真实 Host/UI 验收，暂不宣称完整等价。**
+当前阶段：**方案 A 已实现可安装版本 0.1.0，并已加入本机 dsh `desktop` profile；2026-11-15 已通过真实桌面冷启动、Host 激活和工作流列表读取验收，完整模型执行与恢复验收仍待完成。**
 
 ## 调研结论
 
@@ -10,7 +10,7 @@ ZCode `/workflow` 是内置命令、`dynamic-workflows` skill、TypeScript 编�
 
 移植其独立的编译器与执行核心，编写 dsh 宿主适配层和原生界面，保留官方 Agent Teams。两套编排共用 dsh 子智能体基础设施，但分别管理工作流实例与团队任务。
 
-当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`、用户审批边界，以及工作流中心的原生 Client slots。96 项本地测试、2,148 项上游测试、构建和类型检查通过。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装，profile 依赖栈保留官方 Agent Teams；Host/Client 文件已在安装目录中。桌面应用当前未运行，新 bundle 会在下次启动时加载；真实 Host/模型联调及完整 UI/恢复验收尚未完成。
+当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`、用户审批边界，以及工作流中心的原生 Client slots。105 项本地测试、构建和类型检查通过；此前 2,148 项上游测试通过。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装，profile 依赖栈保留官方 Agent Teams。2026-11-15 修复了 Client 服务注入缺失、Host skill 的 Windows CRLF 解析、入口返回值违反 Cordis 生命周期契约，以及桌面 RPC 通道和翻译注册问题；新增真实 Cordis Host/Client 激活与 Gateway 调用回归测试。已在 dsh `0.2.2-rc.1` 桌面冷启动中确认 Host 为 ACTIVE、Remote 接口已注册，中文工作流面板可读取运行列表。完整模型执行与恢复流程尚未验收。
 
 ## 文档
 
