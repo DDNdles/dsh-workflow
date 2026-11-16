@@ -4,6 +4,8 @@
 
 当前阶段：**方案 A 已实现可安装版本 0.1.0，并已加入本机 dsh `desktop` profile；2026-11-15 已通过真实桌面冷启动、Host 激活和工作流列表读取验收，完整模型执行与恢复验收仍待完成。**
 
+2026-11-16 修复打包依赖缺陷：vendored `@zcode/dynamic-workflow` 运行时依赖 `typescript`，但此前只作为 workspace/开发依赖，未随 dsh profile 安装，桌面端 Host 入口启动时报 `ERR_MODULE_NOT_FOUND: Cannot find package 'typescript'`，导致整个插件 entry 不激活；现已将 `typescript` 提升为直接依赖。
+
 ## 调研结论
 
 ZCode `/workflow` 是内置命令、`dynamic-workflows` skill、TypeScript 编译分析器、持久化执行引擎、宿主驱动与前端的组合，不是插件市场中一个可以直接复制的普通 skill。
