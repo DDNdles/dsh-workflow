@@ -11,4 +11,8 @@ vendor/**/dist/
 vendor/**/src/compiler/libs.generated.ts
 vendor/**/node_modules/
 .test-data/
+.tmp-upstream/
+.tmp-install/
 coverage/
+.dsh/workflow-drafts/
+.zcode/

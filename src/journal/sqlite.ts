@@ -8,6 +8,8 @@ const decode = <T>(row: unknown): T | undefined => row ? JSON.parse((row as { da
 
 export class SqliteJournal implements JournalStorePort {
   readonly db: DatabaseSync;
+  /** `DatabaseSync.close()` 第二次抛 ERR_INVALID_STATE；宿主可能重复 dispose，所以这里自己收口。 */
+  private closed = false;
   constructor(filename: string) {
     if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true });
     this.db = new DatabaseSync(filename);
@@ -40,6 +42,32 @@ export class SqliteJournal implements JournalStorePort {
   getRun(id: string) { return decode<RunRecord>(this.db.prepare('SELECT data FROM runs WHERE id=?').get(id)); }
   listRuns(owner?: string, cwd?: string) {
     return this.db.prepare(`SELECT data FROM runs WHERE (? IS NULL OR owner=?) AND (? IS NULL OR cwd=?) ORDER BY rowid DESC`).all(owner ?? null, owner ?? null, cwd ?? null, cwd ?? null).map(row => decode<RunRecord>(row)!);
+  }
+  /**
+   * 非终态的 run（`pending` / `running`）。收敛只在 owner 自己的会话上执行，owner 缺席时
+   * 是全表扫描——调用方必须显式选择要不要那种语义。
+   */
+  listNonTerminalRuns(owner?: string) {
+    return this.db.prepare(`SELECT data FROM runs WHERE (? IS NULL OR owner=?) AND json_extract(data,'$.status') IN ('pending','running') ORDER BY rowid DESC`).all(owner ?? null, owner ?? null).map(row => decode<RunRecord>(row)!);
+  }
+  /** 第一条/最后一条事件的落库时刻；没有事件时 `undefined`（不是 0——0 会被读成「很久以前」）。 */
+  firstEventTime(run: string): number | undefined {
+    const row = this.db.prepare('SELECT min(time) AS value FROM events WHERE run=?').get(run) as { value: number | null };
+    return row.value ?? undefined;
+  }
+  lastEventTime(run: string): number | undefined {
+    const row = this.db.prepare('SELECT max(time) AS value FROM events WHERE run=?').get(run) as { value: number | null };
+    return row.value ?? undefined;
+  }
+  /** 喂给某个预置产物的 report 条目（`kind='report' AND artifact_id=?`），按落库序。 */
+  listArtifactReports(run: string, artifactId: string, options: { limit?: number } = {}): unknown[] {
+    const limit = Math.max(0, options.limit ?? 2147483647);
+    return this.db.prepare(`SELECT data FROM nodes WHERE run=? AND kind='report' AND json_extract(data,'$.artifactId')=? ORDER BY id LIMIT ?`).all(run, artifactId, limit).map(row => decode<NodeRecord>(row)?.result);
+  }
+  /** 按 qid 取一条问题记录；跨 run 的唯一键。 */
+  getQuestion<T = unknown>(id: string): T | undefined {
+    const row = this.db.prepare('SELECT data FROM questions WHERE id=?').get(id);
+    return row ? decode<T>(row) : undefined;
   }
   private update(id: string, mutate: (record: RunRecord) => void) {
     this.transaction(() => { const record = this.getRun(id); if (!record) throw new Error(`Unknown run ${id}`); mutate(record); this.db.prepare('UPDATE runs SET data=? WHERE id=?').run(encode(record), id); });
@@ -109,5 +137,5 @@ export class SqliteJournal implements JournalStorePort {
   questions<T>(run: string) { return this.db.prepare('SELECT data FROM questions WHERE run=? ORDER BY rowid').all(run).map(row => decode<T>(row)!); }
   markNotice(run: string, state: string) { this.db.prepare('INSERT INTO notices VALUES(?,?) ON CONFLICT(run) DO UPDATE SET state=excluded.state').run(run, state); }
   notice(run: string) { return (this.db.prepare('SELECT state FROM notices WHERE run=?').get(run) as { state: string } | undefined)?.state; }
-  close() { this.db.close(); }
+  close() { if (this.closed) return; this.closed = true; this.db.close(); }
 }

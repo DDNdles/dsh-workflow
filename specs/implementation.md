@@ -2,7 +2,10 @@
 
 Approved: option A with the latest open-source ZCode baseline. The baseline is
 3.18.2, commit fec975905a2abd4c07e35c40d51fa097a2258ec9, refreshed on 2026-11-13.
-Official DSH Agent Teams remains enabled and unchanged.
+The desktop profile's `dsh.profile.bundles` list does not select any Agent Team
+bundle; this plugin neither depends on nor claims to preserve or enable Agent
+Teams, and only shares the `ctx.subagents` activation capacity if another
+profile mounts one.
 
 The upstream deterministic compiler, analyzer, engine, schema synthesis and script
 runtime define workflow language semantics. The plugin owns its journal, run lifecycle,
@@ -27,5 +30,6 @@ session policy. A new plugin does not rewrite user profiles or existing tools.
 Required acceptance covers typed/untyped repeated asks, schema repair, actor capacity,
 parallelism and provider pressure, stop/resume/amend, streamed reports and artifacts,
 holes and escalation, saved workflow scopes and parameters, approval, historical
-transcripts, native timelines and Team coexistence. Exact upstream tests and genuine
-DSH host integration tests are both required before declaring parity.
+transcripts, native timelines, and coexistence with any other profile that mounts
+Agent Teams. Exact upstream tests and genuine DSH host integration tests are both
+required before declaring parity.

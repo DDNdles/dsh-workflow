@@ -30,7 +30,8 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.0.0",
+    "dsh": ">=0.2.2-rc.1 <0.3.0"
   },
   "workspaces": [
     "vendor/zcode/dynamic-workflow",
@@ -40,9 +41,20 @@
     "vendor": "node scripts/vendor-zcode.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run --config vitest.config.ts",
-    "test:upstream": "vitest run --config vitest.upstream.config.ts",
-    "verify": "npm run build && npm run typecheck && npm test"
+    "test:upstream": "node scripts/test-upstream.mjs",
+    "check:parity": "node scripts/check-parity.mjs",
+    "verify:install": "node scripts/install-profile.mjs",
+    "verify": "npm run build && npm run typecheck && npm run typecheck:tests && npm test && npm run check:parity"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.1.0 <5.0.0",
+    "@deepseek-ai/dsh-home-paths": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-subagent": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/schemastery": ">=3.19.0 <4.0.0"
   },
   "dependencies": {
     "@zcode/dynamic-workflow": "file:vendor/zcode/dynamic-workflow",

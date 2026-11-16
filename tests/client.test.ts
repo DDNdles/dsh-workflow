@@ -1,12 +1,25 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Context } from '@deepseek-ai/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/client/index.js';
+import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores } from '../src/client/index.js';
+import { ApprovalCard, approvalAdjustment } from '../src/client/approval.js';
+import { timelineRun, statusLabel } from '../src/client/timeline.js';
+import { ArtifactView, applyArtifactItems, collectReportItems, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
+import { nodeStatusLabel, RunDetail } from '../src/client/run-detail.js';
+import { HoleList } from '../src/client/holes.js';
+import { QuestionList } from '../src/client/questions.js';
+import { ActorTranscript } from '../src/client/transcript.js';
+import { SavedDeleteConfirm, SavedInvalidList } from '../src/client/saved.js';
 
 const contexts: Context[] = [];
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose();
   vi.unstubAllGlobals();
+  __resetWorkflowStores();
+  client.__resetLastRunTabs();
 });
 
 function fixture(withTabs = true) {
@@ -18,12 +31,12 @@ function fixture(withTabs = true) {
     createElement: () => ({ dataset: {}, textContent: '', remove: removeStyle }),
     head: { append: appendStyle },
   });
-  const registrations = new Map<string, unknown>();
+  const registrations = new Map<string, { definition: any; component: any }>();
   const slots = {
     inject: (_name: string, register: () => () => void) => register(),
-    register: (definition: { name: string; key?: string; id?: string }) => {
+    register: (definition: { name: string; key?: string; id?: string }, component: any) => {
       const key = `${definition.name}:${definition.key ?? definition.id}`;
-      registrations.set(key, definition);
+      registrations.set(key, { definition, component });
       return () => { registrations.delete(key); };
     },
   };
@@ -43,16 +56,42 @@ function fixture(withTabs = true) {
   return { ctx, fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle };
 }
 
+function fakeConnection(overrides: { list?: any; wait?: any } = {}) {
+  const counters = { list: 0, wait: 0, aborted: false };
+  const call = vi.fn(async (_api: string, endpoint: string, body: any, signal?: AbortSignal) => {
+    expect(endpoint).toBe('dshWorkflow/call');
+    const inner = body.args;
+    if (inner.endpoint === 'list') {
+      counters.list += 1;
+      return { ok: true, value: overrides.list ?? { cursor: 0, runs: [], approvals: [] } };
+    }
+    if (inner.endpoint === 'wait') {
+      counters.wait += 1;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { counters.aborted = true; reject(new Error('aborted')); }, { once: true });
+      });
+    }
+    return { ok: true, value: null };
+  });
+  const ctx = { get: () => undefined, connection: { rpc: { call } } };
+  return { ctx, counters, call };
+}
+
 describe('Harness client activation', () => {
   it('activates under the real Cordis service guard and disposes its UI', async () => {
     const { fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle } = fixture();
     await vi.waitFor(() => expect(fiber.state).toBe(2));
     expect(tabs.register).toHaveBeenCalledOnce();
     expect(registrations.size).toBe(5);
+    expect(registrations.has('main:dsh-workflow')).toBe(true);
+    expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(true);
+    expect(registrations.has('conversation.chat.turnTail:dsh-workflow-active-runs')).toBe(true);
+    expect(registrations.has('sidebar.right.pane.tab:dsh-workflow-run')).toBe(true);
+    expect(registrations.has('sidebar.right.pane.tab.title:dsh-workflow-run')).toBe(true);
     expect(appendStyle).toHaveBeenCalledOnce();
     expect(locale.register).toHaveBeenCalledWith('dsh-workflow', {
-      en: expect.objectContaining({ 'view.runs': 'Runs', 'session.select': 'Conversation' }),
-      zh: expect.objectContaining({ 'view.runs': '\u8fd0\u884c', 'session.select': '\u4f1a\u8bdd' }),
+      en: expect.objectContaining({ 'view.runs': 'Runs', 'session.select': 'Conversation', 'status.errored': 'Errored' }),
+      zh: expect.objectContaining({ 'view.runs': '\u8fd0\u884c', 'session.select': '\u4f1a\u8bdd', 'status.errored': '\u51fa\u9519' }),
     });
     await fiber.dispose();
     expect(registrations.size).toBe(0);
@@ -69,5 +108,625 @@ describe('Harness client activation', () => {
     ctx.plugin({ apply(provider) { provider.reflect.provide('sidebarRightTabs', tabs); } });
     await vi.waitFor(() => expect(fiber.state).toBe(2));
     expect(tabs.register).toHaveBeenCalledOnce();
+  });
+});
+
+describe('rpc', () => {
+  it('prefers the generated remote namespace and unwraps RemoteResult', async () => {
+    const calls: any[] = [];
+    const ctx = {
+      get: (name: string) => name === 'remote' ? { dshWorkflow: { get: async (args: any) => { calls.push(args); return { ok: true, value: { runId: args.runId, sessionId: args.sessionId } }; } } } : undefined,
+      connection: { rpc: { call: vi.fn() } },
+    };
+    await expect(rpc(ctx, 's1', 'get', { runId: 'r1' })).resolves.toEqual({ runId: 'r1', sessionId: 's1' });
+    expect(calls).toEqual([{ sessionId: 's1', runId: 'r1' }]);
+    expect(ctx.connection.rpc.call).not.toHaveBeenCalled();
+  });
+
+  it('throws RemoteCallError with the host code and details', async () => {
+    const ctx = {
+      get: () => ({ dshWorkflow: { stop: async () => ({ ok: false, error: { code: 'workflow/conflict', message: 'already stopped', details: { runId: 'r1' } } }) } }),
+      connection: { rpc: { call: vi.fn() } },
+    };
+    const error = await rpc(ctx, 's1', 'stop', { runId: 'r1' }).catch(cause => cause);
+    expect(error).toBeInstanceOf(RemoteCallError);
+    expect(error.code).toBe('workflow/conflict');
+    expect(error.message).toBe('already stopped');
+    expect(error.details).toEqual({ runId: 'r1' });
+  });
+
+  it('falls back to the dshWorkflow/call compatibility endpoint', async () => {
+    const call = vi.fn(async () => ({ ok: true, value: { cursor: 0, runs: [] } }));
+    const ctx = { get: () => undefined, connection: { rpc: { call } } };
+    await expect(rpc(ctx, 's1', 'list', { limit: 5 })).resolves.toEqual({ cursor: 0, runs: [] });
+    expect(call).toHaveBeenCalledWith('/api', 'dshWorkflow/call', { args: { endpoint: 'list', payload: { sessionId: 's1', limit: 5 } } }, undefined);
+  });
+
+  it('derives access from the standard remote and session hooks', () => {
+    const Probe = (props: any) => {
+      const allowed = useAccess(props, 's1', 'stop');
+      return React.createElement('span', null, allowed ? 'yes' : 'no');
+    };
+    const allowed = renderToStaticMarkup(React.createElement(Probe, {
+      useRemoteAccess: (action: string) => action === 'dshWorkflow/stop',
+      useSessionAccess: (id: string, action: string) => id === 's1' && action === 'dshWorkflow/stop',
+    }));
+    expect(allowed).toContain('yes');
+    const denied = renderToStaticMarkup(React.createElement(Probe, {
+      useRemoteAccess: () => true,
+      useSessionAccess: () => false,
+    }));
+    expect(denied).toContain('no');
+  });
+});
+
+describe('shared session polling', () => {
+  it('runs exactly one list+wait loop for every subscriber of a session', async () => {
+    __resetWorkflowStores();
+    const { ctx, counters } = fakeConnection();
+    const store = sessionStoreFor(ctx, 's1');
+    store.retain();
+    store.retain();
+    expect(sessionStoreFor(ctx, 's1')).toBe(store);
+    await vi.waitFor(() => expect(counters.list).toBe(1));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(counters.list).toBe(1);
+    expect(counters.wait).toBe(1);
+    store.release();
+    store.release();
+    await vi.waitFor(() => expect(counters.aborted).toBe(true));
+    store.retain();
+    await vi.waitFor(() => expect(counters.list).toBe(2));
+    store.release();
+  });
+});
+
+describe('turn card model', () => {
+  const t = (key: string, params?: Record<string, unknown>) => {
+    if (key === 'chat.progress') return `${params?.settled}/${params?.observed} steps`;
+    if (key === 'status.errored') return 'Errored';
+    return key;
+  };
+
+  it('reads progress, actors, chips and the last event from the list UI row', () => {
+    const row = {
+      runId: 'r1',
+      label: 'Review run',
+      status: 'running',
+      progress: { nodesObserved: 5, nodesSettled: 3, nodesRunning: 1, nodesFailed: 0 },
+      actorsSummary: [
+        { name: 'planner', state: 'done' }, { name: 'coder', state: 'executing' },
+        { name: 'tester', state: 'waiting' }, { name: 'a', state: 'idle' },
+        { name: 'b', state: 'idle' }, { name: 'c', state: 'idle' }, { name: 'dropped', state: 'idle' },
+      ],
+      pendingQuestionCount: 2,
+      holeCount: 1,
+      lastEvent: { type: 'node-settled', at: 1700000000000 },
+    };
+    const view = buildTurnCardView(row, t);
+    expect(view.progressLabel).toBe('3/5 steps');
+    expect(view.actors).toHaveLength(6);
+    expect(view.actors[1]).toEqual({ name: 'coder', state: 'executing' });
+    expect(view.pendingQuestions).toBe(2);
+    expect(view.holes).toBe(1);
+    expect(view.lastEventType).toBe('node-settled');
+    expect(view.error).toBe('');
+  });
+
+  it('shows the errored status as the card error when no message exists', () => {
+    const view = buildTurnCardView({ runId: 'r2', status: 'errored', progress: { nodesObserved: 1, nodesSettled: 0 } }, t);
+    expect(view.error).toBe('Errored');
+  });
+
+  it('keeps only live and resumable runs', () => {
+    const runs = [
+      { runId: 'a', status: 'running', updatedAt: 2 },
+      { runId: 'b', status: 'completed', updatedAt: 5 },
+      { runId: 'c', status: 'stopped', stopReason: 'superseded', updatedAt: 4 },
+      { runId: 'd', status: 'stopped', stopReason: 'user', updatedAt: 1 },
+      { runId: 'e', status: 'pending', updatedAt: 3 },
+    ];
+    expect(selectActiveRuns(runs).map(run => run.runId)).toEqual(['e', 'a', 'd']);
+  });
+});
+
+describe('run tab identity', () => {
+  it('falls back to the last remembered session and run when navigation params are gone', () => {
+    client.rememberRun('s1', 'r1');
+    expect(client.resolveRunTabIdentity(undefined, undefined, '')).toEqual({ sessionId: 's1', runId: 'r1' });
+    expect(client.resolveRunTabIdentity({ sessionId: 's1', runId: 'r2' }, undefined, '')).toEqual({ sessionId: 's1', runId: 'r2' });
+    expect(client.resolveRunTabIdentity(undefined, 's1', 'r3')).toEqual({ sessionId: 's1', runId: 'r3' });
+    expect(client.resolveRunTabIdentity(undefined, 'other', '')).toEqual({ sessionId: 'other', runId: '' });
+  });
+});
+
+describe('timeline mapping', () => {
+  it('maps live questions to the pending-question shape the timeline model consumes', () => {
+    const run = timelineRun({
+      questions: [
+        { qid: 'q1', actorSiteId: 'agent#1', actorOrdinal: 1, askedAt: 1, question: 'why?', context: 'ctx', live: true },
+        { qid: 'q2', actorSiteId: 'agent#2', actorOrdinal: 1, askedAt: 2, question: 'old', live: false },
+      ],
+      holes: [{ siteId: 'hole#1', state: 'waiting' }],
+    });
+    expect(run.pendingQuestions).toEqual([{ qid: 'q1', actorSiteId: 'agent#1', actorOrdinal: 1, askedAt: 1, question: 'why?', context: 'ctx' }]);
+    expect(run.holes).toEqual([{ siteId: 'hole#1', state: 'waiting' }]);
+  });
+
+  it('translates known statuses and falls back to the raw token', () => {
+    expect(statusLabel('errored', (key: string) => key === 'status.errored' ? '出错' : key)).toBe('出错');
+    expect(statusLabel('mystery', (key: string) => key)).toBe('mystery');
+    expect(nodeStatusLabel({ phase: 'settled', outcome: 'failed' })).toBe('errored');
+    expect(nodeStatusLabel({ phase: 'executing' })).toBe('running');
+    expect(nodeStatusLabel({ phase: 'queued' })).toBe('pending');
+  });
+});
+
+describe('artifact presets', () => {
+  it('parses a chart spec and folds report items into points and a baseline', () => {
+    const spec = parseArtifactSpec('chart', { type: 'line', x: 'round', y: ['latency'], baseline: 'budget' });
+    expect(spec).toBeTruthy();
+    const items = [
+      { sequence: 1, siteId: 'agent#1', ordinal: 1, item: { round: 1, latency: 10, budget: 8 } },
+      { sequence: 2, siteId: 'agent#1', ordinal: 1, item: { round: 2, latency: 6, budget: 8 } },
+    ];
+    const model = applyArtifactItems('chart', spec!, items);
+    expect(model.kind).toBe('chart');
+    if (model.kind === 'chart') {
+      expect(model.points).toHaveLength(2);
+      expect(model.points[1].values).toEqual([6]);
+      expect(model.baseline).toMatchObject({ value: 8, label: 'budget' });
+    }
+  });
+
+  it('collects report rows from stored snapshot events by artifact id', () => {
+    const snapshot = {
+      events: [
+        { sequence: 4, timeCreated: 1, event: { type: 'report', artifactId: 'perf', item: { n: 1 }, instance: { siteId: 'agent#1', ordinal: 2 } } },
+        { sequence: 5, timeCreated: 2, event: { type: 'report', artifactId: 'other', item: { n: 2 }, instance: { siteId: 'agent#1', ordinal: 2 } } },
+      ],
+    };
+    expect(collectReportItems(snapshot, 'perf')).toEqual([{ sequence: 4, siteId: 'agent#1', ordinal: 2, item: { n: 1 } }]);
+  });
+});
+
+describe('ApprovalCard', () => {
+  const graph = {
+    phases: [{ id: 'phase#1', name: 'Plan' }, { id: 'phase#2', name: 'Build' }],
+    participants: [],
+    steps: [{ id: 'ask#1', kind: 'ask', phase: 'phase#1', lane: 'agent#1', label: 'Ask' }],
+    lanes: [{ id: 'agent#1', laneClass: 'agent' }],
+    holes: [],
+    phaseEdges: [{ from: 'phase#1', to: 'phase#2' }],
+  };
+
+  function render(approval: any) {
+    return renderToStaticMarkup(React.createElement(ApprovalCard, {
+      approval,
+      t: (key: string) => key,
+      rpc: async () => ({}),
+      onChanged: () => {},
+      onError: () => {},
+    }));
+  }
+
+  it('renders the timeline instead of raw graph JSON', () => {
+    const html = render({
+      id: 'a1', operation: 'create', name: 'Demo', script: 'return 1;', graph,
+      holes: [{ siteId: 'hole#1', name: 'Draft', type: 'function', state: 'waiting' }],
+      maxConcurrency: 4, defaultConcurrency: 2, subagentModel: 'provider/model',
+      adjustable_settings: { subagent_model: true }, allowAlways: 'session',
+    });
+    expect(html).toContain('data-testid="workflow-timeline"');
+    expect(html).toContain('Plan');
+    expect(html).toContain('Draft');
+    expect(html).toContain('approval.allow');
+    expect(html).toContain('>approval.allowSession<');
+    expect(html).toContain('approval.adjust.concurrency');
+    expect(html).toContain('provider/model');
+    expect(html).not.toContain('phaseEdges');
+    expect(html).not.toContain('&quot;phases&quot;');
+  });
+
+  it('hides Always allow when the operation asks every time', () => {
+    const html = render({
+      id: 'a2', operation: 'save', name: 'Save', script: 'return 1;', graph,
+      holes: [], maxConcurrency: 1, defaultConcurrency: 1,
+      adjustable_settings: { subagent_model: false }, allowAlways: false,
+    });
+    expect(html).not.toContain('>approval.allowSession<');
+    expect(html).toContain('approval.allow');
+  });
+
+  it('shows only the script for a zero-step graph', () => {
+    const html = render({
+      id: 'a3', operation: 'create', name: 'Empty', script: 'return 1;',
+      graph: { phases: [], participants: [], steps: [], lanes: [], holes: [], phaseEdges: [] },
+      holes: [], maxConcurrency: 1, defaultConcurrency: 1, allowAlways: 'session',
+    });
+    expect(html).not.toContain('data-testid="workflow-timeline"');
+    expect(html).toContain('approval.noStations');
+    expect(html).toContain('return 1;');
+  });
+
+  it('does not throw when the graph is missing and keeps the script visible', () => {
+    const html = render({
+      id: 'a4', operation: 'create', name: 'No graph', script: 'return 2;',
+      holes: [], maxConcurrency: 1, defaultConcurrency: 1, allowAlways: 'session',
+    });
+    expect(html).toContain('data-testid="approval-source"');
+    expect(html).toContain('return 2;');
+    expect(html).not.toContain('data-testid="workflow-timeline"');
+  });
+});
+
+describe('ApprovalCard adjustable settings', () => {
+  const graph = {
+    phases: [{ id: 'phase#1', name: 'Plan' }],
+    participants: [],
+    steps: [{ id: 'ask#1', kind: 'ask', phase: 'phase#1', lane: 'agent#1', label: 'Ask' }],
+    lanes: [{ id: 'agent#1', laneClass: 'agent' }],
+    holes: [],
+    phaseEdges: [],
+  };
+
+  function render(approval: any) {
+    return renderToStaticMarkup(React.createElement(ApprovalCard, {
+      approval,
+      t: (key: string) => key,
+      rpc: async () => ({}),
+      onChanged: () => {},
+      onError: () => {},
+    }));
+  }
+
+  it('renders both controls only when the host marks them adjustable', () => {
+    const adjustable = render({
+      id: 'c1', operation: 'create', name: 'Create', script: 'return 1;', graph,
+      holes: [], maxConcurrency: 2, defaultConcurrency: 2,
+      adjustable_settings: { subagent_model: true, concurrency_ceiling: 2 }, allowAlways: 'session',
+    });
+    expect(adjustable).toContain('approval-concurrency-control');
+    expect(adjustable).toContain('dwf-approval-model-input');
+
+    const fixed = render({
+      id: 'c2', operation: 'fill', name: 'Fill', script: 'return 1;', graph,
+      holes: [], maxConcurrency: 3, defaultConcurrency: 3,
+      adjustable_settings: { subagent_model: false }, allowAlways: false,
+    });
+    expect(fixed).not.toContain('approval-concurrency-control');
+    expect(fixed).not.toContain('approval.adjust.increase');
+    expect(fixed).not.toContain('dwf-approval-model-input');
+    expect(fixed).toContain('approval-concurrency-readonly');
+  });
+
+  it('shows the save target, overwrite and both official shadowing enum values on a Save approval', () => {
+    const base = {
+      id: 's1', operation: 'save', name: 'Save', script: 'return 1;', graph,
+      holes: [], maxConcurrency: 1, defaultConcurrency: 1,
+      adjustable_settings: { subagent_model: false }, allowAlways: false,
+      path: 'C:/project/.dsh/workflows/review.dwf.ts', overwrite: true,
+    };
+    const projectSave = render({ ...base, shadowing: 'hides_global' });
+    expect(projectSave).toContain('data-testid="approval-save-target"');
+    expect(projectSave).toContain('C:/project/.dsh/workflows/review.dwf.ts');
+    expect(projectSave).toContain('data-testid="approval-save-overwrite"');
+    expect(projectSave).toContain('approval.save.overwrite');
+    expect(projectSave).toContain('data-testid="approval-save-shadowing"');
+    expect(projectSave).toContain('data-shadowing="hides_global"');
+    expect(projectSave).toContain('approval.save.hidesGlobal');
+    expect(projectSave).not.toContain('approval.save.hiddenByProject');
+
+    const globalSave = render({ ...base, id: 's2', shadowing: 'hidden_by_project' });
+    expect(globalSave).toContain('data-shadowing="hidden_by_project"');
+    expect(globalSave).toContain('approval.save.hiddenByProject');
+    expect(globalSave).not.toContain('approval.save.hidesGlobal');
+
+    // 旧的对象形状不再是合法载荷：不渲染遮蔽提示（fail closed）。
+    const legacyObject = render({ ...base, id: 's3', shadowing: { name: 'review', scope: 'global' } });
+    expect(legacyObject).not.toContain('data-testid="approval-save-shadowing"');
+  });
+
+  it('sends an adjustment only for adjustable fields that changed', () => {
+    const create = {
+      maxConcurrency: 2, defaultConcurrency: 2, subagentModel: 'provider/one',
+      adjustable_settings: { subagent_model: true, concurrency_ceiling: 2 },
+    };
+    expect(approvalAdjustment(create, { concurrency: 5, model: 'provider/two' })).toEqual({
+      max_concurrency: 5,
+      subagent_model: 'provider/two',
+    });
+    expect(approvalAdjustment(create, { concurrency: 2, model: 'provider/one' })).toBeUndefined();
+    const save = {
+      maxConcurrency: 2, defaultConcurrency: 2,
+      adjustable_settings: { subagent_model: false },
+    };
+    expect(approvalAdjustment(save, { concurrency: 9, model: 'provider/two' })).toBeUndefined();
+  });
+});
+
+describe('artifact presets', () => {
+  function renderArtifact(kind: string, spec: unknown, items: any[]) {
+    const snapshot = {
+      events: items.map((item, index) => ({
+        sequence: index + 1,
+        event: { type: 'report', artifactId: 'art', item, instance: { siteId: 'agent#1', ordinal: 1 } },
+      })),
+    };
+    return renderToStaticMarkup(React.createElement(ArtifactView, {
+      artifact: { id: 'art', kind, version: 1, title: 'Artifact', itemCount: items.length },
+      node: { result: { id: 'art', kind, version: 1, spec } },
+      snapshot,
+      runId: 'r1',
+      rpc: async () => ({}),
+      t: (key: string) => key,
+    }));
+  }
+
+  it('renders a line chart with a baseline on a log scale', () => {
+    const html = renderArtifact('chart', { type: 'line', x: 'round', y: ['v'], baseline: 'budget', scale: 'log' }, [
+      { round: 1, v: 10, budget: 5 },
+      { round: 2, v: 100, budget: 5 },
+    ]);
+    expect(html).toContain('data-testid="artifact-chart"');
+    expect(html).toContain('data-type="line"');
+    expect(html).toContain('data-scale="log"');
+    expect(html).toContain('artifact-chart-baseline');
+    expect(html).toContain('data-field="v"');
+  });
+
+  it('renders a keyed table as an upsert with one row per key', () => {
+    const html = renderArtifact('table', { columns: ['name', 'score'], key: 'name' }, [
+      { name: 'a', score: 1 },
+      { name: 'a', score: 2 },
+      { name: 'b', score: 3 },
+    ]);
+    expect(html).toContain('data-testid="artifact-table"');
+    expect((html.match(/<tr/g) ?? []).length).toBe(3);
+    expect(html).toContain('>2<');
+  });
+
+  it('renders metric tiles from the last value that carried each field', () => {
+    const html = renderArtifact('metrics', { metrics: ['p99', 'qps'] }, [
+      { p99: 1, qps: 10 },
+      { p99: 2 },
+    ]);
+    expect(html).toContain('data-testid="artifact-metrics"');
+    expect(html).toContain('data-field="p99"');
+    expect(html).toContain('>2<');
+    expect(html).toContain('>10<');
+  });
+
+  it('renders a board with declared columns plus an Other column for unknown statuses', () => {
+    const html = renderArtifact('board', {
+      key: 'id', status: 'state', columns: ['open', 'done'], cardTitle: 'title', detail: ['owner'],
+    }, [
+      { id: '1', state: 'open', title: 'One', owner: 'me' },
+      { id: '2', state: 'weird', title: 'Two' },
+    ]);
+    expect(html).toContain('data-testid="artifact-board"');
+    expect(html).toContain('data-column="open"');
+    expect(html).toContain('data-column="done"');
+    expect(html).toContain('data-column="__other__"');
+    expect(html).toContain('data-card="1"');
+  });
+
+  it('drops non-positive points on a log scale and keeps the truncated marker', () => {
+    const spec = parseArtifactSpec('chart', { x: 'round', y: ['v'], scale: 'log' });
+    const model = applyArtifactItems('chart', spec!, [
+      { sequence: 1, siteId: 'agent#1', ordinal: 1, item: { round: 1, v: -1 } },
+      { sequence: 2, siteId: 'agent#1', ordinal: 1, item: { round: 2, v: 10 } },
+    ]);
+    expect(model.kind).toBe('chart');
+    if (model.kind === 'chart') expect(model.points[0].values).toEqual([null]);
+    const normalized = normalizeReportResponse({ items: [{ item: { a: 1 } }], truncated: true });
+    expect(normalized.truncated).toBe(true);
+    expect(normalized.items).toMatchObject([{ sequence: 0, siteId: 'report', ordinal: 0, item: { a: 1 } }]);
+  });
+});
+
+describe('hole and question lists', () => {
+  const t = (key: string) => key;
+
+  it('keeps each hole card independent and shows id/name/type/waited/prompt/draft/line', () => {
+    const renderHoles = (holes: any[]) => renderToStaticMarkup(React.createElement(HoleList, {
+      holes, now: 10_000, onFill: async () => {}, t,
+    }));
+    const first = renderHoles([{
+      siteId: 'hole#1', name: 'Draft', type: 'function', state: 'waiting',
+      since: 5_000, prompt: 'Implement the parser', draftPath: '/run/draft.ts', line: 12,
+    }]);
+    const second = renderHoles([{ siteId: 'hole#2', name: 'Other', type: 'value', state: 'waiting', since: 9_000 }]);
+    expect(first).toContain('data-hole="hole#1"');
+    expect(first).not.toContain('hole#2');
+    expect(second).toContain('data-hole="hole#2"');
+    expect(second).not.toContain('hole#1');
+    expect(first).toContain('Draft');
+    expect(first).toContain('hole#1');
+    expect(first).toContain('function');
+    expect(first).toContain('holes.waited');
+    expect(first).toContain('Implement the parser');
+    expect(first).toContain('/run/draft.ts');
+    expect(first).toContain('holes.line');
+    expect((first.match(/<textarea/g) ?? []).length).toBe(1);
+    const two = renderHoles([
+      { siteId: 'hole#1', name: 'One', state: 'waiting' },
+      { siteId: 'hole#2', name: 'Two', state: 'waiting' },
+    ]);
+    expect((two.match(/<textarea/g) ?? []).length).toBe(2);
+  });
+
+  it('keeps each question row independent and makes non-live rows read-only', () => {
+    const renderQuestions = (questions: any[], live = true) => renderToStaticMarkup(React.createElement(QuestionList, {
+      questions, live, now: 10_000, onAnswer: async () => {}, t,
+    }));
+    const first = renderQuestions([{ qid: 'q1', question: 'first?', actorSiteId: 'agent#1', actorOrdinal: 1, askedAt: 5_000, live: true }]);
+    const second = renderQuestions([{ qid: 'q2', question: 'second?', actorSiteId: 'agent#2', actorOrdinal: 1, askedAt: 5_000, live: true }]);
+    expect(first).toContain('data-qid="q1"');
+    expect(first).not.toContain('q2');
+    expect(second).toContain('data-qid="q2"');
+    expect(second).not.toContain('q1');
+    expect(first).toContain('agent#1@1');
+    expect(first).toContain('questions.waited');
+    const two = renderQuestions([
+      { qid: 'q1', question: 'first?', live: true },
+      { qid: 'q2', question: 'second?', live: true },
+    ]);
+    expect((two.match(/<input/g) ?? []).length).toBe(2);
+    const stale = renderQuestions([{ qid: 'q3', question: 'old?', live: false }], false);
+    expect(stale).toContain('questions.unavailable');
+    expect(stale).toContain('questions.readonly');
+    expect(stale).not.toContain('<input');
+  });
+});
+
+describe('actor transcript', () => {
+  const t = (key: string) => key;
+  const transcript = {
+    events: [
+      { seq: 1, time: 1_700_000_000_000, type: 'user/message', data: { message: { content: [{ type: 'text', text: 'hello there' }] } } },
+      { seq: 2, time: 1_700_000_001_000, type: 'assistant/message', data: { message: { content: 'working on it' } } },
+      { seq: 3, time: 1_700_000_002_000, type: 'tool/call', data: { name: 'read', arguments: { path: 'a.ts' } } },
+      { seq: 4, time: 1_700_000_003_000, type: 'tool/result', data: { message: { content: [{ type: 'text', text: 'file body' }] } } },
+      { seq: 5, time: 1_700_000_004_000, type: 'turn/end', data: { turn: 1 } },
+    ],
+  };
+
+  it('renders user/assistant messages, tool rows and turn dividers', () => {
+    const html = renderToStaticMarkup(React.createElement(ActorTranscript, { transcript, t }));
+    expect(html).toContain('transcript.user');
+    expect(html).toContain('hello there');
+    expect(html).toContain('transcript.assistant');
+    expect(html).toContain('working on it');
+    expect(html).toContain('data-testid="transcript-tool-call"');
+    expect(html).toContain('read');
+    expect(html).toContain('a.ts');
+    expect(html).toContain('data-testid="transcript-tool-result"');
+    expect(html).toContain('file body');
+    expect(html).toContain('transcript.turn');
+  });
+
+  it('renders loading, empty and error states', () => {
+    expect(renderToStaticMarkup(React.createElement(ActorTranscript, { loading: true, t }))).toContain('transcript.loading');
+    expect(renderToStaticMarkup(React.createElement(ActorTranscript, { transcript: { events: [] }, t }))).toContain('transcript.empty');
+    expect(renderToStaticMarkup(React.createElement(ActorTranscript, { error: 'boom', t }))).toContain('boom');
+  });
+});
+
+describe('run detail', () => {
+  const t = (key: string) => key;
+
+  function renderDetail({ run = {}, snapshot = {}, access, initialSection }: any = {}) {
+    const fullRun = { runId: 'r1', status: 'running', name: 'Run', ...run };
+    const fullSnapshot = {
+      nodes: [], events: [], questions: [], holes: [],
+      meta: { graph: { steps: [] }, createdAt: 1_700_000_000_000 },
+      usage: { spentTokens: 0, nodesObserved: 0, nodesSettled: 0, nodesRunning: 0, nodesFailed: 0 },
+      ...snapshot,
+    };
+    return renderToStaticMarkup(React.createElement(RunDetail, {
+      run: fullRun,
+      snapshot: fullSnapshot,
+      t,
+      rpc: async () => ({}),
+      access,
+      ...(initialSection ? { initialSection } : {}),
+    }));
+  }
+
+  it('shows the snapshot script text in the Source section', () => {
+    const html = renderDetail({ snapshot: { scriptText: 'const answer = 42;' }, initialSection: 'source' });
+    expect(html).toContain('const answer = 42;');
+    expect(html).not.toContain('source.unavailable');
+  });
+
+  it('shows the terminal error, stop reason and lineage without a Resume for superseded runs', () => {
+    const errored = renderDetail({ run: { status: 'errored' }, snapshot: { error: { code: 'CompileError', message: 'unexpected token' } } });
+    expect(errored).toContain('run.resultErrored');
+    expect(errored).toContain('unexpected token');
+    expect(errored).toContain('CompileError');
+
+    const superseded = renderDetail({ run: { status: 'stopped', stopReason: 'superseded', supersededBy: 'r2' } });
+    expect(superseded).toContain('run.supersededBy');
+    expect(superseded).toContain('run.resultStopped');
+    expect(superseded).toContain('superseded');
+    expect(superseded).not.toContain('aria-label="run.resume"');
+
+    const resumable = renderDetail({ run: { status: 'stopped', stopReason: 'user' } });
+    expect(resumable).toContain('aria-label="run.resume"');
+  });
+
+  it('groups steps by phase and opens running and errored steps by default', () => {
+    const html = renderDetail({
+      initialSection: 'steps',
+      snapshot: {
+        nodes: [
+          { kind: 'ask', siteId: 'agent#1', ordinal: 1, phaseName: 'Plan', phase: 'executing', status: 'running', name: 'Planner' },
+          { kind: 'ask', siteId: 'agent#1', ordinal: 2, phaseName: 'Build', phase: 'settled', outcome: 'failed', status: 'failed', name: 'Builder', failure: { code: 'E1', message: 'builder failed' } },
+        ],
+      },
+    });
+    expect(html).toContain('dwf-phase-title');
+    expect(html).toContain('Plan');
+    expect(html).toContain('Build');
+    expect(html).toContain('builder failed');
+    expect((html.match(/open=""/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reads stored event type, sequence and time', () => {
+    const html = renderDetail({
+      initialSection: 'events',
+      snapshot: { events: [{ sequence: 7, timeCreated: 1_700_000_000_000, event: { type: 'node-settled', siteId: 'agent#1' } }] },
+    });
+    expect(html).toContain('#7');
+    expect(html).toContain('node-settled');
+  });
+
+  it('wires questions and holes from the snapshot', () => {
+    const html = renderDetail({
+      snapshot: {
+        questions: [{ qid: 'q1', question: 'why?', actorSiteId: 'agent#1', actorOrdinal: 1, askedAt: 1, live: true }],
+        holes: [{ siteId: 'hole#1', name: 'Draft', type: 'function', state: 'waiting', prompt: 'implement me', draftPath: '/d.ts', line: 3 }],
+      },
+    });
+    expect(html).toContain('data-testid="run-questions"');
+    expect(html).toContain('q1');
+    expect(html).toContain('data-testid="run-holes"');
+    expect(html).toContain('hole#1');
+    expect(html).toContain('implement me');
+  });
+
+  it('disables Stop when the access hook denies it', () => {
+    const html = renderDetail({ access: { stop: false } });
+    expect(html).toMatch(/aria-label="run\.stop" disabled=""/);
+  });
+});
+
+describe('saved panel pieces', () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key);
+
+  it('lists unreadable definitions with path and reason instead of clickable rows', () => {
+    const html = renderToStaticMarkup(React.createElement(SavedInvalidList, {
+      invalid: [{ name: 'broken', scope: 'project', path: '/p/.dsh/workflows/broken.dwf.ts', reason: 'Missing workflow metadata block', invalid: true }],
+      t,
+    }));
+    expect(html).toContain('saved.invalidCount');
+    expect(html).toContain('/p/.dsh/workflows/broken.dwf.ts');
+    expect(html).toContain('Missing workflow metadata block');
+  });
+
+  it('confirms deletion inline with the file path', () => {
+    const html = renderToStaticMarkup(React.createElement(SavedDeleteConfirm, {
+      target: { name: 'review', scope: 'project', path: '/p/.dsh/workflows/review.dwf.ts' },
+      busy: false,
+      disabled: false,
+      t,
+      onConfirm: () => {},
+      onCancel: () => {},
+    }));
+    expect(html).toContain('data-testid="saved-delete-confirm"');
+    expect(html).toContain('/p/.dsh/workflows/review.dwf.ts');
+    expect(html).toContain('saved.deleteConfirmTitle');
+    expect(html).toContain('saved.cancel');
   });
 });

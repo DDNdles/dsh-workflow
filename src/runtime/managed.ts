@@ -81,7 +81,8 @@ export function startManagedRun(options: Omit<EngineConfig, 'driver' | 'validate
   const abort = () => {
     const reason = options.signal.reason;
     if (reason && typeof reason === 'object' && reason.superseded) engine.stop('superseded', undefined, reason.superseded);
-    else engine.stop(reason === 'model' ? 'model' : reason === 'interrupted' ? 'interrupted' : 'user');
+    else if (reason === 'interrupted') engine.stop('interrupted', new WorkflowError('Interrupted', 'The workflow host interrupted the run before it settled.'));
+    else engine.stop(reason === 'model' ? 'model' : 'user');
   };
   options.signal.addEventListener('abort', abort, { once: true });
   if (options.signal.aborted) abort();

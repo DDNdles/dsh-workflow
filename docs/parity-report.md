@@ -1,0 +1,407 @@
+# dsh-workflow 官方能力补全验收报告
+
+- 报告日期：2026-11-17
+- 运行标识：`dwfrun-7822e897-3ddd-4612-bff8-170f2ae0ce1a`
+- 范围：本仓库工作区（`src/`、`tests/`、`scripts/`、`specs/`、`docs/`、`locale/`、打包清单）；不含对 `vendor/` 与 `.research/` 的修改
+
+## 0. 阅读前须知：基线、口径与证据来源
+
+### 0.1 基线版本
+
+本报告里“官方行为”有两层参照，必须分开看：
+
+| 参照 | 版本 / 提交 | 证据 |
+| --- | --- | --- |
+| ZCode 官方契约与 handler | ZCode `3.18.2`，提交 `fec975905a2abd4c07e35c40d51fa097a2258ec9` | `README.md:3`；本报告引用的 `.research/ZCode/...` 行号固定在这个快照上 |
+| dsh 实际运行版本 | `0.2.2-rc.3` | `README.md:11`、`docs/00-sources.md:9-10`（`dsh --version`、Desktop `package.json`、profile 日志） |
+| dsh 源码提取快照 | `0.2.2-rc.1` | `docs/00-sources.md:11`；`.research/dsh` 采集于 2026-11-13 |
+| 插件兼容范围 | `engines.dsh: ">=0.2.2-rc.1 <0.3.0"` | `package.json`；peer 为 `>=0.2.2-rc.1 <0.3.0`，devDependencies 固定 rc.1；这是兼容窗口下界与测试固定版本，不是“官方行为基于 rc.1” |
+
+因此：
+
+- 官方功能对照（Create/Amend/Fill/Get/List/Save/Eval/审批/客户端）以 **ZCode 3.18.2** 的契约与 handler 为准。
+- dsh 宿主约束（approval turn-enclosed、activation 8、sidebar params、无 display/TUI 等）来自本仓库对 `.research/dsh` 的分析文档（rc.1 快照）与 rc.3 运行文档；其中“无 display/TUI”“8 种 locale”两条前提未在本会话独立复核 dsh 源码，按本仓库分析结论看待（见 §2 附注 2）。`research/source-lock.json` 仍写 rc.1，是已知待刷新项（见 §5.2）。
+- 本报告没有在 `.research/ZCode` 内重新校验 commit；commit 来自 `README.md:3` 的记录。
+
+### 0.2 状态标签口径
+
+§2 的矩阵有五个列：功能 / 官方行为 / 本次状态 / 真实验收 / 证据文件。
+
+- **本次状态**只评“代码与契约覆盖”，不把“真机未跑”混进来：
+  - **已补齐**：官方行为已在代码中实现，且有本地测试或契约快照覆盖；已知差异仅为不改变主路径语义的提示、同一集合内的展示排序或未使用的可选字段，并已列入 §5.2。
+  - **部分**：官方行为存在缺失或语义偏差（包括 schema 收窄、字节语义、字段缺失、排序影响分页/截断返回的集合或时间戳语义、错误提示不点名等）。
+  - **未覆盖**：没有实现。
+  - **不适用**：宿主没有对应通道，或产品决定不做。
+- **真实验收**单独一列：本地测试、真实 dsh 校验器、真实 dsh `ctx.approval`、Desktop/Electron、未验收。这样“本地测试全绿”与“真机没跑”不会挤进同一个标签。
+- 这也是为什么 `GetWorkflowRun` 可以标“已补齐”（本报告已知的唯一差异是 artifacts 的 primary 排序，属低风险顺序差异），而 `CreateWorkflow` 标“部分”（本报告已知的三项差异：path 编译失败提示、`saved.path` schema 收窄、工作区 realpath 策略）。两者的差异数量和性质不同，不是同一把尺子量出来的相反结论。
+
+### 0.3 测试计数口径
+
+- `node scripts/verify.mjs` 跑 **21 个测试文件**，其中包含 `tests/parity.test.ts`。
+- 这 21 个文件的合计是 **467 passed + 1 skipped = 468 项**；**467 已经包含 parity 的 24 项**，不能再把 24 加上去。
+- `node scripts/check-parity.mjs` 会单独再跑一次 `tests/parity.test.ts`（24 项），这是重复运行，不是额外测试。
+- 全仓唯一测试总数是 **468 项（467 passed + 1 skipped）**；上游 vendor 套件是另一套，**2,148 项（2,146 passed + 2 failed）**，不与 468 相加。
+
+### 0.4 文件计数口径
+
+本报告写入前执行 `git status --porcelain` 与 `git diff --stat`，当时是：
+
+- **33 个已修改的已跟踪文件**（`M`）；
+- **41 个未跟踪新文件**（`??`）；
+- 合计 **74 项**。
+
+补充说明：
+
+- `docs/04-operations.md` 是**新增文件**（`??`），不是既有文件修改。
+- `specs/parity.json`、`tsconfig.test.json`、`scripts/*.mjs`（五个新脚本）、`src/host/service-api.ts` 等也是新增文件。
+- `.dsh/skills/dynamic-workflows/SKILL.md` 的删除**不计入 74 项**：该路径从未被 git 跟踪，`git status` 看不到；只能确认当前工作区不存在 `.dsh` 目录。
+- 本报告文件本身是写入后新增的，不计入 74 项。
+- `tests/runtime.test.ts`、`src/client/locale.ts`、`tests/mocks/dsh-subagent.ts` 是已跟踪且本轮未改的文件，不在改动清单里。
+
+### 0.5 时间窗口
+
+§4 的四条命令是同一个会话里顺序执行的，时间戳来自各自日志：
+
+| 命令 | 日志起点 | 日志终点 | 说明 |
+| --- | --- | --- | --- |
+| `node scripts/check-parity.mjs` | 02:21:52 | 02:21:55 | 3.13s |
+| `node scripts/verify.mjs` | 02:22:22 | 02:23:26 | 56.38s test 步 + 3.09s parity 步 |
+| `node scripts/test-upstream.mjs` | 02:23:34 | 02:24:53 | 78.75s |
+| `node scripts/install-profile.mjs --context` | 02:25:19 | 02:25:24 | 4.89s test 步；build/pack 在其前，日志起点是 test 步 |
+
+所以“02:21–02:25”是**本次复跑的执行窗口**。§4.3 提到的另一次上游运行（11,319ms / 13,385ms）是任务提供的验证轮次记录，**不在这个窗口内，也没有在本会话复跑**。
+
+### 0.6 证据来源
+
+- 施工结果、独立复核、验证轮次数字来自本任务提供的数据。
+- §4 的退出码、测试计数、时间戳、`129` 个 `.d.ts` 的统计来自本报告撰写会话实际执行的命令（见 §4）。
+- §5.2 的每一行都标注“确认方式”：本次复读代码 / 本次实测 / 沿用独立复核的官方源码引用（未逐行复跑）。
+- “三处独立复核确认的问题”指任务数据里 `已确认并修复的问题` 列出的三项；不是本报告作者另做了一次外部审计。
+
+## 1. 结论
+
+**仓库最终验证通过（`node scripts/verify.mjs` exit 0）；上游套件仍有 2 项时间断言失败（任务数据称“基线失败”，本报告没有通过基线可证明其历史性，见 §4.3）。** 本报告撰写会话于 2026-11-17 02:21–02:25 实际执行了以下命令：
+
+| 命令 | 退出码 | 关键结果 |
+| --- | --- | --- |
+| `node scripts/verify.mjs` | 0 | build / typecheck / typecheck:tests / test / check:parity 全链通过；21 个测试文件，467 passed + 1 skipped（468）；parity 24 passed；快照 `4d53880a6e8a` / 5666 bytes；末行 `verify: all checks passed` |
+| `node scripts/check-parity.mjs` | 0 | `tests/parity.test.ts` 24 passed；`契约快照通过：specs/parity.json (4d53880a6e8a, 5666 bytes)` |
+| `node scripts/install-profile.mjs --context` | 0 | build + `npm pack` 产出 `dsh-workflow-0.1.0.tgz`；`tests/install-context.test.ts` 10 passed；`上下文安装校验通过` |
+| `node scripts/test-upstream.mjs` | **1** | 上游 56 个测试文件：55 passed / 1 failed；2,148 项：2,146 passed / 2 failed。失败是 `convergence.test.ts` 的两条 10,000ms 时间断言（本次 10,897ms / 12,314ms） |
+
+**这次到底补齐了什么（按矩阵计数）**
+
+- 10 个模型面工具都已接线，并有本地测试覆盖。按工具逐个看：`GetWorkflowRun`、`ResumeWorkflowRun`、`ResolveWorkflowQuestion`、`ListSavedWorkflows` 四个达到“已补齐”；`CreateWorkflow`、`AmendWorkflow`、`FillWorkflowHole`、`ListWorkflowRuns`、`SaveWorkflow`、`EvalWorkflowSnippet` 六个为“部分”，差异见 §5.2。
+- 审批接线在插件侧已实现：模型工具 `origin:'tool'` + `toolName/callId`、UI `origin:'ui'`、`hostPending`、只向 dsh 回四值、会话键 `${owner}:${operation}`。但仍有 UI approve adjustment 悬挂、无 callId FIFO 竞态两处已知缺陷，且真实 dsh `ctx.approval` 未验收，因此矩阵标“部分”。审批策略也因官方 Amend `alwaysAsk` 与本地“同会话 Amend 可免问 / live retune 不审批”的差异标“部分”。
+- `ApprovalView`、`UiSnapshot`/`UiHole`/`scriptText`、21 个命名 RPC 端点、客户端本地实现、World、Journal 在代码/契约层达到“已补齐”；真机 GUI 未验收单独列在“真实验收”列。
+- Driver 主路径已实现，但 `escalate` 缺官方 `context` 字段，矩阵标“部分”。
+- 打包/安装脚本与 peer 矩阵已落地，但 `dist`/`vendor` 的 129 个 `.d.ts` 仍带 `sourceMappingURL`，矩阵标“部分”。
+- 三处独立复核确认的问题已按根因修复（来源：任务数据的 `已确认并修复的问题`；本报告通过读代码和 `verify.mjs` 的测试步复核）。这里的“独立复核”指任务数据里的复核记录，不是本报告作者另做的一次外部审计；三处对应任务数据 `已确认并修复的问题` 的三项：
+  1. `SavedWorkflows.save` 在 `mkdir` 前复核最近已存在祖先、写盘前复核目录 realpath、写盘后复核目标 realpath，软链目录不再能把文件写到工作区外（`src/host/saved.ts:150-195`；新增 junction 测试）。
+  2. `GetWorkflowRun` 输出 schema 删除顶层 `spentTokens` 的 required 与 property，总用量只经 `usage.spentTokens` 暴露；新增真实 dsh `validateJsonSchemaValue` 校验 `toolSnapshot` 的测试（`src/host/tool-contracts.ts:299-320`、`tests/snapshot.test.ts:138`）。
+  3. Save 审批的 `shadowing` 改为官方枚举 `hides_global / hidden_by_project`，同步 `saved.plan`、`ApprovalView`、审批卡文案、locale 与 parity 断言（`src/host/saved.ts:18-25,138-153`、`src/client/approval.tsx:71-74`、`locale/en.json:33`、`locale/zh.json:33`）。
+
+**能不能据此发布？**
+
+不能仅凭本报告宣布可发布。本报告只能证明“本地构建、类型检查、468 项仓库测试、契约快照、最小 dsh 上下文安装校验”通过；不能证明真实 dsh 审批、Desktop/Electron、真实 provider 可用。发布前至少要先处理 §5.3 的 P0 项（草稿写盘包含检查、UI approve 悬挂、hostPending FIFO、`.d.ts` sourceMappingURL），并完成 §5.1 的真实宿主验收。是否发布由维护者决定，本报告不代替发布评审。
+
+**必须同时看到的边界**
+
+- 真实 `@deepseek-ai/dsh-user-approval` 的 headless/acp 端到端**未验收**：该包不在仓库依赖中，`tests/acceptance.test.ts:234` 以显式 `it.skip` 标注；现有 fake `ApprovalPort` 只证明插件侧契约。
+- Desktop/Electron 真机、真实 provider 的 Create→hole→fill→amend→resume、GUI 视觉与读屏**未验收**。
+- 真实 profile 的 `--profile <name>` 安装与 `--uninstall` **未执行**（只跑了 `--context`，避免改动用户 profile）。
+- 仍存在若干已知差异，见 §5.2；其中草稿写盘包含检查、UI approve 悬挂、hostPending FIFO、`.d.ts` sourceMappingURL 是发布前应先处理的项。
+
+## 2. 官方功能对照矩阵
+
+状态口径见 §0.2。`真实验收`列说明该能力是否在真实宿主里跑过；它与“本次状态”分开，避免把“本地测试通过”和“真机没跑”混成一个标签。
+
+| 功能 | 官方行为 | 本次状态（代码/契约） | 真实验收 | 证据文件 |
+| --- | --- | --- | --- | --- |
+| 模型面工具集合 | 10 个工具；`StopWorkflowRun` / `GetWorkflowRunRoster` 只在 UI 面 | 已补齐（10 个均已接线） | 本地测试 | `src/host/tool-contracts.ts:11-22`、`src/host/index.ts`、`tests/tools.test.ts`、`tests/acceptance.test.ts` |
+| CreateWorkflow | 输出 `{ok,diagnostics,response}`；后台启动加 `status:'backgrounded'` 与 `backgroundTaskId`；成功带 `causalityGraph`；不在输出里新增 `scriptPath` | 部分（path 编译失败提示、`saved.path` schema 收窄、path realpath 策略三项低差异） | 本地测试 | `src/host/service.ts:831-837`、`src/host/tool-contracts.ts:66-75`、`tests/service.test.ts`、`tests/acceptance.test.ts` |
+| AmendWorkflow | `max_concurrency` / `subagent_model` 三态；同字节 `path` 仅在未带设置时返回 `script_unchanged`；省略 path 先读旧文件再决定沿用；官方 Amend `alwaysAsk` | 部分（同字节检查无条件；沿用 `scriptPath` 不重读；live retune 不走审批） | 本地测试 | `src/host/service.ts:1101-1161`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/amend-workflow-source.ts:248-270`、`amend-workflow.ts:381-386` |
+| FillWorkflowHole | `{run_id,hole_id,script?,path?}`；`hole_id` 是站点 id；同一 run 的 fill 串行；返回 `fill:{siteId,name,draftPath?,line?}` 与 `causalityGraph`；有效脚本原地写回草稿；官方 `path` 逐字节读取 | 部分（`path` 走通用读取器，会剥 `/* zcode-workflow` 块并强制工作区 realpath） | 本地测试 | `src/host/service.ts:942`、`src/host/drafts.ts:137-150`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/fill-workflow-hole-resolve.ts:280-305` |
+| GetWorkflowRun | 官方字段投影；总用量只在 `usage.spentTokens`；hole 为 strict 字段；不返回 `scriptText` / `approvals`；400,000 字节预算 | 已补齐（唯一差异是 artifacts 的 primary 排序，低） | 本地测试 + 真实 dsh `validateJsonSchemaValue`（`.research/dsh` rc.1 快照） | `src/host/snapshot.ts`、`src/host/tool-contracts.ts:299-380`、`tests/snapshot.test.ts:138`、`tests/parity.test.ts:432-433` |
+| ListWorkflowRuns | 按项目 cwd 列跨会话 run；`limit` 夹在 1..50、默认 20；`statuses` 可选；`truncated`；行字段含 `spentTokens`；官方按 `time_updated` 倒序 | 部分（本地按 `rowid` 倒序；`updatedAt` 由事件首末时间推导，状态更新不推进） | 本地测试 | `src/host/service.ts:1505-1530`、`src/journal/sqlite.ts:43-44`；官方 `.research/ZCode/apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/dwf-journal-introspection.ts:135-166` |
+| ResumeWorkflowRun | 拒绝 superseded；不弹审批；返回 `backgrounded` | 已补齐 | 本地测试 | `src/host/service.ts`、`tests/approval.test.ts`、`tests/integration.test.ts` |
+| ResolveWorkflowQuestion | 按 qid 跨会话回复；返回 `{ok,qid,response}`；只有 `live` 问题可答 | 已补齐 | 本地测试 | `src/host/service.ts`、`tests/service.test.ts`、`tests/client.test.ts` |
+| ListSavedWorkflows | 项目/全局两档；不可读文件进 `invalid`；`shadowed` 只给 UI | 已补齐 | 本地测试 | `src/host/saved.ts:100-130`、`tests/saved.test.ts` |
+| SaveWorkflow | `scope` 必填；`script / script_path` 恰好一个；内联 sentinel 返回 400；`shadowing` 为官方枚举；保存路径做包含检查 | 部分（模型面 schema 比官方窄；`overwrite/shadowing` 由 `plan()` 派生，不由模型传） | 本地测试 | `src/host/saved.ts:18-25,138-195`、`src/host/tool-contracts.ts:555-580`；官方 `.research/ZCode/apps/zcode-cli/packages/contracts/src/tools/save-workflow.ts:90-101` |
+| EvalWorkflowSnippet | `code / path` 恰好一个；`timeoutMs` 1000..600000、默认 60000；logs 至多 100 条、每条 2048 字符；顶层返回值 >256KiB 判失败；输出 `{ok,diagnostics,logs,response,durationMs}` | 部分（越界 `timeoutMs` 被夹取而不是拒绝；空 `code` 被接受） | 本地测试 | `src/host/service.ts:188-191,1612-1677`、`src/host/tool-contracts.ts:591-595`；官方 `.research/ZCode/apps/zcode-cli/packages/contracts/src/tools/eval-workflow-snippet.ts:25-49` |
+| 审批策略 | Create 必问且 `allowAlways:'session'`；Save 必问且 `allowAlways:false`；Fill 条件免问；Amend 官方 `alwaysAsk`（本地按同会话/无新 provider 条件免问，见 §5.2）；Resume/retune/answer 不问；Eval 仅 `compileOk && hasWorldRun` 问一次 | 部分（官方 Amend `alwaysAsk` 与本地“同会话 Amend 可免问 / live retune 不审批”有差异） | 本地测试（fake `ApprovalPort`） | `src/host/approval-policy.ts:101-170`、`src/host/service.ts:595-694`、`tests/approval.test.ts` |
+| 审批桥 | 模型工具 `origin:'tool'` + `toolName/callId`；UI `origin:'ui'`；`hostPending`；只向 dsh 回四值；会话键 `${owner}:${operation}` | 部分（插件侧主路径已实现；UI approve adjustment 悬挂、无 callId FIFO 竞态两处缺陷） | 真实 dsh `ctx.approval` 未验收 | `src/host/service-api.ts:225-265`、`src/host/service.ts:734-816`、`src/host/index.ts:227-231`、`tests/approval.test.ts`、`tests/acceptance.test.ts:234` |
+| ApprovalView / 审批卡 | `adjustable_settings` 按操作生成；Save 载荷带 `path/overwrite/shadowing`；只有可调且值变化才发 adjustment | 已补齐 | 本地测试；真机 GUI 未验收 | `src/host/service-api.ts:206-216`、`src/client/approval.tsx:45-55,165-188`、`locale/en.json:33`、`locale/zh.json:33`、`tests/client.test.ts` |
+| UiSnapshot / UiHole / scriptText | UI-only holes 增加 `prompt/draftPath/line`；`scriptText`；actors/nodes/events/questions/meta | 已补齐 | 本地测试 | `src/host/snapshot.ts:681-712`、`src/host/service-api.ts:446-469`、`tests/snapshot.test.ts` |
+| RPC | 21 个命名端点 + 兼容 `call`；每端点 `dshWorkflow/<endpoint>`；固定错误码 | 已补齐 | 本地测试 | `src/host/rpc.ts:32-141`、`src/host/dispatch.ts`、`tests/rpc.test.ts` |
+| 客户端 | 审批卡、时间线、运行详情、六类 artifact、holes/questions/transcript、saved/args form、run tab 身份回退 | 已补齐 | 本地测试；真机 GUI/读屏未验收 | `src/client/*.tsx`、`tests/client.test.ts`、`tests/args-form.test.ts` |
+| Driver | 429/401/context 分类；退避与 `Retry-After`；wait 去重；容量重试；工具减法；escalation 预算；activation dispose | 部分（`escalate` 缺官方 `context` 字段） | 本地测试 | `src/driver/dsh.ts:748-752`、`tests/driver.test.ts` |
+| World | `files.read` 64MiB；`files.grep` 用 `@vscode/ripgrep --no-config`、cap+1 提前终止、无 rg 回退；git diff/status/changedFiles 参数；artifact caps 与 MIME | 已补齐 | 本地测试（未用真实 rg 二进制） | `src/driver/world.ts`、`tests/world.test.ts` |
+| Journal | `listNonTerminalRuns(owner)`；`listRuns` 不把 NULL cwd 当任意项目；`close` 幂等 | 已补齐 | 本地测试 | `src/journal/sqlite.ts`、`tests/journal.test.ts` |
+| 打包/安装 | peer 矩阵、`engines.dsh`、发布文件清单、构建后无 `.map` 与 `sourceMappingURL`、安装/验证脚本 | 部分（`dist`/`vendor` 的 129 个 `.d.ts` 仍带 `sourceMappingURL`；构建断言只覆盖 js/mjs/cjs/css） | tarball 本地验证；真实 profile 未安装 | `package.json`、`scripts/build.mjs:40-49`、`tests/packaging.test.ts`、`tests/install-context.test.ts` |
+| 官方 display/TUI 逐字复刻 | 本仓库分析文档判断 dsh 没有官方 display/TUI 通道（该前提未在本会话独立复核 dsh 源码） | 不适用（前提来自本仓库分析，不是本次验证结论） | 不适用 | `docs/01-dsh-analysis.md`、`docs/02-zcode-analysis.md`；客户端以 slots + `WorkflowRpcService` 渲染本地等价物 |
+| 真实 dsh-user-approval 端到端 | waterfall + audit | 未覆盖 | 未验收 | `tests/acceptance.test.ts:234`（显式 skip）；包不可解析 |
+| Desktop/Electron 真机 | GUI、读屏、真实 provider 执行 | 未覆盖 | 未验收 | 本轮未启动 Electron |
+| 8 种 locale | 计划/文档称 dsh 支持 8 种 locale（未在本会话复核 dsh 源码）；本插件只注册 en/zh | 未覆盖（只做 en/zh；没有产品决策记录） | 不适用 | `locale/en.json`、`locale/zh.json` |
+
+矩阵附注：
+
+1. 所有脚本 `path` 来源（Create/Amend/Fill/Save/Eval）都受本地工作区 realpath 加固：指向工作区外的路径会被拒绝。这是**有意策略**，不是缺陷；列在 §5.2 是为了与官方“接受绝对路径、不做包含检查”的行为区分。用户需要在工作区内使用脚本路径。
+2. “官方 display/TUI 无通道”“dsh 支持 8 种 locale”两条前提来自本仓库分析/计划文档，本报告没有在 dsh 源码中逐项复核；引用时按“本仓库分析结论”看待，不当作已证实的宿主事实。
+3. 官方行号固定在 ZCode 3.18.2 提交 `fec9759` 的快照；dsh 宿主行号来自 `.research/dsh` rc.1 快照，rc.3 的行为以运行日志与 `docs/00-sources.md` 为准。
+
+## 3. 文件级改动与原因
+
+### 3.1 工具契约
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `src/host/tool-contracts.ts` | 新增 | 冻结 10 个模型面工具、参数与输出 schema、24k/400k 预算、技能门；`GetWorkflowRun` 不返回顶层 `spentTokens`；`Fill` 四字段、`Eval` 三字段、`Save` 八字段；新增编译期键集断言，防止后续漂移。 |
+| `src/host/service-api.ts` | 新增 | 冻结 `ApprovalView`（含 `path/overwrite/shadowing` 与 `adjustable_settings`）、`HostApprovalOutcome`、`WorkflowApprovalBridge`、`UiHole`、`UiSnapshot`、`snippet(...,opts?)`；`GetWorkflowRunHole` 保持官方 strict 字段不动。 |
+| `src/host/index.ts` | 修改 | 工具注册与执行接线：模型工具恒传 `{origin:'tool',toolName,toolCallId}`（含 Eval 的第四参）；`execute` 只把逃逸的 `CompileError` 折叠为 `{ok:false,diagnostics,response}`，其余错误原样抛出；`applyToolBudget` 仍在 execute 返回值上生效；`approval/request` 只在 `WORKFLOW_TOOL_NAMES` 且 `hasPanelSubscribers()` 时调用 `presentApprovalRequest`；`/workflow` 冲突只 warn。 |
+| `src/host/dispatch.ts` | 新增 | `WorkflowHostService extends WorkflowServiceApi, WorkflowApprovalBridge`；UI RPC 以 `origin:'ui'` 进入 service；非 owner 按内层端点 `dshWorkflow/<endpoint>` 做 `remoteAccess.decide`，变更端点还要求 `interactions === 'answer'`；`call` 以内部 endpoint 再走同一 `dispatch`，因此同样按内部端点鉴权。 |
+| `src/host/rpc.ts` | 修改 | 21 个命名 `@Remote` 端点 + 兼容 `call`；每个端点走 `dshWorkflow/<endpoint>`；错误映射固定为 `workflow/not-found / conflict / unauthorized / error`。 |
+| `src/host/command.ts` | 新增 | `/workflow` 命令正文：Required skills、用户 `rawInput`、拓扑决策、`CreateWorkflow`、禁止用 Agent 工具替代；空输入返回用法且不 `followup`。 |
+| `src/host/skill.ts`、`src/host/skill-body.ts` | 修改 / 新增 | 注册 `dynamic-workflows` 技能：保留 `when_to_use`，把 `.zcode/workflow-drafts` / `.zcode/workflows` 换成本地 `.dsh/...`，facade 只出现一次；技能读失败只 warn，不阻断工具/RPC/命令注册。 |
+| `tests/tools.test.ts`、`tests/host.test.ts`、`tests/rpc.test.ts`、`tests/skill.test.ts` | 新增 / 修改 | 覆盖 10 工具、origin 恒为 tool、Eval 四参、CompileError 折叠、预算、技能门、compaction 后重新关门、每端点权限、whenToUse/单 facade。 |
+
+**21 个命名 RPC 端点清单**（`src/host/rpc.ts`，另有兼容 `call`）：
+
+`list`、`get`、`wait`、`approve`、`create`、`runSaved`、`stop`、`resume`、`amend`、`fill`、`answer`、`saved`、`savedGet`、`save`、`delete`、`models`、`artifact`、`transcript`、`reports`、`subscribe`、`unsubscribe`。
+
+权限与错误码：
+
+- 非 owner 的每个端点都调用 `remoteAccess.decide({ action: 'dshWorkflow/<endpoint>' })`；owner 由 Gateway 直接放行（`src/host/dispatch.ts:135-145`）。
+- `MUTATING_ENDPOINTS` 为 `approve/create/runSaved/stop/resume/amend/fill/answer/save/delete`，还要求 `peer.interactions === 'answer'`（`src/host/dispatch.ts:148-150`）。
+- 兼容 `call` 也把内部 endpoint 交给同一个 `dispatch`，所以非 owner 的 `call` 仍按内部端点鉴权，变更闸门也仍生效。
+- 错误码：`WorkflowRequestError` 原样透出；未知错误按消息模式折叠到 `workflow/unauthorized|not-found|conflict|error`（`src/host/dispatch.ts:90-115`）。
+
+### 3.2 执行驱动与持久化
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `src/driver/dsh.ts` | 修改 | 保持并回归官方驱动语义：429/401/context 分类、2s→60s 或 `Retry-After` 退避、`TRANSIENT_CONTINUE_PROMPT` 重驱、20 分钟 `runStalled`；`withCapacityRetry` 250ms→8s；`reportWaiting` 改为官方同款去重（`sameWait`，`askExecuting` 清空），不再每次尝试都报 slot 等待；`restrictTools` 按 `restrictableNames` 过滤且失败只 warn；`MAX_ESCALATIONS_PER_ASK=3`；`dispose` 释放 activation 并等待 `drained()`。 |
+| `src/journal/sqlite.ts` | 修改 | `close` 加幂等守卫（`DatabaseSync` 二次 close 会抛 `ERR_INVALID_STATE`）；`listNonTerminalRuns(owner)`；`listRuns` 的 cwd 过滤不把 NULL 当任意项目。 |
+| `src/runtime/managed.ts` | 修改 | 中断失败传 `new WorkflowError('Interrupted',...)`，与官方失败分类一致。 |
+| `src/core/compile.ts`、`src/core/concurrency.ts` | 修改 / 新增 | 诊断结构、默认并发推导（4..16）与三态设置归一化。 |
+| `tests/driver.test.ts`、`tests/journal.test.ts`、`tests/concurrency.test.ts` | 修改 / 新增 | 补 429/401、单次 slot 等待、10 actor 过 8 容量、4 次 escalate、activation release、journal close 幂等、NULL cwd 过滤等回归。`tests/runtime.test.ts` 已存在且未改，继续覆盖 typed actors/phases/reports/streams/journal replay。 |
+
+### 3.3 world 与 artifacts
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `src/driver/world.ts` | 修改 | `files.read` 默认 64MiB；`files.grep` 用 `resolveBundledRipgrepPath()` + `--no-config`，总命中 cap+1 提前终止，无 rg 时走进程内 `grepInProcess`；`git.diff` 固定 `--relative --no-ext-diff`；`git.changedFiles` 用 `--full-name` + `rev-parse --show-prefix`；`git.status` 用 `--porcelain=v2 --branch -z`；artifact caps（20MiB/256KiB/title120/description500/id64）与 17 项 MIME。 |
+| `src/host/snapshot.ts` | 新增 | `toolSnapshot` 返回官方 strict hole；`rebuildUiHoles` 只给 `uiSnapshot` 返回 `UiHole`（prompt 取 `hole-reached.event.prompt`，line 取编译站点 `site.loc.line` + `metadata.scriptLineOffset`，draftPath 取 `metadata.scriptPath`）；`scriptText`；`reportItems` 256 条截断；artifact 投影。 |
+| `src/client/artifacts.tsx` | 新增 | 按 `node.result.kind` 分派 file/markdown/chart/table/metrics/board；chart 支持 line/bar/scatter/baseline/log；table 支持 key；metrics 支持 tile；board 支持 columns/detail；显示 primary、版本切换、markdown、下载与 `reports.truncated`。 |
+| `tests/world.test.ts` | 修改 | 覆盖无 rg 回退、2001 命中、21MiB 产物、9MiB read、子目录 git、删除文件 diff 等。 |
+
+### 3.4 客户端交互
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `src/client/index.tsx` | 修改 | 每会话一个 `SessionStore`；`WorkflowTurnCard` 显示 progress、前 6 actor、最近事件、错误、问题/留白芯片、Stop/Resume、⤢；`useAccess` 按 stop/resume/approve/answer/fill/save/runSaved/delete 控制 disabled；`rememberRun` / `resolveRunTabIdentity` 在 navigation params 丢失时回退最近 `(session,run)`；补 `status.errored` 与 520px 窄屏规则。 |
+| `src/client/approval.tsx` | 新增 | `buildWorkflowTimeline` 生成站/轨/弧；零站显示脚本；按 `adjustable_settings` 条件渲染模型/并发控件；只有可调且值变化才发 `adjustment`；Save 卡片显示 `path/overwrite/shadowing`（两种官方枚举文案）。 |
+| `src/client/run-detail.tsx` | 新增 | 结束态显示 result/error/stopReason/lineage；`superseded` 不显示 Resume；Source 读 `snapshot.scriptText`；Steps 按 `phaseName` 分组，running/errored 默认展开；Events 读 `stored.event.type/sequence/timeCreated`；Questions/Holes 接入。 |
+| `src/client/timeline.tsx` | 新增 | fills/fill head、`pill.status/avatarIndex`、`TRACK_ROW_HEIGHT=116`、rails dashed/air、runningIndex 滚动、ledge/fade、键盘 ←/→、站卡 `tabIndex/aria-label`；`holeLabels` 用 `snapshot.holes` 的 name/type。 |
+| `src/client/holes.tsx`、`questions.tsx`、`transcript.tsx` | 新增 | holes 每洞独立 Map 状态，显示 siteId/name/type/waited/prompt/draftPath/line；questions 每 qid 独立状态，`live:false` 只读、失败保留输入；transcript 渲染 user/assistant/tool call/tool result/turn/end 与 loading/empty/error。 |
+| `src/client/saved.tsx`、`args-form.ts`、`locale/en.json`、`locale/zh.json` | 新增 / 修改 | saved 列表区分 invalid（path/reason）与项目/全局/遮蔽，删除用内联确认，详情加运行历史；编辑器用 `argsDeclarationToRows` / `rowsToArgsDeclaration` 生成 args 声明表单；补 `status.errored`、`run.stopReason.*`、holes/artifact/approval 新字段的 en/zh 键。 |
+| `tests/client.test.ts`、`tests/args-form.test.ts`、`tests/locale.test.ts` | 修改 / 新增 | 覆盖审批时间线不抛错、adjustable 控件隐藏与 adjustment、四类 artifact preset、holes/questions 双实例隔离、source scriptText、saved invalid/删除确认、args required/number/json、useAccess disabled、en/zh 键集 1:1。 |
+
+计划里列出的 `src/client/locale.ts` 已存在且本轮未改，不在 `git status` 的改动清单中；`tests/runtime.test.ts` 与 `tests/mocks/dsh-subagent.ts` 同样已存在且本轮未改，分别继续由既有测试与 mock 覆盖。
+
+### 3.5 保存与参数
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `src/host/saved.ts` | 修改 | `read` 先 realpath 目录、再 realpath 文件，两级 ENOENT 都当“不存在”；`save` 在 mkdir 前复核最近已存在祖先、mkdir 后复核目录 realpath、写入 `realDir`、写后复核目标 realpath；`shadowing` 改为官方枚举；`delete` 同样做包含检查。 |
+| `src/host/drafts.ts` | 新增 | 草稿命名 `<slug>-<hash8>.ts`；fill 文件 `fill-<runId>-<holeId 去符号>.ts`；补全成功后把有效脚本原地写回草稿并保留 `/* zcode-workflow` 块；`readWorkflowScriptFile` 默认剥元数据块、Eval 用 `keepMetadata`；工作区 realpath 包含检查（有意加固）。 |
+| `src/host/approval-policy.ts` | 新增 | 按操作生成 `ApprovalView` 载荷；create/amend 的 `adjustable_settings` 为 `{subagent_model:true,concurrency_ceiling}`，save/fill/eval 为 `{subagent_model:false}`；Save 透传 `path/overwrite/shadowing`；`approve` 的 adjustment 只对 create/amend 生效。 |
+| `src/host/service.ts` | 修改 | per-owner `reconcile`（`reconciledOwners`，只收敛本 owner 的非终态 run，冷启动 notice 按 owner 补发）；`hostPending` 状态机（authorize 登记/finally 清理、present 按 `${toolName}:${callId}` 或 `${owner}:${toolName}` FIFO、approve 只回四值、session 键三处一致、close 结算）；Fill 的 `ServiceCallOptions` 透传、确认窗用补全后有效脚本与图、hole_id 严格站点 id、草稿原地重写；Amend/Resume/Save/Snippet；`reportItems` 256 截断；`list` 的 cwd/limit/statuses/truncated/label/ownership。 |
+| `tests/service.test.ts`、`tests/approval.test.ts`、`tests/saved.test.ts`、`tests/snapshot.test.ts` | 新增 / 修改 | 覆盖 per-owner reconcile、host 审批桥 allow/deny/cancel/unavailable、session 键、Fill 串行与 opts、Save 载荷、软链目录拒绝（junction 前后两种）、UiHole 来源、scriptText、report 截断、Resolve/Resume/Amend 断言。 |
+
+**Save 的 `overwrite/shadowing` 从哪里来**：模型不传这两个字段。`SavedWorkflows.plan(cwd,name,scope)` 在审批前读文件系统，算出 `path`（将要写到的位置）、`overwrite`（目标是否已存在）、`shadowing`（另一档是否有同名定义），再由 `buildApprovalPayload` 放进 `ApprovalView`，审批卡显示。官方模型 schema 允许模型传这些字段，本地改为“服务端派生、模型只读”，这是 schema 收窄的原因。
+
+### 3.6 安装打包
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `package.json`、`package-lock.json` | 修改 | peer 矩阵：`@deepseek-ai/cordis` `>=4.1.0 <5.0.0`、`@deepseek-ai/schemastery` `>=3.19.0 <4.0.0`、所有 `@deepseek-ai/dsh-*` peer `>=0.2.2-rc.1 <0.3.0`；`engines.dsh` 保持精确 `>=0.2.2-rc.1 <0.3.0`；devDependencies 继续 rc.1；`files` 含 dist/locale/skills/vendor/README/LICENSE；`scripts.verify` 串 build/typecheck/typecheck:tests/test/check:parity。 |
+| `scripts/build.mjs` | 修改 | host ESM + client CJS `__ModuleLoader__`；`sourcemap:false`；构建后删除 `dist`/`vendor` 的 `.map`；断言 host/client 无 `sourceMappingURL`，并遍历 js/mjs/cjs/css 断言无残留。**注意：`.d.ts` 未纳入断言，见 §5.2。** |
+| `scripts/install-profile.mjs`、`verify-profile.mjs`、`verify.mjs`、`test-upstream.mjs`、`check-parity.mjs` | 新增 | 子进程改用 `process.execPath` / `npm-cli.js`（`npm.cmd` 回退）；`--context` 做 build→pack→`verify-profile`；`--profile` 非 desktop 用 dsh plugin add，desktop 只打印手工步骤；`--uninstall` 断言 entry 消失；`verify` 固定 build→两次 tsc→vitest→check-parity；`test-upstream` 在 win32 把 `TEMP/TMP` 指向 `<repo>/.tmp-upstream` 并转发退出码；`check-parity` 跑 parity 测试并核对快照 hash。 |
+| `tests/packaging.test.ts`、`tests/install-context.test.ts` | 新增 | 断言 peer 范围落在 `engines.dsh` 窗口内、发布文件清单、无 sourcemap、脚本入口使用 `process.execPath`、tarball 内 10 工具/单 skill/`claimsEndpoint`。 |
+| `.gitignore` | 修改 | 新增 `.tmp-upstream/`、`.tmp-install/`、`.dsh/workflow-drafts/`、`.zcode/` 忽略。 |
+| `.dsh/skills/dynamic-workflows/SKILL.md` | 删除（未跟踪） | 删除项目级技能副本，避免遮蔽插件 runtime skill。该路径从未被 git 跟踪，`git status` 看不到，只能确认当前工作区不存在 `.dsh` 目录。 |
+
+### 3.7 测试验证
+
+| 文件 | 新增/修改 | 改了什么 / 为什么 |
+| --- | --- | --- |
+| `tests/parity.test.ts`、`specs/parity.json` | 新增 | 24 项契约快照：10 工具、24k/400k 预算、`ApprovalView` 字段、`UiSnapshot` 字段、`GetWorkflowRunHole` strict 字段、RPC 端点、状态/停止原因枚举、Save 的 `shadowing` 枚举；`PARITY_UPDATE=1` 时读旧 JSON→合并→写回，普通运行只读。 |
+| `tests/integration.test.ts` | 新增 | create→hole-reached→fill(hole_id)→get(filled)→amend(path)→resume 全链路；两个 `WorkflowService` 共享 journal 的 per-owner reconcile；宿主审批桥 `presentApprovalRequest`/approve adjustment/close 结算；Save 载荷 path/overwrite/shadowing；reportItems 截断；saved 目录 junction 越界；跨会话 Resolve；Resume `script_missing/script_mismatch/compile_failed`；Amend `missing_boundaries`/inFlight。 |
+| `tests/acceptance.test.ts` | 新增 | 8 个 apply-ready 验收用例：Create 内联脚本+draft、真实 hole→Fill→Get filled、Amend path 同字节/改字节+Resume superseded、Save `script_path`+overwritten、Snippet logs/durationMs、10 工具面+claimsEndpoint、Get 400k/List 24k truncated；另有 1 个显式 skip（真实 `ctx.approval` 未验收）。 |
+| `tests/helpers/context.ts`、`fixtures.ts`、`tests/mocks/dsh-home-paths.ts`、`dsh-llm.ts` | 新增 | `buildTestContext` 不建 `WorkflowService`；`createApplyHost` 用 `TypertRegistry` + `TypertGatewayService` 提供 `typertGateway`，`ctx.plugin(plugin,{dataDir})` 激活 `src/host/index.ts`，断言 `fiber.state===2`；`FakeApproval.manual/settle`、`markSkillLoaded`、`approvalBridge`、`loadRealApproval`。`tests/mocks/dsh-subagent.ts` 已存在且未改。 |
+| `vitest.config.ts`、`tsconfig.test.json` | 修改 / 新增 | 测试 include 覆盖新文件；测试专用 TS 配置。 |
+| `README.md`、`AGENT.md`、`specs/implementation.md`、`docs/00-sources.md`、`docs/01-dsh-analysis.md`、`docs/02-zcode-analysis.md`、`docs/03-proposal.md`、`docs/04-operations.md` | 修改 / 新增 | 更新阶段/版本基线、10 工具表、草稿/保存路径、审批表、验证命令与“已知未验收”；删除未验证的 Agent Team 声明与 CreateWorkflow 输出中的 `fill?`；记录审批 turn-enclosed、activation 8、sidebar params、无 display/TUI、无 artifact store 端口、真实 `ctx.approval` 未验收；运维文档补安装/升级/卸载、`--context`、Desktop 手工步骤、`.dsh/skills` 冲突、TEMP 重定向、journal 备份与 fill 文件名差异。`docs/04-operations.md` 是新增文件，不是既有文件修改。 |
+
+**“apply-ready”是什么意思**：`createApplyHost` 不是直接 `new WorkflowService`，而是组装假 dsh 服务、`TypertRegistry`、`TypertGatewayService`，再 `ctx.plugin` 激活真实的 `src/host/index.ts`；测试通过 `tools.registered.get(name).execute` 调工具，因此技能门、参数校验、`applyToolBudget` 都真实生效（`tests/helpers/context.ts:476-505`、`tests/acceptance.test.ts:27-31`）。这 8 个用例就在 `verify` 的 21 个文件里，`verify` 日志明确显示 `tests/acceptance.test.ts (8 tests | 1 skipped)`。
+
+## 4. 验证命令与真实结果
+
+以下命令均为本报告撰写会话在 2026-11-17 02:21–02:25 实际执行；时间戳与计数来自各自日志，不是引用别处的结论。原始日志在本次会话的临时目录：`/tmp/dwf-verify.log`、`/tmp/dwf-check-parity.log`、`/tmp/dwf-upstream.log`、`/tmp/dwf-install-context.log`（未纳入仓库；本报告没有 CI 链接，因为这些命令是本地执行，不是 CI 运行）。
+
+### 4.1 `node scripts/verify.mjs`
+
+- 退出码：**0**
+- 关键输出：
+  - `=== build ===` → `Built host and DSH client module without source maps`
+  - `=== typecheck ===`、`=== typecheck:tests ===` → 无输出（通过）
+  - `=== test ===` → `Test Files 21 passed (21)`；`Tests 467 passed | 1 skipped (468)`；耗时 56.38s
+  - `=== check:parity ===` → `Test Files 1 passed (1)`；`Tests 24 passed (24)`
+  - `契约快照通过：specs/parity.json (4d53880a6e8a, 5666 bytes)`
+  - 末行：`verify: all checks passed`
+
+计数说明：21 个文件包含 `tests/parity.test.ts`，467 已包含 parity 的 24 项；`check:parity` 的 24 项是重复运行，不能相加。全仓唯一测试总数是 467 passed + 1 skipped = 468。
+
+唯一的 skip 是 `tests/acceptance.test.ts:234`：
+
+> `真实 ctx.approval 未验收：@deepseek-ai/dsh-user-approval 不可解析，createApplyHost 只验证插件侧 ApprovalPort 契约`
+
+### 4.2 `node scripts/check-parity.mjs`
+
+- 退出码：**0**
+- 关键输出：
+  - `tests/parity.test.ts (24 tests)` 通过
+  - `Test Files 1 passed (1)`；`Tests 24 passed (24)`
+  - `契约快照通过：specs/parity.json (4d53880a6e8a, 5666 bytes)`
+
+### 4.3 `node scripts/test-upstream.mjs`
+
+- 退出码：**1**
+- 关键输出：
+  - `TEMP/TMP redirected to C:\Users\30959\.claude\projects\bin\dsh-workflow\.tmp-upstream`
+  - `Test Files 1 failed | 55 passed (56)`
+  - `Tests 2 failed | 2146 passed (2148)`
+  - 失败 1：`vendor/zcode/dynamic-workflow/tests/convergence.test.ts > analysis cost — shapes that once grew exponentially or as a high power > projects phase copies of a helper shared by hundreds of phases`
+    - `AssertionError: expected 10897 to be less than 10000`
+  - 失败 2：同一文件的 `walks a long chain of awaiting helpers called from many places`
+    - `AssertionError: expected 12314 to be less than 10000`
+
+这两条是 `BOUND_MS = 10000` 的时间断言，本机本次测量为 10,897ms / 12,314ms；任务提供的验证轮次另一次运行记录为 11,319ms / 13,385ms。两次都失败，说明在这台机器上可复现。
+
+**能得出的结论**：失败是时间断言，不是功能断言；`vendor/zcode` 的测试与源码本轮未修改，因此不是本轮代码改动引入的功能失败。**不能得出的结论**：本报告没有本机曾经通过的基线运行，也没有 CI 记录，因此不能断言“这是历史既有问题”或“与环境无关”。是否属于该机器长期性能基线，需要一次通过基线或上游确认；本报告未验证。
+
+### 4.4 `node scripts/install-profile.mjs --context`
+
+- 退出码：**0**
+- 关键输出：
+  - `打包完成：...\.tmp-install\pack\dsh-workflow-0.1.0.tgz`
+  - `tests/install-context.test.ts (10 tests)` 通过
+  - `上下文安装校验通过：tarball 内的 dist/host/index.js 在最小 dsh 上下文中激活。`
+
+### 4.5 本会话没有执行的事
+
+- 没有启动 Desktop/Electron，没有跑真实 provider，没有做 GUI 视觉/读屏验收。
+- 没有安装真实 `@deepseek-ai/dsh-user-approval`，没有跑真实 `ctx.approval` waterfall/audit。
+- 没有执行 `node scripts/install-profile.mjs --profile <name>` 或 `--uninstall`（会改用户 profile）。
+- 没有用真实 `@vscode/ripgrep` 二进制跑 world.grep；只跑了脚本化/回退测试。
+- 没有做 journal 备份/恢复演练。
+- 没有在本会话重新提取 `.research/dsh` rc.3 源码；`.research/dsh` 仍是 rc.1 快照。
+
+## 5. 仍未覆盖、已知差异、后续建议
+
+### 5.1 未覆盖 / 未验收
+
+1. **真实 `@deepseek-ai/dsh-user-approval` 的 headless/acp 端到端**：包不在仓库依赖中，`tests/acceptance.test.ts:234` 显式 skip。现有 fake `ApprovalPort` 只能证明插件侧 `authorize` / `presentApprovalRequest` / `approve` 契约，不能证明 dsh 侧 waterfall、audit、turn-enclosed 行为。
+2. **Desktop/Electron 真机**：无法在本会话启动 Electron，也没有对真实 provider 跑一轮 Create→hole→fill→amend→resume；GUI 视觉、读屏、窄屏键盘操作未验收。
+3. **真实 profile 安装/卸载**：只跑了 `--context`；`--profile <name>` 与 `--uninstall` 会修改用户 profile，未执行。
+4. **artifact 二进制 multipart 附件、snapshot 分页/增量 get**：dsh Connection 的附件编码与分页 API 未在本仓库可读，当前以 base64 + 整包 snapshot 可用。
+5. **多进程/多实例共享 journal 的协调**：当前假设一个 Desktop profile 一个 Host 进程；跨实例锁与 ownership 需要宿主提供租约。
+6. **en/zh 之外的 6 种 locale**：本插件只注册 en/zh；计划/文档称 dsh 支持 8 种，但本报告未复核 dsh 源码，也没有产品决策记录。
+7. **真实 `@vscode/ripgrep` 二进制**：只读了实现与测试（无 rg 回退、脚本化 rg、2001 命中），未在真实宿主里跑 rg。
+8. **journal 备份/恢复演练**：文档给了步骤，未实际执行恢复。
+9. **上游 2,148 项全绿**：仍有 2 项 convergence 时间断言失败，见 §4.3。
+
+### 5.2 已知差异（代码级）
+
+下表是独立复核提出、本轮**未修复**的问题。每行都写“触发条件/可达性”和“确认方式”；“本次复读代码”指本报告撰写时重新读了对应实现，“沿用独立复核”指只核对了本地代码与任务数据里的官方行号、没有在本会话逐行复跑官方源码。
+
+严重度口径：**高** = 在攻击者预置条件下可写工作区外文件；**中** = 需要特定输入、并发或宿主行为（含跨会话 live run 的 retune、无 callId 的并发审批），或发布包元数据/契约与声明不一致；**低** = 只影响提示、排序、文档或测试空跑。
+
+| 严重度 | 问题 | 触发条件 / 可达性 | 证据与确认方式 |
+| --- | --- | --- | --- |
+| 高 | **草稿/fill 文件写盘没有 realpath 包含检查**：预置的 `.dsh/workflow-drafts` 软链/junction 可以把 `writeWorkflowDraft` / `writeFillDraft` / `rewriteDraftScript` 的写入带到工作区外。`saved.ts` 的保存路径已修，但 `drafts.ts` 未修。影响：以插件进程权限在工作区外创建（`writeWorkflowDraft` 用 `flag:'wx'`）或覆盖（`writeFillDraft` / `rewriteDraftScript` 用 `.tmp` + rename）文件，具体取决于目标路径与进程权限。 | 需要攻击者能预先放置 junction/软链（本地写权限，或恶意仓库检出且 VCS/OS 保留了链接）；正常空目录不触发。 | `src/host/drafts.ts:33-39,47-61,70-79,90-109`；本次复读代码 |
+| 中 | **UI approve 的 adjustment 失败会悬挂工具调用**：`approve` 先 `approvals.delete(id)`，再 `await applyAdjustment(...)`；模型不可解析时 `resolveRoute` 抛错，approve RPC 报错，但 `authorize` 的 promise 既不 resolve 也不 reject，UI 也无法用同一 id 重试。 | UI-origin 审批 + `adjustment` 里的 `subagent_model` 无法解析。host-origin 路径在 `authorize` 内 await `applyHostAdjustment`，抛错会让工具调用 reject，不是悬挂；本报告只读代码，未复现两种路径。 | `src/host/service.ts:778-803`；`resolveRoute` 抛错在 `src/host/service.ts:430`；本次复读代码 |
+| 中 | **无 callId 的 hostPending FIFO 不轮转**：并发两个同工具、无 callId 的 `authorize` 都取 `queue[0]`，第二个会覆盖同一个 `payload.id`，第一个 present promise 永远不结算。 | 两个并发同工具 `authorize` 且 dsh 未提供 `callId`、面板已订阅。宿主是否总带 `callId` 本报告未验证；单请求不触发。 | `src/host/service.ts:740`；本次复读代码 |
+| 中 | **`dist`/`vendor` 的 `.d.ts` 仍带 `sourceMappingURL`**：构建断言只扫 js/mjs/cjs/css；发布清单包含这两棵树，其中 129 个 `.d.ts` 带注释，而对应的 `.d.ts.map` 已被删除。 | 每次 build/pack 都会发生；只影响发布包里的声明文件注释，不影响运行时代码。 | `scripts/build.mjs:40-49`；本次实测命令见下；`{total:129,hit:129}` |
+| 中 | **Fill 的 `path` 字节语义与官方不同**：本地走 `readWorkflowScriptFile`，会剥 `/* zcode-workflow` 块并强制工作区 realpath；官方 `resolveFillBody` 是 `readFile(...,'utf8')` 原样读取、空文件报 `workflow_fill_file_unreadable`、不做工作区包含检查。 | 只在 Fill 使用 `path` 来源时触发；`script` 内联来源不受影响。 | `src/host/service.ts:942`、`src/host/drafts.ts:137-150`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/fill-workflow-hole-resolve.ts:280-305`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **Amend 同字节检查无条件执行**：官方只在没有给 `max_concurrency`、也没有给 `subagent_model` 时才做 `script_unchanged` 预检；本地 `{run_id,path,max_concurrency}` 在前驱字节未变时会被误拒。 | Amend 使用 `path` 且字节未变，同时带了 `max_concurrency` 或 `subagent_model`。 | `src/host/service.ts:1126-1131`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/amend-workflow-source.ts:248-270`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **Amend 省略 `path` 时无条件沿用旧 `scriptPath`**：没有先读旧文件比较字节；用户改过旧草稿时，新 run 会执行旧脚本却把 `GetWorkflowRun.scriptPath` 指向已改动的文件。 | Amend 不带 `script`/`path`，且旧 `scriptPath` 指向的文件已被用户改动。 | `src/host/service.ts:1136-1140,1160-1161`；官方 `amend-workflow-source.ts:165-187`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **Amend live retune 不走审批，且可跨会话**：官方 Amend 声明 `alwaysAsk: true`；本地 `retuneOnly && live` 在 `authorize` 之前直接返回 `retuned`，`runForProject` 只校验 cwd，进程级 `active` Map 允许另一会话改本会话 live run 的并发。 | 活 run 只改 `max_concurrency`；跨会话还需要同一进程里另一会话的 live run。 | `src/host/service.ts:1101-1115,390-395`；官方 `amend-workflow.ts:381-386`、`permission/service.ts:456-486`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **List 排序与 `updatedAt` 不符合官方**：本地按 `rowid` 倒序，`createdAt/updatedAt` 从事件首末时间推导，状态更新不推进 `updatedAt`；官方按 `time_updated` 倒序。 | 任何有多个 run 的 List；状态更新后排序/时间戳可能与官方不同。 | `src/journal/sqlite.ts:43-44`、`src/host/service.ts:1518-1519`；官方 `dwf-journal-introspection.ts:135-166`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **actor `escalate` 不接受官方 `context` 字段**：driver 参数只有 `{question}`，service 的 `QuestionRecord` 也没有 context，主代理通知与 `pendingQuestions` 拿不到 subagent 的 evidence/context。 | 任何需要携带 context 的 escalate；当前 schema `additionalProperties:false`，传 context 会被拒绝。 | `src/driver/dsh.ts:748-752`；官方 `.research/ZCode/apps/zcode-cli/packages/contracts/src/tools/escalate.ts:16-31`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 中 | **完成/留白通知是 2048 字符摘要**：`truncateText(text, 2048)` 按 `.length` 截断（字符数，不是字节数）；没有官方 `<result>` / `<reports>` / `<artifacts>` / `<error>` 与呈现指引，留白通知也没有函数体/类型编译说明；但 Create/Amend 的 response 承诺会收到 final output。 | 每次 run 完成或洞等待都会触发；长结果会被截断。 | `src/host/service.ts:161-163,1797-1805,1813-1815,283-302`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/runtime-task/notification.ts:148-214`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **`GetWorkflowRun.artifacts` 没有把 primary 排在最前**：官方投影会稳定地把 primary 排第一。 | 一个 run 有多个 artifact 且 primary 不是第一个发布时。 | `src/host/snapshot.ts:277-290`；官方 `dynamic-workflow-run-artifact-projection.ts:86-104`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **Create 的 `path` 来源编译失败时 response 不点名该文件**：官方用 `describeScriptLocation` 点名提交的脚本，本地 `compileFailureResponse` 只认 `draftPath`，path 来源时为 `undefined`。 | Create 使用 `path` 来源且脚本编译失败。 | `src/host/service.ts:831-837,1883-1891`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/create-workflow.ts:132-152,250-259`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **Save/Create 的模型面 JSON Schema 比官方窄**：本地 `SaveWorkflow` 只有 8 个键，`CreateWorkflow.saved` 只有 name/args/scope；官方 `SaveWorkflowInputSchema` 含 `path/overwrite/shadowing`，`CreateWorkflowSavedSourceSchema` 含 `path`。 | 模型想直接传 `path/overwrite/shadowing` 或 `saved.path` 时；本地这些字段由 `plan()` 派生或根本不存在。 | `src/host/tool-contracts.ts:66-75,555-580`；官方 `save-workflow.ts:90-101`、`create-workflow.ts:52-73,201`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **Eval 越界 timeout 被夹取、空 code 被接受**：官方 zod 用 `.min(1000).max(600000)` 与 `.min(1)` 拒绝；本地 `normalizeSnippetTimeout` 做 Math.max/Math.min，`validateToolInput` 只检查来源是否恰好一个。 | `timeoutMs < 1000` 或 `> 600000`，或 `code`/`path` 为空字符串。 | `src/host/service.ts:188-191,1670`、`src/host/tool-contracts.ts:591-595`；官方 `eval-workflow-snippet.ts:25-49`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **所有脚本 `path` 来源强制工作区 realpath**：官方 `resolveWorkflowScriptFilePath` 接受绝对路径、不做包含检查；本地 `readWorkflowScriptFile` 会拒绝工作区外路径。这是**有意加固**，不是待修缺陷；列在这里是为了与官方行为区分。 | 任何 Create/Amend/Fill/Save/Eval 使用工作区外的 `path`。用户应把脚本放在工作区内。 | `src/host/drafts.ts:142-144`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/workflow-path-source.ts:47-49,63-68`；本次复读本地代码，官方源码沿用独立复核引用 |
+| 低 | **`runForProject` 把无 cwd 的 run 视为任意项目可见**：只有 `run.cwd !== undefined` 才比较；旧数据/测试种子的无 cwd run 可被任何项目按 id 访问。 | 只有 `run.cwd` 缺失的旧数据或测试种子；正常新 run 由 service 写入 cwd（本报告未逐条审计所有创建路径）。 | `src/host/service.ts:390-395`；`src/journal/sqlite.ts:43-45` 的 `listRuns` 明确不把 NULL 当任意项目；本次复读代码 |
+| 低 | **`tests/saved.test.ts` 旧的软链测试在建链失败时静默 `return`**：没有断言、也没有 `context.skip()`；同文件新增的 junction 测试已用 `context.skip()`，但旧测试仍会在无 symlink 权限的机器上空跑。 | 只在无 symlink/junction 权限的机器上；有权限时正常断言。 | `tests/saved.test.ts:104-120`（`if (!linked) return;`）；本次复读代码 |
+| 低（文档） | **`docs/02-zcode-analysis.md:158` 仍把 `spentTokens` 写在 `GetWorkflowRun` 顶层**：与已修复的 schema 不一致，属文档漂移。 | 只影响文档读者。 | `docs/02-zcode-analysis.md:158`；本次复读文档 |
+| 低（文档/运维） | **`research/source-lock.json` 仍记录 dsh `0.2.2-rc.1`**，与 README/docs 记录的 rc.3 不一致；该文件不在本轮工作区，文档已将其列为待刷新项。 | 只影响版本追溯。 | `research/source-lock.json:35,62`；本次复读文件 |
+| 低（仓库状态） | **`.dsh/skills/dynamic-workflows/SKILL.md` 的删除无法从 git 验证**：该路径从未被 git 跟踪；只能确认当前工作区不存在 `.dsh` 目录。 | 只影响改动审计。 | `git ls-files` 无记录；`ls .dsh` 不存在；本次 git 检查 |
+
+`129` 个 `.d.ts` 的可复现命令（本报告实际运行，输出 `{"total":129,"hit":129}`）：
+
+```bash
+node -e "const fs=require('fs'),path=require('path');let total=0,hit=0;function walk(d){let es;try{es=fs.readdirSync(d,{withFileTypes:true})}catch(e){return}for(const e of es){const p=path.join(d,e.name);if(e.isDirectory()){if(e.name==='node_modules')continue;walk(p)}else if(p.endsWith('.d.ts')){total++;if(fs.readFileSync(p,'utf8').includes('sourceMappingURL'))hit++}}}walk('vendor');walk('dist');console.log(JSON.stringify({total,hit}))"
+```
+
+### 5.3 后续建议
+
+**P0（发布前应先处理）**
+
+1. 给 `drafts.ts` 的目录创建与写入补 `realpath` / `assertContained`：`draftDirectory`、`writeWorkflowDraft`、`writeFillDraft`、`rewriteDraftScript` 的目标都要复核；补“预置 drafts 软链写入拒绝”测试。
+2. `approve` 在 `approvals.delete(id)` 之前完成 adjustment 计算，或 catch 异常后 `approval.reject(error)` / 把 approval 放回 Map；补非法 `subagent_model` 的 approve 测试，断言 `authorize` 以错误结束且不悬挂。
+3. `presentApprovalRequest` 给 `HostPending` 增加 `presented` 标记或改为 `shift` 取队列；补两个并发无 callId 审批的测试，断言各自 resolve 且 `approvals` Map 不互相覆盖。
+4. 把 `.d.ts` 纳入 `assertNoSourceMapComments`，或构建后剥掉 vendor `.d.ts` 末尾的 `sourceMappingURL`；在 `packaging`/`install-context` 测试里扫描 tarball 所有文本文件。
+
+**P1（官方语义对齐）**
+
+5. Fill 的 `path` 改为原样字节读取（或显式文档化为本地加固），保留空文件拒绝；补“带 sentinel 的 fill 文件不被剥块”的断言。
+6. Amend：同字节检查加 `max_concurrency === undefined && subagent_model === undefined` 条件；沿用 `scriptPath` 前先读文件比较字节；非本会话 live run 的 retune 按官方 Amend 规则询问/拒绝。
+7. List 为 runs 表增加 `time_created/time_updated`，写路径同步刷新，按 `time_updated` 倒序；Get/List 的 `createdAt/updatedAt` 直读这两列。
+8. `escalate` 增加 `context?: string`，从 driver 入参、`onQuestion`、`service.escalate`、`QuestionRecord`/journal 到 `pendingQuestions` 与通知全链路透传。
+9. 完成通知按官方本地 workflow 形状生成：完成带 result + reports/artifacts，errored/stopped 带 error/stopReason 与下一步指引；hole 通知带 body/type/next-step；提高通知预算或对齐官方截断。
+
+**P2（低风险差异/文档）**
+
+10. `GetWorkflowRun.artifacts` 返回前按 primary 做稳定排序。
+11. 决定 Save/Create 模型面 schema 是否补回官方 `path/overwrite/shadowing` 与 `saved.path`；若保持收窄，写入 README/docs 作为本地差异。
+12. Eval 在 execute/service 层按官方拒绝越界 `timeoutMs` 与空 `code/path`。
+13. 明确 NULL cwd run 的策略（拒绝或创建时必填），并加边界测试。
+14. 修正 `docs/02-zcode-analysis.md:158` 的顶层 `spentTokens`；刷新 `research/source-lock.json`；给 `tests/saved.test.ts` 旧软链测试加 `context.skip()`。
+15. 上游 convergence 的 10s 阈值与本机性能相关；建议在 README/docs 保留“本机基线失败”的说明，或与上游确认是否应提高 `BOUND_MS`（不要在本仓库改 vendor 测试）。
+
+**独立验收建议**
+
+16. 在真实 dsh 0.2.2-rc.3 上安装 `@deepseek-ai/dsh-user-approval`，跑一次 headless/acp 的 `ctx.approval` waterfall 与 audit，替换 `tests/acceptance.test.ts:234` 的 skip。
+17. 在 Desktop/Electron 上人工执行 Create→hole→fill→amend→resume，检查审批窗、时间线、产物卡片、窄屏键盘与读屏；这是一条无法由本地单测替代的验收线。
+
+### 5.4 常见追问（正文回答）
+
+- **官方对照的精确基线是什么？** ZCode 3.18.2，提交 `fec9759`（`README.md:3`）；dsh 运行版本 rc.3，`.research/dsh` 是 rc.1 快照。peer/devDeps 的 rc.1 是兼容窗口下界/测试固定版本，不是官方行为基线。
+- **467 和 24 能相加吗？** 不能。21 个测试文件包含 `tests/parity.test.ts`；467 已包含 parity 的 24 项。全仓唯一总数是 468（467 passed + 1 skipped）；上游 2,148 是另一套。
+- **为什么 10 个工具里 6 个是“部分”？** 因为差异是真实的官方语义差异，不是测试没跑：Create 有 path 提示/schema/path realpath 三项，Amend 有三项，Fill 有 path 字节语义，List 有排序/updatedAt，Save 有 schema 收窄，Eval 有 timeout/空串。逐条见 §5.2。
+- **这 6 个“部分”对用户的实际影响是什么？** Create：path 来源编译失败时模型看不到文件名；不能传官方 `saved.path`；工作区外 path 被拒。Amend：带设置的同字节 path 会被误拒；旧草稿被改过时 `scriptPath` 可能指向错文件；跨会话 live retune 可无审批。Fill：带 sentinel 的 fill 文件会被剥块；工作区外 path 被拒。List：排序/updatedAt 与官方不同。Save：模型不能传 `path/overwrite/shadowing`，由服务端 `plan()` 派生。Eval：越界 timeout 被静默夹取；空 code 会执行。
+- **这个插件现在能发布/给用户用吗？** 本报告不能作为发布放行依据。P0 四项（草稿写盘包含检查、UI approve 悬挂、FIFO 竞态、`.d.ts` sourceMappingURL）和真实 dsh/Desktop 未验收，都是发布前应先处理的项；是否发布由维护者决定。
+- **草稿软链是“高”，为什么结论里没标严重度？** §1 的边界清单只列了类别，没有逐项标严重度；§5.2 的高/中/低表才是分级依据。`saved.ts` 已修、`drafts.ts` 未修，是同一类问题只修了一半，所以保留为 P0。
+- **上游两条失败是不是本机既有问题？** 不能断言。两次运行都失败（本次 10,897/12,314；验证轮次 11,319/13,385），且 vendor 未改，所以不是本轮代码改动的功能失败；但没有通过基线/CI 记录，不能证明是历史既有问题。详见 §4.3。
+- **21 个 RPC 端点具体是哪些？** 见 §3.1 的清单；权限动作是 `dshWorkflow/<endpoint>`，变更端点还要求 `interactions === 'answer'`，`call` 以内部 endpoint 再鉴权。错误码映射见 §3.1。
+- **“apply-ready”是什么意思？** 通过 `ctx.plugin` 激活真实插件，再用注册工具的 `execute` 调用（技能门、参数校验、预算都生效），不是直接调 service。8 个 acceptance 用例在 `verify` 的 21 个文件里。
+- **真实 dsh-user-approval 和 Desktop 谁做、什么时候做？** 本报告没有排期和负责人；这是未验收项，需要维护者在 rc.3 环境与 Desktop 上安排。没有这两条，本报告只能证明插件侧契约与本地测试。
+- **path 强制工作区 realpath 是策略还是偏差？** 有意策略，不是缺陷；它会影响所有脚本 `path` 来源，用户应把脚本放在工作区内。列在 §5.2 是为了与官方“接受绝对路径”的行为区分。
+- **8 种 locale 的依据？只做 en/zh 是谁定的？** “dsh 支持 8 种”来自计划/文档，本报告没有复核 dsh 源码；只做 en/zh 是当前代码事实，计划文字称这是产品决定，但没有单独的决策记录、负责人或日期。报告把它标为“未覆盖”，不冒充“不适用”。
+- **2KB 是硬上限还是观测值？** 代码是 `truncateText(text, 2048)`，按 `.length` 截断 2048 个字符，是硬上限，不是字节数；中文按字符计，实际字节可能超过 2KB。Create/Amend 的 response 承诺 final output 在 `src/host/service.ts:271-275`，与通知的摘要形状不一致，见 §5.2。
+
+Run: dwfrun-7822e897-3ddd-4612-bff8-170f2ae0ce1a

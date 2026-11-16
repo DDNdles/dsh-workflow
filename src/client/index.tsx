@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, Check, ChevronRight, CircleHelp, Code2, ExternalLink, FileText, GitBranch, Play, Plus, RefreshCw, Save, Send, Square, Trash2, Workflow, X } from 'lucide-react';
-import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, AlertTriangle, ChevronRight, ExternalLink, Play, RefreshCw, Square, Workflow } from 'lucide-react';
 import en from '../../locale/en.json' with { type: 'json' };
 import zh from '../../locale/zh.json' with { type: 'json' };
 import { flattenDictionary } from './locale.js';
+import { ApprovalCard } from './approval.js';
+import { RunDetail } from './run-detail.js';
+import { SavedPanel } from './saved.js';
+import { statusLabel } from './timeline.js';
 
 const NS = 'dsh-workflow';
 const PANEL_ID = 'dsh-workflow';
@@ -13,214 +16,323 @@ const TAB_KIND = 'dshWorkflowRun';
 // Package-level dsh.client.inject loads modules; Cordis inject grants service access.
 export const inject = ['connection', 'locale', 'slots', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace'];
 
-const css = `
-.dwf{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:inherit;font-size:13px;line-height:1.45;overflow:hidden}
-.dwf button,.dwf input,.dwf select,.dwf textarea{font:inherit;color:inherit}.dwf button{cursor:pointer}.dwf button:disabled{cursor:default;opacity:.48}
-.dwf-head{display:flex;align-items:center;gap:12px;padding:18px 22px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-brand{display:flex;align-items:center;gap:10px;min-width:0}.dwf-brand-icon{width:32px;height:32px;display:grid;place-items:center;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:7px;flex:none}.dwf-brand h1{font-size:17px;line-height:22px;margin:0;font-weight:650}.dwf-subtitle{font-size:12px;color:var(--dsw-alias-label-secondary)}.dwf-spacer{flex:1}.dwf-session{max-width:260px;min-width:120px}.dwf-input,.dwf-select,.dwf-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);padding:7px 9px;outline:none}.dwf-input:focus,.dwf-select:focus,.dwf-textarea:focus{border-color:var(--dsw-alias-brand-primary)}.dwf-select{max-width:100%}.dwf-tabs{display:flex;gap:4px;padding:10px 22px 0;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-tab{background:transparent;border:0;border-bottom:2px solid transparent;padding:8px 10px;color:var(--dsw-alias-label-secondary)}.dwf-tab[aria-selected=true]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
-.dwf-body{display:grid;grid-template-columns:minmax(190px,26%) minmax(0,1fr);min-height:0;flex:1}.dwf-list{border-right:1px solid var(--dsw-alias-border-l1);overflow:auto;padding:12px}.dwf-detail{overflow:auto;min-width:0;padding:18px 22px 32px}.dwf-section-title{font-size:11px;color:var(--dsw-alias-label-secondary);text-transform:uppercase;padding:6px 8px;font-weight:650}.dwf-row{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;padding:9px 9px;border:1px solid transparent;border-radius:6px;background:transparent}.dwf-row:hover{background:var(--dsw-alias-bg-layer-1)}.dwf-row[aria-current=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}.dwf-row-main{min-width:0;flex:1}.dwf-row-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}.dwf-row-meta{display:block;color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:2px;overflow-wrap:anywhere}.dwf-status{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.dwf-status[data-state=running] .dwf-dot{background:var(--dsw-alias-brand-primary)}.dwf-status[data-state=completed] .dwf-dot,.dwf-status[data-state=accepted] .dwf-dot{background:var(--dsw-alias-state-success-primary)}.dwf-status[data-state=failed] .dwf-dot,.dwf-status[data-state=error] .dwf-dot{background:var(--dsw-alias-state-error-primary)}.dwf-status[data-state=waiting] .dwf-dot,.dwf-status[data-state=stopped] .dwf-dot{background:var(--dsw-alias-state-warn-primary)}
-.dwf-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.dwf-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 9px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px}.dwf-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}.dwf-btn-primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-color:transparent}.dwf-btn-danger{color:var(--dsw-alias-state-error-primary)}.dwf-btn-quiet{background:transparent}.dwf-icon-btn{width:30px;height:30px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:transparent;display:grid;place-items:center}.dwf-titleline{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.dwf-titleline h2{font-size:16px;margin:0;font-weight:620;overflow-wrap:anywhere}.dwf-kv{display:flex;gap:14px;flex-wrap:wrap;color:var(--dsw-alias-label-secondary);font-size:12px;margin:10px 0 16px}.dwf-block{margin-top:18px}.dwf-block h3{font-size:12px;margin:0 0 8px;font-weight:650}.dwf-empty{height:100%;min-height:180px;display:grid;place-items:center;text-align:center;color:var(--dsw-alias-label-secondary);padding:24px}.dwf-empty strong{display:block;color:var(--dsw-alias-label-primary);font-size:14px;margin-bottom:4px}.dwf-message{padding:9px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;color:var(--dsw-alias-label-secondary);margin:8px 0}.dwf-message[data-kind=error]{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-card{border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:12px;margin:8px 0;background:var(--dsw-alias-bg-layer-1)}.dwf-card h3{margin:0 0 6px}.dwf-card p{margin:4px 0 10px;color:var(--dsw-alias-label-secondary)}.dwf-pre{white-space:pre-wrap;overflow:auto;max-height:360px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:10px;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}.dwf-textarea{min-height:150px;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}.dwf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.dwf-label{display:flex;flex-direction:column;gap:4px;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-question{border-left:3px solid var(--dsw-alias-state-warn-primary);padding:10px 12px;margin:9px 0;background:var(--dsw-alias-bg-layer-1)}
-.dwf-timeline-scroll{overflow:auto;padding:12px 0 4px}.dwf-timeline{position:relative;min-height:176px}.dwf-station{position:absolute;width:160px;min-height:94px;box-sizing:border-box;padding:9px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);z-index:1}.dwf-station[data-status=running]{border-color:var(--dsw-alias-brand-primary)}.dwf-station[data-status=completed]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 50%,var(--dsw-alias-border-l1))}.dwf-station-title{display:flex;align-items:center;gap:7px;font-weight:600;min-width:0}.dwf-station-title span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-pills{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}.dwf-pill{font-size:10px;border:1px solid var(--dsw-alias-border-l1);padding:2px 5px;border-radius:4px;color:var(--dsw-alias-label-secondary)}.dwf-svg{position:absolute;inset:0;overflow:visible;pointer-events:none}.dwf-approval{border-left:3px solid var(--dsw-alias-state-warn-primary)}.dwf-split{display:flex;align-items:center;justify-content:space-between;gap:10px}.dwf-artifact img{max-width:100%;max-height:460px;object-fit:contain}.dwf-wide{width:100%}.dwf-chat-card{margin:8px 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}.dwf-chat-card button{border:0;background:transparent;padding:0;text-align:left}.dwf-chat-title{font-weight:600;display:flex;align-items:center;gap:7px}.dwf-chat-meta{font-size:11px;color:var(--dsw-alias-label-secondary);margin-top:3px}
-@media(max-width:760px){.dwf-head{padding:14px}.dwf-tabs{padding-inline:14px}.dwf-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,30%) minmax(0,1fr)}.dwf-list{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}.dwf-detail{padding:14px}.dwf-session{max-width:150px}}
-`;
-
 type Translator = (key: string, params?: Record<string, unknown>) => string;
 
-function rpc(ctx: any, sessionId: string, endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) {
-  return ctx.connection.rpc.call('/api', 'dshWorkflow/call', { args: { endpoint, payload: { sessionId, ...payload } } }, signal).then((response: any) => {
-    if (!response?.ok) throw new Error(response?.error?.message ?? 'Workflow request failed');
-    return response.value;
-  });
+export class RemoteCallError extends Error {
+  constructor(readonly code: string, message: string, readonly details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'RemoteCallError';
+  }
+}
+
+function unwrapRemote<T>(result: any): T {
+  if (result && typeof result === 'object' && 'ok' in result) {
+    if (result.ok) return result.value as T;
+    const error = result.error ?? {};
+    throw new RemoteCallError(error.code ?? 'workflow/error', error.message ?? 'Workflow request failed', error.details);
+  }
+  return result as T;
+}
+
+function remoteNamespace(ctx: any): any {
+  try {
+    const remote = (typeof ctx?.get === 'function' ? ctx.get('remote') : undefined) ?? ctx?.remote;
+    return remote?.dshWorkflow;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Remote call: prefer the generated `ctx.remote.dshWorkflow.<endpoint>` method and
+ * unwrap `RemoteResult` before throwing `RemoteCallError`; fall back to the compat
+ * `dshWorkflow/call` wrapper when the generated namespace is absent.
+ */
+export async function rpc(
+  ctx: any,
+  sessionId: string,
+  endpoint: string,
+  payload: Record<string, unknown> = {},
+  signal?: AbortSignal,
+): Promise<any> {
+  const args = sessionId ? { sessionId, ...payload } : { ...payload };
+  const namespace = remoteNamespace(ctx);
+  const method = namespace?.[endpoint];
+  if (typeof method === 'function') return unwrapRemote(await method.call(namespace, args, signal));
+  const response = await ctx.connection.rpc.call('/api', 'dshWorkflow/call', { args: { endpoint, payload: args } }, signal);
+  return unwrapRemote(response);
+}
+
+/** Access answer for one endpoint on the global resource and (when known) the Session resource. */
+export function useAccess(props: any, sessionId: string | undefined, endpoint: string): boolean {
+  const action = `dshWorkflow/${endpoint}`;
+  // Both Hooks must run on every render (Hook order); a missing prop is stable for the
+  // lifetime of a slot body, so the conditional call itself never changes between renders.
+  const global = typeof props?.useRemoteAccess === 'function' ? props.useRemoteAccess(action) : true;
+  const scoped = typeof props?.useSessionAccess === 'function' ? props.useSessionAccess(sessionId ?? '', action) : true;
+  return global !== false && scoped !== false;
+}
+
+export interface SessionListState {
+  value?: any;
+  error: string;
+  loading: boolean;
+}
+
+/**
+ * One list+wait loop per Session, shared by the center, the turn cards and the run
+ * tab. Subscribers retain/release the store; the loop stops with the last release.
+ */
+export class SessionStore {
+  state: SessionListState = { error: '', loading: false };
+  private listeners = new Set<(state: SessionListState) => void>();
+  private controller: AbortController | undefined;
+  private refs = 0;
+
+  constructor(readonly ctx: any, readonly sessionId: string) {}
+
+  subscribe(listener: (state: SessionListState) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.state);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  retain(): void {
+    this.refs += 1;
+    if (!this.controller && this.sessionId) this.start();
+  }
+
+  release(): void {
+    this.refs = Math.max(0, this.refs - 1);
+    if (this.refs === 0) this.stop();
+  }
+
+  private publish(state: SessionListState): void {
+    this.state = state;
+    for (const listener of this.listeners) listener(state);
+  }
+
+  private start(): void {
+    const controller = new AbortController();
+    this.controller = controller;
+    void this.loop(controller);
+  }
+
+  private stop(): void {
+    this.controller?.abort();
+    this.controller = undefined;
+  }
+
+  private async loop(controller: AbortController): Promise<void> {
+    let cursor = 0;
+    while (!controller.signal.aborted) {
+      try {
+        const result = await rpc(this.ctx, this.sessionId, 'list', {}, controller.signal);
+        if (controller.signal.aborted) return;
+        cursor = typeof result?.cursor === 'number' ? result.cursor : cursor;
+        this.publish({ value: result, error: '', loading: false });
+        const next = await rpc(this.ctx, this.sessionId, 'wait', { cursor }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (typeof next === 'number') cursor = next;
+        else if (typeof next?.cursor === 'number') cursor = next.cursor;
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        this.publish({ ...this.state, error: cause instanceof Error ? cause.message : String(cause), loading: false });
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 1800);
+          controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+      }
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.sessionId) return;
+    try {
+      const result = await rpc(this.ctx, this.sessionId, 'list', {});
+      this.publish({ value: result, error: '', loading: false });
+    } catch (cause) {
+      this.publish({ ...this.state, error: cause instanceof Error ? cause.message : String(cause), loading: false });
+    }
+  }
+}
+
+let stores = new WeakMap<object, Map<string, SessionStore>>();
+
+export function __resetWorkflowStores(): void {
+  stores = new WeakMap();
+}
+
+export function sessionStoreFor(ctx: any, sessionId: string): SessionStore {
+  let bySession = stores.get(ctx);
+  if (!bySession) { bySession = new Map(); stores.set(ctx, bySession); }
+  let store = bySession.get(sessionId);
+  if (!store) { store = new SessionStore(ctx, sessionId); bySession.set(sessionId, store); }
+  return store;
 }
 
 function useWorkflowList(ctx: any, sessionId: string) {
-  const [value, setValue] = useState<any>();
-  const [error, setError] = useState('');
-  const refresh = async (signal?: AbortSignal) => {
-    if (!sessionId) return;
-    try {
-      const result = await rpc(ctx, sessionId, 'list', {}, signal);
-      setValue(result);
-      setError('');
-    } catch (cause) {
-      if (!signal?.aborted) setError(cause instanceof Error ? cause.message : String(cause));
-      throw cause;
-    }
-  };
+  const [state, setState] = useState<SessionListState>({ error: '', loading: Boolean(sessionId) });
   useEffect(() => {
-    if (!sessionId) { setValue(undefined); setError(''); return; }
-    const controller = new AbortController();
-    let cursor = 0;
-    const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-    void (async () => {
-      while (!controller.signal.aborted) {
-        try {
-          const result = await rpc(ctx, sessionId, 'list', {}, controller.signal);
-          setValue(result); setError(''); cursor = result.cursor ?? cursor;
-          cursor = await rpc(ctx, sessionId, 'wait', { cursor }, controller.signal);
-        } catch (cause) {
-          if (controller.signal.aborted) break;
-          setError(cause instanceof Error ? cause.message : String(cause));
-          await pause(1800);
-        }
-      }
-    })();
-    return () => controller.abort();
+    if (!sessionId) { setState({ error: '', loading: false }); return; }
+    const store = sessionStoreFor(ctx, sessionId);
+    setState(store.state);
+    const unsubscribe = store.subscribe(setState);
+    store.retain();
+    return () => { unsubscribe(); store.release(); };
   }, [ctx, sessionId]);
-  return { value, error, refresh };
+  const store = sessionId ? sessionStoreFor(ctx, sessionId) : undefined;
+  return { ...state, refresh: () => store?.refresh() };
 }
 
 function useRunSnapshot(ctx: any, sessionId: string, runId: string, cursor: number) {
-  const [value, setValue] = useState<any>();
-  const [error, setError] = useState('');
+  const [state, setState] = useState<{ value?: any; error: string; loading: boolean }>({ error: '', loading: false });
   useEffect(() => {
-    if (!sessionId || !runId) { setValue(undefined); return; }
+    if (!sessionId || !runId) { setState({ error: '', loading: false }); return; }
     const controller = new AbortController();
-    void rpc(ctx, sessionId, 'get', { runId }, controller.signal).then((result: any) => {
-      setValue(result); setError('');
+    setState(current => ({ ...current, loading: current.value === undefined }));
+    void rpc(ctx, sessionId, 'get', { runId }, controller.signal).then((value: any) => {
+      if (!controller.signal.aborted) setState({ value, error: '', loading: false });
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+      if (!controller.signal.aborted) setState(current => ({ value: current.value, error: cause instanceof Error ? cause.message : String(cause), loading: false }));
     });
     return () => controller.abort();
   }, [ctx, sessionId, runId, cursor]);
-  return { value, error };
+  return state;
 }
 
-function statusLabel(status: string, t: Translator) {
-  const key = `status.${status}`;
-  const label = t(key);
-  return label === key ? status : label;
+/** Runs a turn card should show: live, queued, or a stopped run that can resume. */
+export function selectActiveRuns(runs: any[]): any[] {
+  return (runs ?? [])
+    .filter((run: any) => run && (run.status === 'running' || run.status === 'pending' || (run.status === 'stopped' && run.stopReason !== 'superseded')))
+    .sort((left: any, right: any) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
 }
 
-function Status({ value, t }: { value: string; t: Translator }) {
-  return <span className="dwf-status" data-state={value}><i className="dwf-dot" />{statusLabel(value, t)}</span>;
+export interface TurnCardView {
+  runId: string;
+  title: string;
+  status: string;
+  progressLabel: string;
+  actors: { name: string; state: string }[];
+  pendingQuestions: number;
+  holes: number;
+  lastEventType?: string;
+  lastEventAt?: number;
+  error: string;
 }
 
-function WorkflowTimeline({ graph, snapshot, t }: { graph: any; snapshot: any; t: Translator }) {
-  const model = useMemo(() => {
-    try {
-      return buildWorkflowTimeline(graph, {
-        ...snapshot,
-        pendingQuestions: (snapshot.questions ?? []).filter((q: any) => q.status === 'waiting'),
-      });
-    } catch { return undefined; }
-  }, [graph, snapshot]);
-  if (!model?.stations?.length) return <pre className="dwf-pre">{JSON.stringify(graph, null, 2)}</pre>;
-  const gap = 192;
-  const layout = new Map<number, number>();
-  for (const band of model.bands ?? []) band.tracks.forEach((track: any, trackIndex: number) => track.stations.forEach((station: number) => layout.set(station, trackIndex)));
-  const positions = model.stations.map((station: any, index: number) => ({
-    x: 8 + index * gap,
-    y: 42 + ((layout.get(index) ?? 0) * 42),
+/** Everything the turn card says, derived only from the list UI row. */
+export function buildTurnCardView(run: any, t: Translator): TurnCardView {
+  const progress = run?.progress ?? {};
+  const settled = progress.nodesSettled ?? run?.nodesSettled ?? 0;
+  const observed = progress.nodesObserved ?? run?.nodesObserved ?? 0;
+  const running = progress.nodesRunning ?? 0;
+  const failed = progress.nodesFailed ?? 0;
+  const actors = (run?.actorsSummary ?? []).slice(0, 6).map((actor: any) => ({
+    name: actor?.name ?? actor?.siteId ?? '?',
+    state: actor?.state ?? 'pending',
   }));
-  const width = Math.max(176, 16 + model.stations.length * gap);
-  const height = Math.max(160, ...positions.map((p: any) => p.y + 118));
-  const point = (index: number) => positions[index] ?? { x: 8 + index * gap, y: 42 };
-  return <div className="dwf-timeline-scroll"><div className="dwf-timeline" style={{ width, height }}>
-    <svg className="dwf-svg" width={width} height={height} aria-hidden="true">
-      {(model.rails ?? []).map((rail: any, i: number) => {
-        const a = point(rail.from), b = point(rail.to);
-        return <line key={`r${i}`} x1={a.x + 80} y1={a.y + 47} x2={b.x + 80} y2={b.y + 47} stroke={rail.ink === 'march' ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'} strokeWidth={rail.ink === 'march' ? 2.5 : 1.5} />;
-      })}
-      {(model.arcs ?? []).map((arc: any, i: number) => {
-        const a = point(arc.from), b = point(arc.to), top = Math.min(a.y, b.y) - 18 - arc.lane * 13;
-        return <path key={`a${i}`} d={`M ${a.x + 80} ${a.y + 5} C ${a.x + 80} ${top}, ${b.x + 80} ${top}, ${b.x + 80} ${b.y + 5}`} fill="none" stroke={arc.ink === 'march' ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'} strokeWidth={arc.ink === 'march' ? 2 : 1.2} strokeDasharray={arc.ink === 'faint' ? '3 3' : undefined} />;
-      })}
-    </svg>
-    {model.stations.map((station: any, index: number) => <div className="dwf-station" data-status={station.status ?? 'pending'} key={station.id} style={{ left: point(index).x, top: point(index).y }}>
-      <div className="dwf-station-title"><Status value={station.status ?? 'pending'} t={t} /><span title={station.naming?.name ?? station.id}>{station.naming?.name ?? t('timeline.workflow')}</span></div>
-      <div className="dwf-pills">{(station.pills ?? []).slice(0, 6).map((pill: any) => <span className="dwf-pill" key={pill.key} title={pill.lane?.name ?? pill.lane?.id}>{pill.runtimeName ?? pill.lane?.name ?? pill.lane?.id ?? pill.key}</span>)}{station.pills?.length > 6 && <span className="dwf-pill">+{station.pills.length - 6}</span>}</div>
-    </div>)}
-  </div></div>;
+  const error = run?.failure?.message ?? run?.error?.message ?? (run?.status === 'errored' ? t('status.errored') : '');
+  return {
+    runId: String(run?.runId ?? ''),
+    title: run?.name ?? run?.label ?? String(run?.runId ?? ''),
+    status: run?.status ?? 'pending',
+    progressLabel: t('chat.progress', { settled, observed, running, failed }),
+    actors,
+    pendingQuestions: run?.pendingQuestionCount ?? 0,
+    holes: run?.holeCount ?? 0,
+    ...(run?.lastEvent?.type ? { lastEventType: run.lastEvent.type } : {}),
+    ...(typeof run?.lastEvent?.at === 'number' ? { lastEventAt: run.lastEvent.at } : {}),
+    error,
+  };
 }
 
-function ApprovalCard({ ctx, sessionId, approval, t, onChanged }: any) {
-  const [feedback, setFeedback] = useState('');
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const decide = async (decision: string) => {
-    setBusy(true);
-    try { await rpc(ctx, sessionId, 'approve', { id: approval.id, decision, ...(feedback ? { feedback } : {}) }); await onChanged(); }
-    catch (error) { alert(error instanceof Error ? error.message : String(error)); }
-    finally { setBusy(false); }
-  };
-  return <section className="dwf-card dwf-approval">
-    <div className="dwf-split"><h3><CircleHelp size={15} /> {approval.name || t('approval.title')}</h3><span className="dwf-status" data-state="waiting"><i className="dwf-dot" />{t('approval.pending')}</span></div>
-    <p>{t('approval.description')} · {t('run.parallelism')}: {approval.maxConcurrency}</p>
-    <WorkflowTimeline graph={approval.graph} snapshot={{}} t={t} />
-    <label className="dwf-label">{t('approval.feedback')}<input className="dwf-input" value={feedback} onChange={e => setFeedback(e.target.value)} /></label>
-    <div className="dwf-actions" style={{ marginTop: 9 }}>
-      <button className="dwf-btn dwf-btn-primary" disabled={busy} onClick={() => void decide('allow')}><Check size={14} />{t('approval.allow')}</button>
-      <button className="dwf-btn" disabled={busy} onClick={() => void decide('session')}>{t('approval.allowSession')}</button>
-      <button className="dwf-btn dwf-btn-danger" disabled={busy} onClick={() => void decide('deny')}><X size={14} />{t('approval.deny')}</button>
-      <button className="dwf-btn dwf-btn-quiet" onClick={() => setSourceOpen(v => !v)}><Code2 size={14} />{sourceOpen ? t('source.hide') : t('source.show')}</button>
-    </div>
-    {sourceOpen && <pre className="dwf-pre">{approval.script}</pre>}
-  </section>;
+export function rememberRun(sessionId: string, runId: string) {
+  if (!sessionId || !runId) return;
+  lastRunBySession.set(sessionId, runId);
+  lastRunTab = { sessionId, runId };
 }
 
-function ArtifactView({ ctx, sessionId, runId, node, t }: any) {
-  const [record, setRecord] = useState<any>();
-  const [error, setError] = useState('');
-  const bytes = useMemo(() => record ? Uint8Array.from(atob(record.base64), (c: string) => c.charCodeAt(0)) : undefined, [record]);
-  const url = useMemo(() => bytes ? URL.createObjectURL(new Blob([bytes], { type: record.contentType })) : undefined, [bytes, record?.contentType]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void rpc(ctx, sessionId, 'artifact', { runId, id: node.result.id, version: node.result.version }, controller.signal).then(setRecord).catch((cause: any) => setError(cause.message));
-    return () => controller.abort();
-  }, [ctx, sessionId, runId, node]);
-  if (error) return <div className="dwf-message" data-kind="error">{error}</div>;
-  if (!record || !bytes || !url) return <div className="dwf-message">{t('loading')}</div>;
-  if (record.contentType?.startsWith('image/')) return <div className="dwf-artifact"><img src={url} alt={record.title ?? node.name ?? t('artifact.title')} /><a href={url} download={record.title ?? `artifact-${record.id}`}>{t('artifact.open')}</a></div>;
-  if (record.contentType?.startsWith('text/') || /json|csv/.test(record.contentType ?? '')) {
-    const text = new TextDecoder().decode(bytes);
-    return <><pre className="dwf-pre">{text.slice(0, 40000)}</pre><a href={url} download={record.title ?? `artifact-${record.id}`}>{t('artifact.download')}</a></>;
-  }
-  return <a href={url} download={record.title ?? `artifact-${record.id}`}>{t('artifact.download')} · {record.bytes} B</a>;
+const lastRunBySession = new Map<string, string>();
+/**
+ * The sidebar keeps no navigation params across a reload and the slot body gets no
+ * session id, so the last opened (session, run) pair is the identity fallback.
+ */
+let lastRunTab: { sessionId: string; runId: string } | undefined;
+
+export function __resetLastRunTabs(): void {
+  lastRunBySession.clear();
+  lastRunTab = undefined;
 }
 
-function RunDetail({ ctx, sessionId, run, snapshot, t, onChanged }: any) {
-  const [section, setSection] = useState('timeline');
-  const [question, setQuestion] = useState('');
-  const [holeName, setHoleName] = useState('');
-  const [holeBody, setHoleBody] = useState('');
-  const [actorId, setActorId] = useState('');
-  const [transcript, setTranscript] = useState<any>();
-  const [busy, setBusy] = useState(false);
-  if (!snapshot) return <div className="dwf-empty"><div><strong>{t('loading')}</strong>{run?.runId}</div></div>;
-  const act = async (endpoint: string, payload: Record<string, unknown> = {}) => {
-    setBusy(true);
-    try { await rpc(ctx, sessionId, endpoint, { runId: run.runId, ...payload }); await onChanged(); }
-    catch (error) { alert(error instanceof Error ? error.message : String(error)); }
-    finally { setBusy(false); }
+/**
+ * The run tab identity: navigation params when present, then an explicitly picked run,
+ * then the last run remembered for this session (and, when the params are gone after a
+ * reload, the remembered session itself).
+ */
+export function resolveRunTabIdentity(
+  params: { sessionId?: string; runId?: string } | undefined,
+  propsSessionId: string | undefined,
+  picked: string,
+): { sessionId: string; runId: string } {
+  const sessionId = params?.sessionId || propsSessionId || lastRunTab?.sessionId || '';
+  const remembered = lastRunBySession.get(sessionId) || (lastRunTab?.sessionId === sessionId ? lastRunTab?.runId ?? '' : '');
+  return { sessionId, runId: params?.runId || picked || remembered || '' };
+}
+
+function openRunTab(ctx: any, sessionId: string, runId: string) {
+  rememberRun(sessionId, runId);
+  ctx.sidebarRight?.openTab?.(TAB_KIND, { params: { sessionId, runId } });
+}
+
+/**
+ * Conversation turn card: progress n/m, first six actors, last event, error, question
+ * and hole chips, Stop/Resume and the ⤢ detail entry. Data comes from the shared list
+ * UI row, not from a per-card request.
+ */
+export function WorkflowTurnCard(props: any) {
+  const { ctx, sessionId, t } = props;
+  const { value, error, refresh } = useWorkflowList(ctx, sessionId);
+  const [actionError, setActionError] = useState('');
+  const canStop = useAccess(props, sessionId, 'stop');
+  const canResume = useAccess(props, sessionId, 'resume');
+  const runs = selectActiveRuns(value?.runs ?? []).filter((run: any) => run.ownedByThisSession !== false).slice(0, 3);
+  if (!runs.length) return null;
+  const act = async (runId: string, endpoint: string) => {
+    setActionError('');
+    try {
+      await rpc(ctx, sessionId, endpoint, { runId });
+      await refresh();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause));
+    }
   };
-  const openTranscript = async (id: string) => {
-    setActorId(id); setTranscript(undefined);
-    try { setTranscript(await rpc(ctx, sessionId, 'transcript', { runId: run.runId, actorId: id })); }
-    catch (error) { alert(error instanceof Error ? error.message : String(error)); }
-  };
-  const nodes = snapshot.nodes ?? [];
-  const artifacts = nodes.filter((node: any) => node.result?.id && Number.isFinite(node.result?.version));
-  return <div>
-    <div className="dwf-titleline"><h2>{run.name || t('run.title')}</h2><Status value={run.status} t={t} /><div className="dwf-spacer" />
-      {run.status === 'running' && <button className="dwf-btn dwf-btn-danger" disabled={busy} onClick={() => void act('stop')}><Square size={13} />{t('run.stop')}</button>}
-      {run.status === 'stopped' && <button className="dwf-btn dwf-btn-primary" disabled={busy} onClick={() => void act('resume')}><Play size={13} />{t('run.resume')}</button>}
-      <button className="dwf-icon-btn" title={t('refresh')} onClick={() => void onChanged()}><RefreshCw size={14} /></button>
-    </div>
-    <div className="dwf-kv"><span>{run.runId}</span><span>{t('run.tokens')}: {run.spentTokens ?? 0}</span><span>{t('run.nodes')}: {nodes.length}</span><span>{t('run.created')}: {run.createdAt ? new Date(run.createdAt).toLocaleString() : '—'}</span></div>
-    <div className="dwf-actions">{['timeline','actors','steps','events','source'].map(key => <button key={key} className="dwf-btn" aria-pressed={section === key} onClick={() => setSection(key)}>{t(`view.${key}`)}</button>)}</div>
-    {section === 'timeline' && <div className="dwf-block"><WorkflowTimeline graph={snapshot.meta?.graph} snapshot={snapshot} t={t} /></div>}
-    {section === 'actors' && <div className="dwf-block"><h3>{t('actors.title')}</h3>{(snapshot.actors ?? []).length ? (snapshot.actors ?? []).map((actor: any) => <div className="dwf-row" key={actor.sessionId ?? `${actor.siteId}@${actor.ordinal}`}>
-      <GitBranch size={15} /><span className="dwf-row-main"><span className="dwf-row-title">{actor.name || actor.persona?.name || actor.sessionId}</span><span className="dwf-row-meta">{actor.siteId}@{actor.ordinal} · {actor.sessionId}</span></span>
-      <button className="dwf-btn" onClick={() => void openTranscript(actor.sessionId)}>{t('actors.transcript')}</button>
-      {actor.sessionId && <button className="dwf-icon-btn" title={t('actors.open')} onClick={() => ctx.uiWorkspace.openSession(actor.sessionId)}><ExternalLink size={14} /></button>}
-    </div>) : <div className="dwf-message">{t('actors.empty')}</div>}{transcript && actorId && <><h3>{t('actors.transcript')}</h3><pre className="dwf-pre">{JSON.stringify(transcript.events, null, 2)}</pre></>}</div>}
-    {section === 'steps' && <div className="dwf-block"><h3>{t('steps.title')}</h3>{nodes.length ? nodes.map((node: any, i: number) => <details className="dwf-card" key={`${node.kind}-${node.siteId}-${node.ordinal ?? i}`}><summary className="dwf-split"><span>{node.name ?? node.kind ?? node.siteId}</span><Status value={node.status ?? 'pending'} t={t} /></summary><div className="dwf-kv"><span>{node.siteId} #{node.ordinal}</span><span>{node.phaseName ?? ''}</span><span>{node.stats?.tokens ?? 0} {t('run.tokens')}</span></div>{node.failure && <pre className="dwf-pre">{JSON.stringify(node.failure, null, 2)}</pre>}{node.result && <pre className="dwf-pre">{JSON.stringify(node.result, null, 2)}</pre>}</details>) : <div className="dwf-message">{t('steps.empty')}</div>}</div>}
-    {section === 'events' && <div className="dwf-block"><h3>{t('events.title')}</h3>{(snapshot.events ?? []).slice(-300).reverse().map((event: any, i: number) => <details className="dwf-card" key={`${event.seq ?? i}-${event.type}`}><summary className="dwf-split"><span>{event.type}</span><time>{event.time ? new Date(event.time).toLocaleTimeString() : ''}</time></summary><pre className="dwf-pre">{JSON.stringify(event, null, 2)}</pre></details>)}</div>}
-    {section === 'source' && <div className="dwf-block"><h3>{t('source.title')}</h3><pre className="dwf-pre">{snapshot.scriptText ?? t('source.unavailable')}</pre></div>}
-    <div className="dwf-block"><h3>{t('questions.title')}</h3>{(snapshot.questions ?? []).filter((item: any) => item.status === 'waiting').map((item: any) => <div className="dwf-question" key={item.id}><strong>{item.question}</strong><div className="dwf-actions" style={{ marginTop: 8 }}><input className="dwf-input" aria-label={t('questions.answer')} value={question} onChange={e => setQuestion(e.target.value)} /><button className="dwf-btn dwf-btn-primary" onClick={() => { void act('answer', { id: item.id, answer: question }).then(() => setQuestion('')); }}><Send size={13} />{t('questions.send')}</button></div></div>)}</div>
-    {(snapshot.holes ?? []).length > 0 && <div className="dwf-block"><h3>{t('holes.title')}</h3><div className="dwf-grid"><label className="dwf-label">{t('holes.name')}<select className="dwf-select" value={holeName || snapshot.holes[0].name} onChange={e => setHoleName(e.target.value)}>{snapshot.holes.map((hole: any) => <option key={hole.name ?? hole.siteId} value={hole.name ?? hole.siteId}>{hole.name ?? hole.siteId} · {hole.type}</option>)}</select></label></div><textarea className="dwf-textarea" value={holeBody} onChange={e => setHoleBody(e.target.value)} aria-label={t('holes.body')} /><button className="dwf-btn dwf-btn-primary" disabled={!holeBody.trim()} onClick={() => void act('fill', { name: holeName || snapshot.holes[0].name || snapshot.holes[0].siteId, body: holeBody }).then(() => setHoleBody(''))}>{t('holes.fill')}</button></div>}
-    {artifacts.length > 0 && <div className="dwf-block"><h3><FileText size={14} /> {t('artifact.title')}</h3>{artifacts.map((node: any) => <details className="dwf-card" key={`${node.result.id}:${node.result.version}`}><summary>{node.result.title ?? node.name ?? node.result.id} · v{node.result.version}</summary><ArtifactView ctx={ctx} sessionId={sessionId} runId={run.runId} node={node} t={t} /></details>)}</div>}
+  return <div className="dwf-chat-card" aria-label={t('run.title')} data-testid="workflow-turn-card">
+    <div className="dwf-chat-title"><Workflow size={14} />{t('chat.active')}</div>
+    {(error || actionError) && <div className="dwf-message" data-kind="error">{actionError || error}</div>}
+    {runs.map((run: any) => {
+      const view = buildTurnCardView(run, t);
+      return <div className="dwf-chat-run" key={view.runId} data-run-id={view.runId} data-status={view.status}>
+        <div className="dwf-chat-run-head">
+          <button className="dwf-chat-run-title" type="button" title={view.title} onClick={() => openRunTab(ctx, sessionId, view.runId)}>{view.title}</button>
+          <span className="dwf-status" data-state={view.status}><i className="dwf-dot" />{statusLabel(view.status, t)}</span>
+          <span className="dwf-chat-meta">{view.progressLabel}</span>
+          <div className="dwf-spacer" />
+          {view.status === 'running' && <button className="dwf-icon-btn" type="button" aria-label={t('run.stop')} title={t('run.stop')} disabled={!canStop} onClick={() => void act(view.runId, 'stop')}><Square size={13} /></button>}
+          {view.status === 'stopped' && run.stopReason !== 'superseded' && <button className="dwf-icon-btn" type="button" aria-label={t('run.resume')} title={t('run.resume')} disabled={!canResume} onClick={() => void act(view.runId, 'resume')}><Play size={13} /></button>}
+          <button className="dwf-icon-btn" type="button" aria-label={t('chat.openRun')} title={t('chat.openRun')} onClick={() => openRunTab(ctx, sessionId, view.runId)}><ExternalLink size={13} /></button>
+        </div>
+        {view.actors.length > 0 && <div className="dwf-chat-actors">
+          {view.actors.map((actor, index) => <span className="dwf-pill dwf-pill-agent" key={`${actor.name}:${index}`} data-status={actor.state}><i className="dwf-pill-dot" data-state={actor.state} />{actor.name}</span>)}
+        </div>}
+        <div className="dwf-chat-meta">
+          {view.lastEventType && <span>{t('chat.lastEvent')}: {view.lastEventType}{view.lastEventAt ? ` · ${new Date(view.lastEventAt).toLocaleTimeString()}` : ''}</span>}
+          {view.pendingQuestions > 0 && <span className="dwf-pill" data-state="waiting">{t('chat.questions', { count: view.pendingQuestions })}</span>}
+          {view.holes > 0 && <span className="dwf-pill" data-state="waiting">{t('chat.holes', { count: view.holes })}</span>}
+        </div>
+        {view.error && <div className="dwf-message" data-kind="error">{view.error}</div>}
+      </div>;
+    })}
   </div>;
 }
 
@@ -233,107 +345,142 @@ function WorkflowCenter(props: any) {
   const sessionId = sessionRows.some(row => row.id === manualSession) ? manualSession : current;
   const [tab, setTab] = useState('runs');
   const [selectedRunId, setSelectedRunId] = useState('');
+  const [panelError, setPanelError] = useState('');
   const { value: data, error, refresh } = useWorkflowList(ctx, sessionId);
+  const canApprove = useAccess(props, sessionId, 'approve');
+  const canStop = useAccess(props, sessionId, 'stop');
+  const canResume = useAccess(props, sessionId, 'resume');
+  const canAnswer = useAccess(props, sessionId, 'answer');
+  const canFill = useAccess(props, sessionId, 'fill');
+  const canSave = useAccess(props, sessionId, 'save');
+  const canRunSaved = useAccess(props, sessionId, 'runSaved');
+  const canDelete = useAccess(props, sessionId, 'delete');
   const selectedRun = (data?.runs ?? []).find((run: any) => run.runId === selectedRunId) ?? data?.runs?.[0];
-  useEffect(() => { if (selectedRun && selectedRun.runId !== selectedRunId) setSelectedRunId(selectedRun.runId); }, [selectedRun?.runId]);
+  useEffect(() => { if (selectedRun && selectedRun.runId !== selectedRunId) { setSelectedRunId(selectedRun.runId); rememberRun(sessionId, selectedRun.runId); } }, [selectedRun?.runId]);
   const snapshot = useRunSnapshot(ctx, sessionId, selectedRun?.runId ?? '', data?.cursor ?? 0);
+  const call = useCallback(
+    (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(ctx, sessionId, endpoint, payload, signal),
+    [ctx, sessionId],
+  );
+  const approvals = data?.approvals ?? [];
+  const openRun = (runId: string) => {
+    rememberRun(sessionId, runId);
+    setSelectedRunId(runId);
+  };
   return <div className="dwf">
-    <header className="dwf-head"><div className="dwf-brand"><span className="dwf-brand-icon"><Workflow size={18} /></span><div><h1>{t('title')}</h1><div className="dwf-subtitle">{t('subtitle')}</div></div></div><div className="dwf-spacer" />
-      <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" value={sessionId} onChange={e => { setManualSession(e.target.value); setSelectedRunId(''); }}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
-      <button className="dwf-icon-btn" title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
+    <header className="dwf-head">
+      <div className="dwf-brand"><span className="dwf-brand-icon"><Workflow size={18} /></span><div><h1>{t('title')}</h1><div className="dwf-subtitle">{t('subtitle')}</div></div></div>
+      <div className="dwf-spacer" />
+      <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" value={sessionId} onChange={event => { setManualSession(event.target.value); setSelectedRunId(''); }}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
+      <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
     </header>
-    <nav className="dwf-tabs" aria-label={t('views')}><button className="dwf-tab" aria-selected={tab === 'runs'} onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button><button className="dwf-tab" aria-selected={tab === 'saved'} onClick={() => setTab('saved')}>{t('view.saved')}</button></nav>
-    {!sessionId ? <div className="dwf-empty"><div><strong>{t('session.noneTitle')}</strong>{t('session.noneBody')}<div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}><select className="dwf-select" value={manualSession} onChange={e => setManualSession(e.target.value)}><option value="">{t('session.select')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id}</option>)}</select></div></div></div> : tab === 'runs' ? <div className="dwf-body">
-      <aside className="dwf-list"><div className="dwf-section-title">{t('view.runs')}</div>
-        {error && <div className="dwf-message" data-kind="error">{error}</div>}
-        {(data?.approvals ?? []).map((approval: any) => <div key={approval.id} className="dwf-row" aria-current={false}><AlertTriangle size={15} color="var(--dsw-alias-state-warn-primary)" /><span className="dwf-row-main"><span className="dwf-row-title">{approval.name || t('approval.title')}</span><span className="dwf-row-meta">{t('approval.pending')}</span></span></div>)}
-        {(data?.runs ?? []).length ? data.runs.map((run: any) => <button className="dwf-row" aria-current={selectedRun?.runId === run.runId} key={run.runId} onClick={() => setSelectedRunId(run.runId)}><Activity size={15} /><span className="dwf-row-main"><span className="dwf-row-title">{run.name || run.runId}</span><span className="dwf-row-meta"><Status value={run.status} t={t} /> · {run.runId}</span></span><ChevronRight size={14} /></button>) : !data ? <div className="dwf-message">{t('loading')}</div> : <div className="dwf-empty"><div><strong>{t('runs.empty')}</strong>{t('runs.emptyHint')}</div></div>}
-      </aside>
-      <section className="dwf-detail">
-        {(data?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} ctx={ctx} sessionId={sessionId} approval={approval} t={t} onChanged={refresh} />)}
-        {selectedRun ? <RunDetail ctx={ctx} sessionId={sessionId} run={selectedRun} snapshot={snapshot.value} t={t} onChanged={refresh} /> : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
-        {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
-      </section>
-    </div> : <SavedPanel ctx={ctx} sessionId={sessionId} t={t} onRun={async () => { setTab('runs'); await refresh(); }} />}
+    <nav className="dwf-tabs" role="tablist" aria-label={t('views')}>
+      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
+      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" onClick={() => setTab('saved')}>{t('view.saved')}</button>
+    </nav>
+    {!sessionId
+      ? <div className="dwf-empty"><div><strong>{t('session.noneTitle')}</strong>{t('session.noneBody')}<div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}><select className="dwf-select" value={manualSession} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.select')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id}</option>)}</select></div></div></div>
+      : tab === 'runs' ? <div className="dwf-body" id="dwf-center-panel-runs" role="tabpanel" aria-labelledby="dwf-center-tab-runs">
+        <aside className="dwf-list"><div className="dwf-section-title">{t('view.runs')}</div>
+          {error && <div className="dwf-message" data-kind="error">{error}</div>}
+          {approvals.map((approval: any) => <div key={approval.id} className="dwf-row" aria-current={false}><AlertTriangle size={15} color="var(--dsw-alias-state-warn-primary)" /><span className="dwf-row-main"><span className="dwf-row-title" title={approval.name || t('approval.title')}>{approval.name || t('approval.title')}</span><span className="dwf-row-meta">{t('approval.pending')}</span></span></div>)}
+          {(data?.runs ?? []).length ? data.runs.map((run: any) => <button className="dwf-row" type="button" aria-current={selectedRun?.runId === run.runId} key={run.runId} onClick={() => { setSelectedRunId(run.runId); rememberRun(sessionId, run.runId); }}><Activity size={15} /><span className="dwf-row-main"><span className="dwf-row-title" title={run.name || run.label || run.runId}>{run.name || run.label || run.runId}</span><span className="dwf-row-meta"><span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span> · {run.runId}</span></span><ChevronRight size={14} /></button>) : !data ? <div className="dwf-message">{t('loading')}</div> : <div className="dwf-empty"><div><strong>{t('runs.empty')}</strong>{t('runs.emptyHint')}</div></div>}
+        </aside>
+        <section className="dwf-detail">
+          {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
+          {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
+          {selectedRun
+            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} />
+            : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
+          {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
+        </section>
+      </div>
+        : <div id="dwf-center-panel-saved" role="tabpanel" aria-labelledby="dwf-center-tab-saved" style={{ display: 'flex', flex: 1, minHeight: 0 }}><SavedPanel ctx={ctx} sessionId={sessionId} t={t} rpc={call} access={{ save: canSave, run: canRunSaved, delete: canDelete }} onRun={async () => { setTab('runs'); await refresh(); }} /></div>}
   </div>;
-}
-
-function SavedPanel({ ctx, sessionId, t, onRun }: any) {
-  const [items, setItems] = useState<any[]>([]);
-  const [selected, setSelected] = useState<any>();
-  const [definition, setDefinition] = useState<any>();
-  const [argsText, setArgsText] = useState('{}');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(''); const [description, setDescription] = useState(''); const [whenToUse, setWhenToUse] = useState(''); const [script, setScript] = useState(''); const [scope, setScope] = useState('project');
-  const [argsSpecText, setArgsSpecText] = useState('{}');
-  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const load = async () => { const rows = await rpc(ctx, sessionId, 'saved'); setItems(rows); if (selected && !rows.some((row: any) => row.name === selected.name && row.scope === selected.scope)) setSelected(undefined); };
-  useEffect(() => { void load().catch(e => setError(e.message)); }, [ctx, sessionId]);
-  useEffect(() => {
-    if (!selected) { setDefinition(undefined); return; }
-    const controller = new AbortController();
-    void rpc(ctx, sessionId, 'savedGet', { name: selected.name, scope: selected.scope }, controller.signal).then((value: any) => { setDefinition(value); setArgsSpecText(JSON.stringify(value.meta?.args ?? {}, null, 2)); setArgsText(JSON.stringify(Object.fromEntries(Object.entries(value.meta?.args ?? {}).flatMap(([key, spec]: any) => spec.default === undefined ? [] : [[key, spec.default]])), null, 2)); }).catch((e: any) => setError(e.message));
-    return () => controller.abort();
-  }, [ctx, sessionId, selected?.name, selected?.scope]);
-  const run = async () => {
-    setBusy(true); setError('');
-    try { await rpc(ctx, sessionId, 'runSaved', { name: selected.name, scope: selected.scope, args: JSON.parse(argsText) }); await onRun(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  };
-  const save = async () => {
-    setBusy(true); setError('');
-    try {
-      const args = JSON.parse(argsSpecText);
-      await rpc(ctx, sessionId, 'save', { name, scope, meta: { description, ...(whenToUse ? { whenToUse } : {}), ...(Object.keys(args).length ? { args } : {}) }, script, overwrite: editing });
-      setCreateOpen(false); setEditing(false); setName(''); setDescription(''); setWhenToUse(''); setScript(''); setArgsSpecText('{}'); setSelected({ name, scope }); await load();
-    }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  };
-  const remove = async () => {
-    if (!selected || !window.confirm(t('saved.deleteConfirm'))) return;
-    setBusy(true); try { await rpc(ctx, sessionId, 'delete', { name: selected.name, scope: selected.scope }); setSelected(undefined); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
-  };
-  return <div className="dwf-body"><aside className="dwf-list"><div className="dwf-split"><div className="dwf-section-title">{t('saved.title')}</div><button className="dwf-icon-btn" title={t('saved.new')} onClick={() => { setName(''); setDescription(''); setWhenToUse(''); setScript(''); setScope('project'); setArgsSpecText('{}'); setEditing(false); setCreateOpen(true); }}><Plus size={15} /></button></div>
-    {items.map((row: any) => <button className="dwf-row" aria-current={selected?.name === row.name && selected?.scope === row.scope} key={`${row.scope}:${row.name}`} onClick={() => setSelected(row)}><FileText size={15} /><span className="dwf-row-main"><span className="dwf-row-title">{row.name}</span><span className="dwf-row-meta">{row.scope}{row.hidden ? ` · ${t('saved.shadowed')}` : ''}</span></span></button>)}
-    {items.length === 0 && <div className="dwf-message">{t('saved.empty')}</div>}
-  </aside><section className="dwf-detail">
-    {error && <div className="dwf-message" data-kind="error">{error}</div>}
-    {createOpen ? <div><div className="dwf-titleline"><h2>{editing ? t('saved.edit') : t('saved.new')}</h2><div className="dwf-spacer" /><button className="dwf-icon-btn" onClick={() => { setCreateOpen(false); setEditing(false); }}><X size={15} /></button></div><div className="dwf-grid" style={{ marginTop: 12 }}><label className="dwf-label">{t('saved.name')}<input className="dwf-input" value={name} onChange={e => setName(e.target.value)} disabled={editing} /></label><label className="dwf-label">{t('saved.scope')}<select className="dwf-select" value={scope} onChange={e => setScope(e.target.value)} disabled={editing}><option value="project">project</option><option value="global">global</option></select></label><label className="dwf-label">{t('saved.description')}<input className="dwf-input" value={description} onChange={e => setDescription(e.target.value)} /></label></div><label className="dwf-label" style={{ marginTop: 10 }}>{t('saved.whenToUse')}<input className="dwf-input" value={whenToUse} onChange={e => setWhenToUse(e.target.value)} /></label><label className="dwf-label" style={{ marginTop: 10 }}>{t('saved.argSpec')}<textarea className="dwf-textarea" style={{ minHeight: 90 }} value={argsSpecText} onChange={e => setArgsSpecText(e.target.value)} aria-label={t('saved.argSpec')} /></label><textarea className="dwf-textarea" style={{ marginTop: 10, minHeight: 280 }} value={script} onChange={e => setScript(e.target.value)} aria-label={t('saved.script')} placeholder={'const analyst = agent("analyst");\nreturn await analyst.ask<{ summary: string }>("Analyze the task.");'} /><div className="dwf-actions" style={{ marginTop: 9 }}><button className="dwf-btn dwf-btn-primary" disabled={busy || !name || !description || !script} onClick={() => void save()}><Save size={14} />{editing ? t('saved.update') : t('saved.save')}</button></div></div>
-    : definition ? <div><div className="dwf-titleline"><h2>{definition.name}</h2><span className="dwf-status"><i className="dwf-dot" />{definition.scope}</span><div className="dwf-spacer" /><button className="dwf-btn" disabled={busy} onClick={() => { setName(definition.name); setScope(definition.scope); setDescription(definition.meta?.description ?? ''); setWhenToUse(definition.meta?.whenToUse ?? ''); setScript(definition.script); setArgsSpecText(JSON.stringify(definition.meta?.args ?? {}, null, 2)); setEditing(true); setCreateOpen(true); }}><Code2 size={14} />{t('saved.edit')}</button><button className="dwf-btn dwf-btn-primary" disabled={busy} onClick={() => void run()}><Play size={14} />{t('saved.run')}</button><button className="dwf-btn dwf-btn-danger" disabled={busy} onClick={() => void remove()}><Trash2 size={14} />{t('saved.delete')}</button></div><p>{definition.meta?.description}</p>{definition.meta?.whenToUse && <div className="dwf-message">{definition.meta.whenToUse}</div>}<div className="dwf-block"><h3>{t('saved.arguments')}</h3><textarea className="dwf-textarea" value={argsText} onChange={e => setArgsText(e.target.value)} aria-label={t('saved.arguments')} placeholder="{}" /></div><div className="dwf-block"><h3>{t('source.title')}</h3><pre className="dwf-pre">{definition.script}</pre></div></div>
-    : <div className="dwf-empty"><div><strong>{t('saved.select')}</strong>{t('saved.selectHint')}</div></div>}
-  </section></div>;
 }
 
 function WorkflowRunTab(props: any) {
   const { tab } = props.useTabInfo();
-  const params = tab.navigation?.params ?? {};
-  const sessionId = params.sessionId ?? props.sessionId ?? '';
-  const runId = params.runId ?? '';
-  const { value: list, refresh } = useWorkflowList(props.ctx, sessionId);
-  const run = list?.runs?.find((item: any) => item.runId === runId);
+  const params = tab?.navigation?.params ?? {};
+  const [picked, setPicked] = useState('');
+  const { sessionId, runId } = resolveRunTabIdentity(params, props.sessionId, picked);
+  useEffect(() => { if (params.sessionId && params.runId) rememberRun(params.sessionId, params.runId); }, [params.sessionId, params.runId]);
+  const { value: list, error, refresh } = useWorkflowList(props.ctx, sessionId);
+  const run = (list?.runs ?? []).find((item: any) => item.runId === runId);
   const snapshot = useRunSnapshot(props.ctx, sessionId, runId, list?.cursor ?? 0);
+  const canApprove = useAccess(props, sessionId, 'approve');
+  const canStop = useAccess(props, sessionId, 'stop');
+  const canResume = useAccess(props, sessionId, 'resume');
+  const canAnswer = useAccess(props, sessionId, 'answer');
+  const canFill = useAccess(props, sessionId, 'fill');
+  const [panelError, setPanelError] = useState('');
+  const call = useCallback(
+    (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(props.ctx, sessionId, endpoint, payload, signal),
+    [props.ctx, sessionId],
+  );
+  const openRun = (id: string) => { rememberRun(sessionId, id); setPicked(id); };
+  const t = props.t;
+  if (!sessionId) return <div className="dwf" style={{ padding: 14 }}><div className="dwf-empty"><div><strong>{t('tab.unavailableTitle')}</strong>{t('tab.unavailable')}</div></div></div>;
   return <div className="dwf" style={{ padding: 14, boxSizing: 'border-box' }}>
-    {(list?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} ctx={props.ctx} sessionId={sessionId} approval={approval} t={props.t} onChanged={refresh} />)}
-    {run ? <RunDetail ctx={props.ctx} sessionId={sessionId} run={run} snapshot={snapshot.value} t={props.t} onChanged={refresh} /> : <div className="dwf-empty"><div><strong>{props.t('runs.select')}</strong>{props.t('source.unavailable')}</div></div>}
+    {panelError && <div className="dwf-message" data-kind="error">{panelError}</div>}
+    {(list?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
+    {run
+      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} />
+      : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
+    {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
   </div>;
 }
 
 function WorkflowTabTitle(props: any) {
   const { tab } = props.useTabInfo();
-  const params = tab.navigation?.params ?? {};
-  return <span><Workflow size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />{params.runId ? `${props.t('run.title')} · ${String(params.runId).slice(-8)}` : props.t('run.title')}</span>;
+  const params = tab?.navigation?.params ?? {};
+  const { runId } = resolveRunTabIdentity(params, props.sessionId, '');
+  return <span title={runId || undefined}><Workflow size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />{runId ? `${props.t('run.title')} · ${String(runId).slice(-8)}` : props.t('run.title')}</span>;
 }
 
-function WorkflowTurnCard({ ctx, sessionId, t }: any) {
-  const { value } = useWorkflowList(ctx, sessionId);
-  const runs = (value?.runs ?? []).filter((run: any) => run.status === 'running' || run.status === 'waiting' || run.status === 'stopped').slice(0, 3);
-  if (!runs.length) return null;
-  return <div className="dwf-chat-card" aria-label={t('run.title')}><div className="dwf-chat-title"><Workflow size={14} />{t('chat.active')}</div>{runs.map((run: any) => <button key={run.runId} onClick={() => ctx.sidebarRight.openTab(TAB_KIND, { params: { sessionId, runId: run.runId } })}><span className="dwf-chat-meta">{run.name || run.runId} · {statusLabel(run.status, t)} · {run.spentTokens ?? 0} {t('run.tokens')}</span></button>)}</div>;
+let subscription: { ctx: any; id?: string; started: boolean } | undefined;
+
+/** The panel-wide approval subscription: one id per plugin instance, released on dispose. */
+function ensureSubscription(ctx: any) {
+  if (subscription?.ctx === ctx) return;
+  const entry: { ctx: any; id?: string; started: boolean } = { ctx, started: false };
+  subscription = entry;
+  void rpc(ctx, '', 'subscribe', {}).then((result: any) => {
+    const id = typeof result === 'string' ? result : result?.id;
+    if (subscription !== entry) {
+      if (id) void rpc(ctx, '', 'unsubscribe', { id }).catch(() => {});
+      return;
+    }
+    entry.started = true;
+    entry.id = id;
+  }).catch(() => { entry.started = true; });
 }
+
+function disposeSubscription() {
+  const entry = subscription;
+  subscription = undefined;
+  if (entry?.id) void rpc(entry.ctx, '', 'unsubscribe', { id: entry.id }).catch(() => {});
+}
+
+const css = `
+.dwf{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:inherit;font-size:13px;line-height:1.45;overflow:hidden}
+.dwf button,.dwf input,.dwf select,.dwf textarea{font:inherit;color:inherit}.dwf button{cursor:pointer}.dwf button:disabled{cursor:default;opacity:.48}
+.dwf button:focus-visible,.dwf input:focus-visible,.dwf select:focus-visible,.dwf textarea:focus-visible,.dwf [tabindex]:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.dwf-head{display:flex;align-items:center;gap:12px;padding:18px 22px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-brand{display:flex;align-items:center;gap:10px;min-width:0}.dwf-brand-icon{width:32px;height:32px;display:grid;place-items:center;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:7px;flex:none}.dwf-brand h1{font-size:17px;line-height:22px;margin:0;font-weight:650}.dwf-subtitle{font-size:12px;color:var(--dsw-alias-label-secondary)}.dwf-spacer{flex:1}.dwf-session{max-width:260px;min-width:120px}.dwf-input,.dwf-select,.dwf-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);padding:7px 9px;outline:none}.dwf-input:focus,.dwf-select:focus,.dwf-textarea:focus{border-color:var(--dsw-alias-brand-primary)}.dwf-select{max-width:100%}.dwf-tabs{display:flex;gap:4px;padding:10px 22px 0;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-tab{background:transparent;border:0;border-bottom:2px solid transparent;padding:8px 10px;color:var(--dsw-alias-label-secondary)}.dwf-tab[aria-selected=true]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
+.dwf-body{display:grid;grid-template-columns:minmax(190px,26%) minmax(0,1fr);min-height:0;flex:1}.dwf-list{border-right:1px solid var(--dsw-alias-border-l1);overflow:auto;padding:12px}.dwf-detail{overflow:auto;min-width:0;padding:18px 22px 32px}.dwf-section-title{font-size:11px;color:var(--dsw-alias-label-secondary);text-transform:uppercase;padding:6px 8px;font-weight:650}.dwf-row{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;padding:9px 9px;border:1px solid transparent;border-radius:6px;background:transparent}.dwf-row:hover{background:var(--dsw-alias-bg-layer-1)}.dwf-row[aria-current=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}.dwf-row-main{min-width:0;flex:1}.dwf-row-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}.dwf-row-meta{display:block;color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:2px;overflow-wrap:anywhere}.dwf-status{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.dwf-status[data-state=running] .dwf-dot,.dwf-dot[data-state=running]{background:var(--dsw-alias-brand-primary)}.dwf-status[data-state=completed] .dwf-dot,.dwf-status[data-state=done] .dwf-dot,.dwf-dot[data-state=completed],.dwf-dot[data-state=done]{background:var(--dsw-alias-state-success-primary)}.dwf-status[data-state=errored] .dwf-dot,.dwf-status[data-state=failed] .dwf-dot,.dwf-dot[data-state=errored],.dwf-dot[data-state=failed]{background:var(--dsw-alias-state-error-primary)}.dwf-status[data-state=waiting] .dwf-dot,.dwf-status[data-state=stopped] .dwf-dot,.dwf-dot[data-state=waiting],.dwf-dot[data-state=stopped]{background:var(--dsw-alias-state-warn-primary)}
+.dwf-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.dwf-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 9px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px}.dwf-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}.dwf-btn-primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-color:transparent}.dwf-btn-danger{color:var(--dsw-alias-state-error-primary)}.dwf-btn-quiet{background:transparent}.dwf-icon-btn{width:30px;height:30px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:transparent;display:grid;place-items:center}.dwf-titleline{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.dwf-titleline h2{font-size:16px;margin:0;font-weight:620;overflow-wrap:anywhere}.dwf-kv{display:flex;gap:14px;flex-wrap:wrap;color:var(--dsw-alias-label-secondary);font-size:12px;margin:10px 0 16px}.dwf-block{margin-top:18px}.dwf-block h3{font-size:12px;margin:0 0 8px;font-weight:650}.dwf-empty{height:100%;min-height:180px;display:grid;place-items:center;text-align:center;color:var(--dsw-alias-label-secondary);padding:24px}.dwf-empty strong{display:block;color:var(--dsw-alias-label-primary);font-size:14px;margin-bottom:4px}.dwf-message{padding:9px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;color:var(--dsw-alias-label-secondary);margin:8px 0}.dwf-message[data-kind=error]{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-message[data-kind=warning]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,var(--dsw-alias-border-l1))}.dwf-message[data-kind=success]{color:var(--dsw-alias-state-success-primary)}.dwf-card{border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:12px;margin:8px 0;background:var(--dsw-alias-bg-layer-1)}.dwf-card h3{margin:0 0 6px}.dwf-card p{margin:4px 0 10px;color:var(--dsw-alias-label-secondary)}.dwf-pre{white-space:pre-wrap;overflow:auto;max-height:360px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:10px;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}.dwf-textarea{min-height:150px;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}.dwf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.dwf-label{display:flex;flex-direction:column;gap:4px;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-check{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-question{border-left:3px solid var(--dsw-alias-state-warn-primary);padding:10px 12px;margin:9px 0;background:var(--dsw-alias-bg-layer-1)}
+.dwf-timeline-wrap{position:relative;min-width:0}.dwf-timeline-scroll{position:relative;overflow:auto;padding:12px 0 4px;outline:none}.dwf-timeline{position:relative;min-height:176px}.dwf-station{position:absolute;box-sizing:border-box;padding:9px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);z-index:1;overflow:hidden}.dwf-station[data-status=running]{border-color:var(--dsw-alias-brand-primary)}.dwf-station[data-status=completed],.dwf-station[data-status=done]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 50%,var(--dsw-alias-border-l1))}.dwf-station[data-status=errored],.dwf-station[data-status=failed]{border-color:var(--dsw-alias-state-error-primary)}.dwf-station[data-hole-state]{border-style:dashed}.dwf-station[data-hole-state=waiting]{border-color:var(--dsw-alias-state-warn-primary)}.dwf-station[data-ghost=true]{opacity:.4}.dwf-station-title{display:flex;align-items:center;gap:7px;font-weight:600;min-width:0}.dwf-station-title span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-station-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:4px}.dwf-pills{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}.dwf-pill{font-size:10px;border:1px solid var(--dsw-alias-border-l1);padding:2px 5px;border-radius:4px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:3px;max-width:100%}.dwf-pill[data-state=waiting],.dwf-pill[data-state=executing],.dwf-pill[data-state=running]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 50%,var(--dsw-alias-border-l1));color:var(--dsw-alias-state-warn-primary)}.dwf-pill[data-state=done],.dwf-pill[data-state=completed]{color:var(--dsw-alias-state-success-primary)}.dwf-pill[data-state=failed],.dwf-pill[data-state=errored]{color:var(--dsw-alias-state-error-primary)}.dwf-pill-agent{max-width:150px}.dwf-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-avatar{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-layer-2);font-size:9px}.dwf-pill-dot{width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-state-idle-primary);flex:none}.dwf-pill-dot[data-state=executing],.dwf-pill-dot[data-state=running]{background:var(--dsw-alias-brand-primary)}.dwf-pill-dot[data-state=waiting]{background:var(--dsw-alias-state-warn-primary)}.dwf-pill-dot[data-state=done],.dwf-pill-dot[data-state=completed]{background:var(--dsw-alias-state-success-primary)}.dwf-pill-dot[data-state=failed]{background:var(--dsw-alias-state-error-primary)}
+.dwf-svg{position:absolute;inset:0;overflow:visible;pointer-events:none}.dwf-fill{position:absolute;border:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));border-radius:8px;pointer-events:none}.dwf-fill-head{position:absolute;left:6px;top:2px;display:inline-flex;align-items:center;gap:5px;pointer-events:auto;background:var(--dsw-alias-bg-base);border:0;padding:0 4px;font-size:11px;color:var(--dsw-alias-brand-primary)}.dwf-tail-stub{opacity:.8}.dwf-ledge{position:absolute;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;z-index:3}.dwf-ledge-left{left:2px}.dwf-ledge-right{right:2px}.dwf-ledge-lamp{width:18px;height:18px;border-radius:50%;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);font-size:9px;display:grid;place-items:center}.dwf-timeline-fade{position:absolute;top:0;bottom:0;width:28px;pointer-events:none;background:linear-gradient(to right,var(--dsw-alias-bg-base),transparent)}.dwf-timeline-fade[data-side=right]{right:0;background:linear-gradient(to left,var(--dsw-alias-bg-base),transparent)}.dwf-timeline-fade[data-side=both]{left:0;right:0;width:auto;background:linear-gradient(to right,var(--dsw-alias-bg-base),transparent 22%,transparent 78%,var(--dsw-alias-bg-base))}
+.dwf-approval{border-left:3px solid var(--dsw-alias-state-warn-primary)}.dwf-approval-desc{color:var(--dsw-alias-label-secondary);margin:4px 0 10px}.dwf-approval-holes{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}.dwf-approval-model{display:flex;align-items:center;gap:7px;margin:8px 0;font-size:12px}.dwf-approval-model-input{max-width:260px}.dwf-approval-bindings{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}.dwf-approval-concurrency{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px}.dwf-approval-save{margin:8px 0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;font-size:12px}.dwf-approval-save-path{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.dwf-approval-save-path code{overflow-wrap:anywhere}.dwf-approval-save .dwf-message{margin:6px 0 0}.dwf-stepper{display:inline-flex;align-items:center;gap:4px}.dwf-stepper-value{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}.dwf-approval-refine{margin-top:8px}.dwf-approval-actions{margin-top:10px}.dwf-source-toggle{margin-top:8px}
+.dwf-split{display:flex;align-items:center;justify-content:space-between;gap:10px}.dwf-artifact img{max-width:100%;max-height:460px;object-fit:contain}.dwf-wide{width:100%}.dwf-chat-card{margin:8px 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}.dwf-chat-card button{border:0;background:transparent;padding:0;text-align:left}.dwf-chat-title{font-weight:600;display:flex;align-items:center;gap:7px}.dwf-chat-meta{font-size:11px;color:var(--dsw-alias-label-secondary);margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.dwf-chat-run{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1)}.dwf-chat-run-head{display:flex;align-items:center;gap:7px;min-width:0}.dwf-chat-run-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.dwf-chat-actors{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.dwf-transcript{display:flex;flex-direction:column;gap:8px;margin-top:8px}.dwf-transcript-row{border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:8px 10px;background:var(--dsw-alias-bg-base)}.dwf-transcript-row[data-role=user]{border-left:3px solid var(--dsw-alias-brand-primary)}.dwf-transcript-meta{display:flex;gap:8px;align-items:baseline;font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:4px}.dwf-transcript-bubble{white-space:pre-wrap;overflow-wrap:anywhere}.dwf-transcript-tool{margin-top:5px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:5px}.dwf-transcript-tool summary{display:flex;gap:8px;align-items:baseline;cursor:pointer}.dwf-transcript-tool[data-kind=error] summary{color:var(--dsw-alias-state-error-primary)}.dwf-transcript-tool-name{font-family:ui-monospace,Consolas,monospace;font-size:11px}.dwf-transcript-turn{display:flex;justify-content:space-between;gap:8px;color:var(--dsw-alias-label-secondary);font-size:10px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:4px}
+.dwf-question-list{display:flex;flex-direction:column;gap:8px}.dwf-question-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.dwf-question-meta{display:flex;gap:8px;align-items:baseline;color:var(--dsw-alias-label-secondary);font-size:11px;flex-wrap:wrap}.dwf-question-meta code{font-size:10px;overflow-wrap:anywhere}.dwf-question-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}.dwf-question-context{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);font-size:12px;margin:0 0 6px}.dwf-question-actions{display:flex;gap:7px;align-items:center}.dwf-question-readonly{font-size:12px;color:var(--dsw-alias-label-secondary)}.dwf-question[data-live=false]{opacity:.85}
+.dwf-hole .dwf-question-head{margin-bottom:4px}.dwf-hole-prompt{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);font-size:12px}.dwf-hole-draft{display:flex;gap:8px;align-items:baseline;font-size:11px;color:var(--dsw-alias-label-secondary);margin:4px 0}.dwf-hole-draft code{overflow-wrap:anywhere}
+.dwf-chart{width:100%;max-width:560px}.dwf-chart svg{width:100%;height:auto}.dwf-chart-label{fill:var(--dsw-alias-label-secondary);font-size:9px}.dwf-chart-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-secondary)}.dwf-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}.dwf-table-wrap{overflow:auto;max-height:420px}.dwf-table{border-collapse:collapse;width:100%;font-size:12px}.dwf-table th,.dwf-table td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:5px 7px;text-align:left;vertical-align:top;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-table th{position:sticky;top:0;background:var(--dsw-alias-bg-layer-1);font-weight:600}.dwf-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}.dwf-metric{border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:7px 9px;background:var(--dsw-alias-bg-base);display:flex;flex-direction:column;gap:2px}.dwf-metric-label{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-metric-value{font-family:ui-monospace,Consolas,monospace;font-size:16px}.dwf-metric-value small{font-size:10px;margin-left:3px;color:var(--dsw-alias-label-secondary)}.dwf-board{display:flex;gap:8px;overflow:auto;padding-bottom:4px}.dwf-board-column{min-width:150px;flex:1;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:7px}.dwf-board-head{display:flex;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:5px}.dwf-board-card{border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:6px;margin-bottom:5px;background:var(--dsw-alias-bg-layer-1);font-size:12px}.dwf-board-card dl{margin:4px 0 0}.dwf-board-card dl div{display:flex;justify-content:space-between;gap:6px;font-size:10px}.dwf-board-card dt{color:var(--dsw-alias-label-secondary)}.dwf-board-card dd{margin:0;font-family:ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-markdown p{margin:4px 0}.dwf-markdown h3,.dwf-markdown h4,.dwf-markdown h5{margin:8px 0 4px}.dwf-markdown ul{margin:4px 0;padding-left:18px}.dwf-markdown blockquote{border-left:3px solid var(--dsw-alias-border-l2);margin:6px 0;padding-left:8px;color:var(--dsw-alias-label-secondary)}.dwf-markdown code{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--dsw-alias-bg-layer-1);padding:0 3px;border-radius:3px}
+.dwf-artifact-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}.dwf-artifact-version{flex-direction:row;align-items:center;gap:4px}.dwf-artifact-version .dwf-select{width:auto;min-width:58px}.dwf-primary{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}.dwf-kvtable{border-collapse:collapse;width:100%;font-size:12px}.dwf-kvtable th,.dwf-kvtable td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:4px 6px;text-align:left;vertical-align:top}.dwf-kvtable th{width:32%;color:var(--dsw-alias-label-secondary);font-weight:550}.dwf-kvtable pre{max-height:180px;margin:0}.dwf-result-preview{max-height:180px}.dwf-terminal{margin:8px 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px}.dwf-terminal[data-kind=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-error-code{margin-left:8px;font-size:10px;color:var(--dsw-alias-label-secondary)}.dwf-link{border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);text-decoration:underline;cursor:pointer}.dwf-phase{margin-top:10px}.dwf-phase-title{font-size:12px;margin:8px 0 4px;color:var(--dsw-alias-label-secondary)}.dwf-step summary{cursor:pointer}.dwf-event summary{cursor:pointer}.dwf-field-error{color:var(--dsw-alias-state-error-primary);font-size:11px}.dwf-invalid-row{display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:11px}.dwf-invalid-row code{overflow-wrap:anywhere}.dwf-delete-confirm{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-args-form{display:flex;flex-direction:column;gap:9px;max-width:460px}
+@media(max-width:760px){.dwf-head{padding:14px}.dwf-tabs{padding-inline:14px}.dwf-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,30%) minmax(0,1fr)}.dwf-list{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}.dwf-detail{padding:14px}.dwf-session{max-width:150px}.dwf-board{flex-direction:column}.dwf-question-actions{flex-wrap:wrap}}
+@media(max-width:520px){.dwf-head{gap:8px;flex-wrap:wrap}.dwf-titleline h2{font-size:15px}.dwf-detail{padding:12px}.dwf-approval-model,.dwf-approval-concurrency{flex-wrap:wrap}.dwf-approval-save-path{flex-direction:column;gap:2px}.dwf-chat-run-head{flex-wrap:wrap}.dwf-chat-card{margin:6px 8px}.dwf-station{font-size:11px}}
+`;
 
 export function apply(ctx: any) {
   ctx.effect(() => ctx.locale.register(NS, { en: flattenDictionary(en), zh: flattenDictionary(zh) }));
@@ -345,6 +492,7 @@ export function apply(ctx: any) {
     document.head.append(style);
     return () => style.remove();
   });
+  ctx.effect(() => { ensureSubscription(ctx); return () => disposeSubscription(); });
   ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: PANEL_ID, locale: NS, inject: () => ({ ctx, t }),
   }, WorkflowCenter)));

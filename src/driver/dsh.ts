@@ -1,19 +1,33 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { WorkflowError, refToString, validate, type ActorRef, type ActorSessionSeed, type AskMessage, type InstanceRef, type PersonaSpec, type SessionRef, type SubmitVerdict, type WorkflowDriver, type WorkflowReportSink } from '@zcode/dynamic-workflow';
+import { createHash } from 'node:crypto';
+import { WorkflowError, refToString, validate, type ActorRef, type ActorSessionSeed, type AskMessage, type AskWaitInfo, type InstanceRef, type PersonaSpec, type ProviderStopDetails, type SessionRef, type SubmitVerdict, type WorkflowDriver, type WorkflowReportSink } from '@zcode/dynamic-workflow';
 import { resolveChildAgentOptions, resolveChildDepth } from '@deepseek-ai/dsh-subagent';
 import type { SqliteJournal } from '../journal/sqlite.js';
 import type { World } from './world.js';
 
 type Dsh = any;
+
 interface ActorState {
   id: string;
   ref: ActorRef;
   persona: PersonaSpec;
   seed?: ActorSessionSeed;
+  /** 转录取自哪个会话（seed 源）；resume / transcript 下钻按它找回原转录。 */
+  transcriptSourceSessionId?: string;
   route: Record<string, string>;
+  resolvedModel?: string;
   tail: Promise<void>;
-  pending?: AskState;
+  /** 当前在飞 ask；install 一次的工具与监听恒读这里，而不是闭包捕获某个 ask。 */
+  current?: AskState;
+  /** 已安装工具与监听的 agent；同一 agent 只安装一次。 */
+  agent?: Dsh;
+  installed?: boolean;
+  submitKey?: string;
+  submitDispose?: () => void;
+  /** 首个 activation；dispose 时经官方释放面关闭。 */
+  activation?: Dsh;
+  released?: boolean;
 }
+
 interface AskState {
   actor: ActorState;
   instance: InstanceRef;
@@ -22,14 +36,35 @@ interface AskState {
   accepted: boolean;
   cancelled: boolean;
   agent?: Dsh;
-  activation?: Dsh;
   turn?: number;
   terminal?: Dsh;
   lastText: string;
-  searchCount: number;
+  /** 本 ask 累计 token 用量（nudge / 瞬态重驱都不归零，下一次 ask 归零）。 */
   totalTokens: number;
+  /** WebSearch 预算计数（guard 读它）。 */
+  searchCount: number;
+  /** 本 ask 全部工具调用（含协议工具；由 tools/pre-execute 计数）。 */
+  toolCalls: number;
+  /** 其中碰过外部世界的调用（排除 submit_result / escalate / skill）。 */
+  worldToolCalls: number;
+  /** 本 ask 的模型 turn 数（turn/start 递增；nudge 不归零）。 */
+  turns: number;
+  /** 本 ask 的模型 step 数（step/start 递增；用于停滞观察与诊断）。 */
+  requests: number;
+  /** 本 ask 已停驻的升级次数（nudge 不归零，下一次 ask 归零）。 */
+  escalationsUsed: number;
+  /** 瞬态失败重驱次数；startAsk 归零。 */
+  transientAttempts: number;
+  /**
+   * 上一条已上报的等待信息；`askExecuting` 一报即清（与官方 createActorModelActivity 同一条
+   * 去重规则：同一段等待里内容相同的等待只报一次）。容量重试的 attempt 每次变化，所以照报。
+   */
+  reportedWait?: AskWaitInfo;
   staged?: { token: symbol; value: unknown };
   committed?: { value: unknown };
+  /** 引擎已据本次上报结算该 ask（typed accept 或 untyped turn-end）；dispose 不再取消它。 */
+  settled?: boolean;
+  finishedAnnounced?: boolean;
   ended: PromiseWithResolvers<Dsh>;
 }
 
@@ -53,14 +88,224 @@ export class NativeActorBackend {
   }
 }
 
-const forbidden = ['CreateWorkflow', 'AmendWorkflow', 'ResumeWorkflowRun', 'FillWorkflowHole', 'SaveWorkflow', 'workflow', 'spawn_teammate', 'subagent', 'subagent_fork', 'ask_user_question', 'schedule_create'];
+/**
+ * actor 工具面的减法表：子代理不得再编排、内省、问人或升级作答。
+ * 只保留**当前组合里真实存在**的全局工具名（restrict 对未知名抛错），见 restrictTools。
+ */
+const ACTOR_FORBIDDEN_TOOLS: readonly string[] = [
+  'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'SaveWorkflow', 'EvalWorkflowSnippet',
+  'ResumeWorkflowRun', 'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns',
+  'EnterPlanMode', 'ExitPlanMode', 'ReadTopicResource', 'AskUserQuestion', 'ask_user_question',
+  'spawn_teammate', 'schedule_create', 'subagent', 'subagent_fork', 'workflow',
+];
 
+/** 协议工具：只把结果/问题交回引擎，不算碰过外部世界。 */
+const PROTOCOL_TOOL_NAMES: ReadonlySet<string> = new Set(['submit_result', 'escalate', 'skill']);
+
+/** 按名字兜底的「碰过外部世界」集合（exec 上没有 sideEffectScope 时使用）。 */
+const WORLD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'read', 'read_image', 'glob', 'grep', 'bash', 'pwsh', 'write', 'edit', 'patch',
+  'str_replace', 'notebook_edit', 'web_search', 'web_fetch',
+]);
+
+/** 只读工具：用于判断「即将改写工作区」（tools/pre-execute 的 mutate 观察）。 */
+const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'submit_result', 'escalate', 'skill', 'list_agents',
+]);
+
+const WORKSPACE_MUTATING_SCOPES: ReadonlySet<string> = new Set(['workspace', 'git', 'system']);
+
+/** 每次 ask 最多停驻三次升级；第 4 次回一条普通结果让模型自行推进。 */
+export const MAX_ESCALATIONS_PER_ASK = 3;
+
+/** 与上游逐字同源的引导文案：第 4 次 escalate 返回它，而不是抛错。 */
+export const ESCALATION_BUDGET_EXHAUSTED =
+  `Escalation budget exhausted: at most ${MAX_ESCALATIONS_PER_ASK} escalations per task. ` +
+  'Do not call escalate again. Proceed on your best judgement with the information you have, ' +
+  'and state in your final result the assumptions you relied on and the doubts that remain.';
+
+/** 瞬态重驱的续跑提示（同一持久会话上的一轮新 turn）。 */
+export const TRANSIENT_CONTINUE_PROMPT =
+  'The previous model request failed transiently and was abandoned; continue from where you left off.';
+
+/** 连续多久没有一次成功的模型请求就发 runStalled（与上游 20 分钟一致）。 */
+export const WORKFLOW_STALL_NOTIFY_AFTER_MS = 20 * 60_000;
+
+/** ACTIVATION_LIMIT_REACHED 的指数退避：250ms 起、8s 封顶。 */
+export const ACTIVATION_BACKOFF_BASE_MS = 250;
+export const ACTIVATION_BACKOFF_MAX_MS = 8_000;
+
+const TRANSIENT_BACKOFF_BASE_MS = 2_000;
+const TRANSIENT_BACKOFF_MAX_MS = 60_000;
+
+/** 上游同一条曲线：2s 起翻倍到 60s 封顶，乘 [0.5, 1] 的抖动。 */
+export function transientBackoffMs(attempt: number, random: () => number = Math.random): number {
+  const raw = Math.min(TRANSIENT_BACKOFF_MAX_MS, TRANSIENT_BACKOFF_BASE_MS * 2 ** (Math.max(1, attempt) - 1));
+  return Math.round(raw * (0.5 + 0.5 * random()));
+}
+
+/** 指数退避（容量拒绝）：250ms、500ms、1s……上限 8s（不抖动，便于测试与日志对账）。 */
+export function activationBackoffMs(attempt: number): number {
+  return Math.min(ACTIVATION_BACKOFF_MAX_MS, ACTIVATION_BACKOFF_BASE_MS * 2 ** (Math.max(1, attempt) - 1));
+}
+
+type ModelFailureInspection =
+  | { decision: 'stop'; kind: NonNullable<ProviderStopDetails['kind']>; reason: string; providerCode?: string; providerId?: string; modelId?: string; rawMessage: string }
+  | { decision: 'context_exceeded'; reason: string; rawMessage: string }
+  | { decision: 'retry'; reason: string; rawMessage: string; retryAfterMs?: number };
+
+const STOP_CODE_KINDS: Readonly<Record<string, NonNullable<ProviderStopDetails['kind']>>> = {
+  AUTH: 'auth',
+  INVALID_CREDENTIAL: 'auth',
+  MISSING_CREDENTIAL: 'auth',
+  QUOTA: 'quota',
+  ACCOUNT_QUOTA: 'quota',
+  INSUFFICIENT_QUOTA: 'quota',
+  NO_ADAPTER: 'not_configured',
+  PROVIDER_NOT_FOUND: 'not_configured',
+  PROVIDER_NOT_CONFIGURED: 'not_configured',
+  MODEL_CONFIG_MISSING: 'not_configured',
+  INVALID_MODEL_SELECTION: 'not_configured',
+  MODEL_REQUEST_AUTH_MISSING: 'not_configured',
+  MODEL_NOT_FOUND: 'model_unavailable',
+  UNSUPPORTED_REASONING_EFFORT: 'invalid_request',
+  INVALID_REQUEST: 'invalid_request',
+};
+
+const TRANSIENT_CODES: ReadonlySet<string> = new Set([
+  'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'NETWORK', 'NETWORK_ERROR',
+  'OVERLOADED', 'PROVIDER_OVERLOADED', 'STREAM_IDLE_TIMEOUT', 'STALE_CONNECTION', 'UNKNOWN',
+]);
+
+const CONTEXT_CODES: ReadonlySet<string> = new Set([
+  'CONTEXT_WINDOW_EXCEEDED', 'CONTEXT_LENGTH_EXCEEDED', 'CONTEXT_OVERFLOW', 'CONTEXT_EXCEEDED',
+]);
+
+/** 非模型层的错误码（工具 / 子代理装配），绝不能按瞬态模型失败无限重驱。 */
+const NON_MODEL_CODE = /^(UNKNOWN_TOOL|TOOL_|ABORTED|ACTIVATION_|DRAINING|DUPLICATE_CHILD|NOT_CONTINUABLE|UNSUPPORTED_CAPABILITY)/;
+
+function stringOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function numberOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * 从 turn/end 的错误形状（dsh 的 `LlmError.failure`：`{message, code, status?, providerRetryAfterMs?}`）
+ * 或任意 cause 链里读出模型失败事实。不是模型失败时返回 undefined（driver 照旧归 DriverError）。
+ */
+export function inspectModelFailure(error: unknown): ModelFailureInspection | undefined {
+  if (error === undefined || error === null || typeof error !== 'object') return undefined;
+  const chain: Record<string, unknown>[] = [];
+  let candidate: unknown = error;
+  for (let depth = 0; depth < 4 && candidate !== undefined && candidate !== null && typeof candidate === 'object'; depth += 1) {
+    const record = candidate as Record<string, unknown>;
+    if (chain.includes(record)) break;
+    chain.push(record);
+    if (record.failure !== undefined && typeof record.failure === 'object' && record.failure !== null) chain.push(record.failure as Record<string, unknown>);
+    candidate = record.cause ?? record.context;
+  }
+  let code: string | undefined;
+  let reason: string | undefined;
+  let status: number | undefined;
+  let providerCode: string | undefined;
+  let providerId: string | undefined;
+  let modelId: string | undefined;
+  let retryAfterMs: number | undefined;
+  let message: string | undefined;
+  for (const record of chain) {
+    code ??= stringOf(record.code);
+    reason ??= stringOf(record.reason);
+    providerCode ??= stringOf(record.providerCode);
+    providerId ??= stringOf(record.providerId);
+    modelId ??= stringOf(record.modelId);
+    if (status === undefined && typeof record.status === 'number') status = record.status;
+    retryAfterMs ??= numberOf(record.retryAfterMs) ?? numberOf(record.providerRetryAfterMs);
+    message ??= stringOf(record.message);
+  }
+  const rawMessage = (message ?? '').slice(0, 2000);
+  const normalizedReason = reason ?? code?.toLowerCase();
+  if (reason === 'context_exceeded' || (code !== undefined && CONTEXT_CODES.has(code))) {
+    return { decision: 'context_exceeded', reason: normalizedReason ?? 'context_exceeded', rawMessage };
+  }
+  if (reason === 'cancelled') return undefined;
+  if (code !== undefined && STOP_CODE_KINDS[code] !== undefined) {
+    return { decision: 'stop', kind: STOP_CODE_KINDS[code]!, reason: normalizedReason ?? code.toLowerCase(), ...(providerCode ? { providerCode } : {}), ...(providerId ? { providerId } : {}), ...(modelId ? { modelId } : {}), rawMessage };
+  }
+  if (reason === 'auth_failed') return { decision: 'stop', kind: 'auth', reason, ...(providerCode ? { providerCode } : {}), rawMessage };
+  if (reason === 'provider_not_configured') return { decision: 'stop', kind: 'not_configured', reason, ...(providerCode ? { providerCode } : {}), rawMessage };
+  if (reason === 'model_not_found') return { decision: 'stop', kind: 'model_unavailable', reason, ...(providerCode ? { providerCode } : {}), rawMessage };
+  if (reason === 'invalid_request' && code !== 'INVALID_MODEL_RESPONSE') {
+    return { decision: 'stop', kind: 'invalid_request', reason, ...(providerCode ? { providerCode } : {}), rawMessage };
+  }
+  if (reason === 'quota_exceeded' || reason === 'insufficient_quota') return { decision: 'stop', kind: 'quota', reason, ...(providerCode ? { providerCode } : {}), rawMessage };
+  if (status === 401 || status === 403) return { decision: 'stop', kind: 'auth', reason: normalizedReason ?? `http_${status}`, rawMessage };
+  if (status === 404) return { decision: 'stop', kind: 'model_unavailable', reason: normalizedReason ?? 'http_404', rawMessage };
+  if (status === 400 || status === 422) return { decision: 'stop', kind: 'invalid_request', reason: normalizedReason ?? `http_${status}`, rawMessage };
+  if (code !== undefined && NON_MODEL_CODE.test(code)) return undefined;
+  if (code !== undefined && TRANSIENT_CODES.has(code)) {
+    return { decision: 'retry', reason: normalizedReason ?? 'transient', rawMessage, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+  }
+  if (retryAfterMs !== undefined || status === 429 || (status !== undefined && status >= 500)) {
+    return { decision: 'retry', reason: normalizedReason ?? 'transient', rawMessage, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+  }
+  // 分类器不认识的业务码（带 code 但没有 status）按上游策略继续重试；UNKNOWN 之外的裸错误没有
+  // 足够证据说明是模型层失败，交回 DriverError。
+  if (code !== undefined && code !== 'UNKNOWN') {
+    return { decision: 'retry', reason: normalizedReason ?? 'unknown_provider_code', rawMessage, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+  }
+  if (reason !== undefined) return { decision: 'retry', reason, rawMessage, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+  return undefined;
+}
+
+/** 把 turn/end 的 `reason.error` 还原成带 `failure` 事实的 Error，供上面的检查器读取。 */
+function turnFailure(terminal: Dsh): Error {
+  const failure = terminal?.error;
+  const message = stringOf(failure?.message) ?? `Actor turn ended: ${JSON.stringify(terminal)}`;
+  const error = new Error(message);
+  const record = error as Error & Record<string, unknown>;
+  record.name = 'WorkflowModelTurnError';
+  if (failure !== undefined && failure !== null && typeof failure === 'object') {
+    record.failure = failure;
+    record.code = stringOf((failure as Dsh).code);
+    record.status = (failure as Dsh).status;
+    record.providerRetryAfterMs = (failure as Dsh).providerRetryAfterMs;
+  }
+  return error;
+}
+
+function driverError(message: string, cause?: unknown): WorkflowError {
+  return new WorkflowError('DriverError', message, cause === undefined ? undefined : { cause });
+}
+
+function submitParameters(message: AskMessage | undefined) {
+  return {
+    type: 'object',
+    properties: { result: message?.typed ? (message.schema ?? {}) : {} },
+    required: ['result'],
+    additionalProperties: false,
+  };
+}
+
+function submitKey(message: AskMessage | undefined): string {
+  return message?.typed ? `typed:${JSON.stringify(message.schema ?? {})}` : 'untyped';
+}
+
+// DSH owns local child creation, residency, capacity, release, and cold resume.
 export class DshDriver implements WorkflowDriver {
   readonly actors = new Map<string, ActorState>();
   readonly asks = new Map<string, AskState>();
   readonly work = new Set<Promise<unknown>>();
   readonly routes: Record<string, Record<string, string>>;
   private readonly removeCreatedListener: () => void;
+  private readonly stallAfterMs: number;
+  private disposed = false;
+  private stallTimer?: ReturnType<typeof setTimeout>;
+  private stallNotified = false;
+  private lastSuccessAt = Date.now();
+  private readonly stallReasons = new Map<string, number>();
   constructor(
     readonly ctx: Dsh,
     readonly parent: Dsh,
@@ -75,6 +320,8 @@ export class DshDriver implements WorkflowDriver {
     routes: Record<string, Record<string, string>> = {},
   ) {
     this.routes = routes;
+    // 宿主可用 ctx.workflowStallAfterMs 调整停滞通知窗口（运维/测试）；默认与上游一致的 20 分钟。
+    this.stallAfterMs = typeof this.ctx?.workflowStallAfterMs === 'number' ? this.ctx.workflowStallAfterMs : WORKFLOW_STALL_NOTIFY_AFTER_MS;
     this.removeCreatedListener = this.ctx.on('agent/created', ({ agent }: Dsh) => this.installAsk(agent));
   }
 
@@ -84,10 +331,31 @@ export class DshDriver implements WorkflowDriver {
     const id = saved?.id ?? `dwfa-${createHash('sha256').update(`${this.runId}:${key}`).digest('hex').slice(0,32)}`;
     const route = seed?.resolvedModel ? this.parseRoute(seed.resolvedModel) : persona.model ? this.routes[persona.model] : this.defaultRoute;
     if (persona.model && !route) throw new Error(`Unresolved model ${persona.model}`);
-    const actor: ActorState = { id, ref, persona, seed, route: route ?? {}, tail: Promise.resolve() };
+    const resolvedModel = route && typeof route.provider === 'string' && typeof route.model === 'string' ? `${route.provider}/${route.model}` : undefined;
+    const transcriptSourceSessionId = seed?.sourceSessionId;
+    const actor: ActorState = {
+      id, ref, persona, seed, route: route ?? {}, resolvedModel, transcriptSourceSessionId, tail: Promise.resolve(),
+    };
     this.actors.set(id, actor);
     if (seed) this.backend.seeds.set(id, seed);
-    this.journal.setActorState(this.runId, key, { id, ref, persona, seed, route: actor.route });
+    this.journal.setActorState(this.runId, key, {
+      id, ref, persona, seed, route: actor.route, resolvedModel,
+      ...(transcriptSourceSessionId === undefined ? {} : { transcriptSourceSessionId }),
+    });
+    // 身份回写（官方 driver 契约）：sessionId / resolvedModel 由 driver 拥有，引擎的 putActor 只
+    // 原样搬运既有值，所以两者必须在返回之前落库，否则 amend 导入与 transcript 下钻读不到会话。
+    const existing = typeof this.journal.getActor === 'function'
+      ? this.journal.getActor(this.runId, ref.siteId, ref.ordinal)
+      : undefined;
+    this.journal.putActor({
+      runId: this.runId,
+      siteId: ref.siteId,
+      ordinal: ref.ordinal,
+      name: existing?.name ?? persona.name,
+      persona: existing?.persona ?? persona,
+      sessionId: id,
+      ...(resolvedModel === undefined ? {} : { resolvedModel }),
+    });
     return { id };
   }
 
@@ -100,176 +368,501 @@ export class DshDriver implements WorkflowDriver {
 
   startAsk(session: SessionRef, instance: InstanceRef, message: AskMessage) {
     const actor = this.actors.get(session.id);
-    if (!actor) throw new Error(`Unknown actor session ${session.id}`);
+    if (!actor) {
+      this.sink.askFailed(instance, driverError(`Unknown actor session ${session.id}`));
+      return;
+    }
     const state: AskState = {
       actor, instance, message, controller: new AbortController(), accepted: false, cancelled: false,
-      lastText: '', searchCount: 0, totalTokens: 0, ended: Promise.withResolvers<Dsh>(),
+      lastText: '', totalTokens: 0, searchCount: 0, toolCalls: 0, worldToolCalls: 0, turns: 0, requests: 0,
+      escalationsUsed: 0, transientAttempts: 0, ended: Promise.withResolvers<Dsh>(),
     };
     this.asks.set(refToString(instance), state);
+    actor.current = state;
+    // 同一个常驻 agent 接到下一个 ask 时不会再有 agent/created：schema 变化必须在这里就重装。
+    if (actor.agent && actor.installed) {
+      try { this.syncSubmitSchema(actor, actor.agent); }
+      catch (error) {
+        this.sink.askFailed(instance, driverError(`Failed to install the workflow submit tool: ${describeCause(error)}`, error));
+        state.settled = true;
+        return;
+      }
+    }
     this.queue(state);
   }
 
   private queue(state: AskState) {
     const task = state.actor.tail.then(() => this.perform(state)).catch(error => {
-      if (!state.cancelled) this.sink.askFailed(state.instance, new WorkflowError('DriverError', error instanceof Error ? error.message : String(error)));
+      if (!state.cancelled && !state.accepted) {
+        state.settled = true;
+        this.sink.askFailed(state.instance, driverError(error instanceof Error ? error.message : String(error), error));
+      }
     });
     state.actor.tail = task;
-    this.work.add(task);
-    void task.finally(() => this.work.delete(task));
+    this.track(task);
   }
 
+  private track(task: Promise<unknown>) {
+    this.work.add(task);
+    void task.then(() => this.work.delete(task), () => this.work.delete(task));
+  }
+
+  /**
+   * 一个 ask 的完整执行：成功路径一次；瞬态模型失败按退避在同一会话上重驱，直到成功、取消或
+   * 撞上确定性失败（stopRun / ContextLimit）。
+   */
   private async perform(state: AskState) {
-    const signal = state.controller.signal;
-    signal.throwIfAborted();
-    state.actor.pending = state;
+    state.actor.current = state;
+    let input: string | undefined;
     try {
-      this.sink.askWaiting(state.instance, { cause: 'slot' });
-      const stored = await this.ctx.sessionPersistence.stat(state.actor.id, { signal });
-      if (stored) {
-        await this.withCapacityRetry(() => this.ctx.subagents.sendMessage(
-            this.parent,
-            state.actor.id,
-            [{ type: 'text', text: state.message.instructions }],
-            { signal },
-          ), state);
-        await state.ended.promise;
-        if (!state.agent) throw new Error('DSH did not publish the workflow actor before its turn started');
-        await state.agent.whenIdle();
-        await this.ctx.subagents.drainChildren(this.parent, [state.actor.id]);
-      } else {
-        const depth = resolveChildDepth(this.parent);
-        const maxDepth = this.ctx.subagents.resolveMaxDepth();
-        const activation: Dsh = await this.withCapacityRetry<Dsh>(() => this.ctx.subagents.startActivation({
-          provider: this.backend.name,
-          label: state.actor.persona.name ?? state.actor.id,
-          childId: state.actor.id,
-          delivery: 'caller',
-          signal,
-          request: {
-            parent: this.parent,
-            cwd: this.world.cwd,
-            prompt: [{ type: 'text', text: state.message.instructions }],
-            agentOptions: resolveChildAgentOptions(this.parent, state.actor.route, depth),
-            ...(maxDepth === undefined ? {} : { maxDepth }),
-          },
-        }), state);
-        state.activation = activation;
-        const [terminal, result] = await Promise.all([state.ended.promise, activation.result]);
-        if (result.stopReason !== 'completed') throw new Error(`Actor activation ended: ${result.stopReason}${result.diagnostic ? ` (${result.diagnostic})` : ''}`);
-        await this.finishAsk(state, terminal);
+      while (true) {
+        try {
+          await this.performOnce(state, input);
+          return;
+        } catch (error) {
+          if (state.cancelled || state.accepted) return;
+          const inspection = inspectModelFailure(error);
+          if (inspection === undefined) throw error;
+          if (inspection.decision === 'stop') {
+            this.sink.stopRun(this.providerStopError(state, inspection, error));
+            this.announceFinished(state);
+            return;
+          }
+          if (inspection.decision === 'context_exceeded') {
+            state.settled = true;
+            this.sink.askFailed(state.instance, new WorkflowError(
+              'ContextLimit',
+              `Subagent ${state.actor.persona.name ?? refToString(state.actor.ref)} exceeded the model's context window even after compaction. ` +
+                'Give this ask a smaller input or split the work across subagents.',
+              { cause: error },
+            ));
+            this.announceFinished(state);
+            return;
+          }
+          await this.waitForTransientRedrive(state, inspection, error);
+          if (state.cancelled) return;
+          input = TRANSIENT_CONTINUE_PROMPT;
+        }
       }
-      if (stored) await this.finishAsk(state, state.terminal);
     } finally {
-      if (state.actor.pending === state) state.actor.pending = undefined;
+      if (state.actor.current === state) state.actor.current = undefined;
     }
   }
 
+  private async performOnce(state: AskState, input?: string) {
+    const signal = state.controller.signal;
+    signal.throwIfAborted();
+    const text = input ?? state.message.instructions;
+    this.reportWaiting(state, { cause: 'slot' });
+    const stored = await this.ctx.sessionPersistence.stat(state.actor.id, { signal });
+    if (stored) {
+      await this.withCapacityRetry(() => this.ctx.subagents.sendMessage(
+          this.parent,
+          state.actor.id,
+          [{ type: 'text', text }],
+          { signal },
+        ), state);
+      await untilAborted(state.ended.promise, signal);
+      const agent = state.agent ?? state.actor.agent;
+      if (!agent) throw new Error('DSH did not publish the workflow actor before its turn started');
+      state.agent = agent;
+      signal.throwIfAborted();
+      if (!state.actor.installed) await this.installAsk(agent);
+      await untilAborted(agent.whenIdle(), signal);
+      await this.ctx.subagents.drainChildren(this.parent, [state.actor.id]);
+      await this.finishAsk(state, state.terminal);
+      return;
+    }
+    const depth = resolveChildDepth(this.parent);
+    const maxDepth = this.ctx.subagents.resolveMaxDepth();
+    const activation: Dsh = await this.withCapacityRetry<Dsh>(() => this.ctx.subagents.startActivation({
+      provider: this.backend.name,
+      label: state.actor.persona.name ?? state.actor.id,
+      childId: state.actor.id,
+      delivery: 'caller',
+      signal,
+      request: {
+        parent: this.parent,
+        cwd: this.world.cwd,
+        prompt: [{ type: 'text', text }],
+        agentOptions: resolveChildAgentOptions(this.parent, state.actor.route, depth),
+        ...(maxDepth === undefined ? {} : { maxDepth }),
+      },
+    }), state);
+    state.actor.activation = activation;
+    const terminal = await untilAborted(state.ended.promise, signal);
+    // dsh 的 receipt 带 result promise；最小宿主/测试 fake 可能只给 activation 句柄，
+    // 此时以 turn/end 的终态为准（成功与否已由下面 finishAsk 判定）。
+    const result: Dsh = activation.result === undefined
+      ? { stopReason: terminal?.kind === 'completed' ? 'completed' : 'error' }
+      : await untilAborted(activation.result, signal);
+    if (terminal?.kind !== 'completed' && terminal?.kind !== undefined) {
+      await this.finishAsk(state, terminal);
+      return;
+    }
+    if (result.stopReason !== 'completed') {
+      throw new Error(`Actor activation ended: ${result.stopReason}${result.diagnostic ? ` (${result.diagnostic})` : ''}`);
+    }
+    await this.finishAsk(state, terminal);
+  }
+
+  /** ACTIVATION_LIMIT_REACHED：带 attempt 的指数退避（250ms→8s），等待期间尊重取消。 */
   private async withCapacityRetry<T>(operation: () => Promise<T>, state: AskState): Promise<T> {
+    let attempt = 0;
     while (true) {
       state.controller.signal.throwIfAborted();
       try { return await operation(); }
       catch (error) {
         if ((error as Dsh)?.code !== 'ACTIVATION_LIMIT_REACHED') throw error;
-        this.sink.askWaiting(state.instance, { cause: 'slot' });
-        await new Promise<void>((resolve, reject) => {
-          const signal = state.controller.signal;
-          const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, 250);
-          const abort = () => { clearTimeout(timer); reject(signal.reason ?? new Error('Workflow actor cancelled')); };
-          signal.addEventListener('abort', abort, { once: true });
-          if (signal.aborted) abort();
-        });
+        attempt += 1;
+        this.reportWaiting(state, { cause: 'slot', attempt, delayMs: activationBackoffMs(attempt) });
+        await this.delay(state.controller.signal, activationBackoffMs(attempt));
       }
     }
   }
 
+  /**
+   * 上报一次等待，但吞掉与上一段等待逐字段相同的重复（官方 reportWaiting 的同一条规则）。
+   * 一个 ask 的首次 slot 等待、容量重试的每次 attempt、backoff 与随后的 slot 都是不同的
+   * 等待信息，所以各报一条；只有同一段等待里的同文重复被吞掉。
+   */
+  private reportWaiting(state: AskState, info: AskWaitInfo) {
+    if (state.reportedWait !== undefined && sameWait(state.reportedWait, info)) return;
+    state.reportedWait = info;
+    this.sink.askWaiting(state.instance, info);
+  }
+
+  private async waitForTransientRedrive(state: AskState, inspection: Extract<ModelFailureInspection, { decision: 'retry' }>, error: unknown) {
+    const attempt = state.transientAttempts + 1;
+    state.transientAttempts = attempt;
+    const retryAfterMs = inspection.retryAfterMs;
+    const delayMs = retryAfterMs ?? transientBackoffMs(attempt);
+    this.reportWaiting(state, {
+      cause: 'backoff',
+      reason: inspection.reason,
+      attempt,
+      delayMs,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    });
+    this.noteStallRetry(inspection.reason);
+    this.ctx.logger?.warn?.('Dynamic workflow subagent turn failed transiently; redriving', {
+      attempt, delayMs, instance: refToString(state.instance), reason: inspection.reason, runId: this.runId,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+    await this.delay(state.controller.signal, delayMs);
+    if (state.cancelled) return;
+    // 重驱是同一个 ask 的又一轮：只清这一轮的工作态，用量与工具计数保留。
+    state.turn = undefined;
+    state.terminal = undefined;
+    state.lastText = '';
+    state.staged = undefined;
+    state.committed = undefined;
+    state.ended = Promise.withResolvers<Dsh>();
+    state.actor.current = state;
+  }
+
+  private delay(signal: AbortSignal, delayMs: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      if (signal.aborted) { reject(signal.reason ?? new Error('Workflow actor cancelled')); return; }
+      const abort = () => { clearTimeout(timer); reject(signal.reason ?? new Error('Workflow actor cancelled')); };
+      const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, Math.max(0, delayMs));
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  private providerStopError(state: AskState, inspection: Extract<ModelFailureInspection, { decision: 'stop' }>, error: unknown): WorkflowError {
+    const personaName = state.actor.persona.name;
+    const details: ProviderStopDetails = {
+      kind: inspection.kind,
+      reason: inspection.reason,
+      subagent: refToString(state.instance),
+      ...(personaName === undefined || personaName === '' ? {} : { subagentName: personaName }),
+      ...(inspection.providerId === undefined ? {} : { providerId: inspection.providerId }),
+      ...(inspection.modelId === undefined ? {} : { modelId: state.actor.route.model ?? inspection.modelId }),
+      ...(inspection.providerCode === undefined ? {} : { providerCode: inspection.providerCode }),
+      ...(inspection.rawMessage === undefined || inspection.rawMessage.length === 0 ? {} : { rawMessage: inspection.rawMessage }),
+    };
+    return new WorkflowError('ProviderStop', `Subagent ${personaName ?? refToString(state.instance)} stopped the workflow run: ${inspection.reason}`, {
+      providerStop: details,
+      cause: error,
+    });
+  }
+
+  private announceFinished(state: AskState) {
+    if (state.finishedAnnounced) return;
+    state.finishedAnnounced = true;
+    try {
+      // 停驻问题按 **actor** 记录（service.escalate 写 actorSiteId/actorOrdinal），所以撤回键是
+      // actor ref；ask 实例另带一份供诊断。
+      this.onEvent({ type: 'ask-finished', instance: state.actor.ref, ask: state.instance });
+    }
+    catch (error) { this.ctx.logger?.warn?.(`Workflow ask-finished event failed: ${describeCause(error)}`); }
+  }
+
+  // ——————————————————————— 停滞时钟（run 级） ———————————————————————
+
+  private noteStallSuccess() {
+    this.lastSuccessAt = Date.now();
+    this.stallNotified = false;
+    this.stallReasons.clear();
+    this.cancelStallTimer();
+  }
+
+  private noteStallRetry(reason: string) {
+    if (this.disposed || this.stallNotified) return;
+    this.stallReasons.set(reason, (this.stallReasons.get(reason) ?? 0) + 1);
+    if (this.stallTimer !== undefined) return;
+    const remaining = Math.max(0, this.stallAfterMs - (Date.now() - this.lastSuccessAt));
+    this.stallTimer = setTimeout(() => this.fireStall(), remaining);
+    (this.stallTimer as { unref?: () => void }).unref?.();
+  }
+
+  private fireStall() {
+    this.stallTimer = undefined;
+    if (this.disposed || this.stallNotified) return;
+    const sinceMs = Date.now() - this.lastSuccessAt;
+    if (sinceMs < this.stallAfterMs) {
+      this.stallTimer = setTimeout(() => this.fireStall(), this.stallAfterMs - sinceMs);
+      (this.stallTimer as { unref?: () => void }).unref?.();
+      return;
+    }
+    if (this.stallReasons.size === 0) return;
+    this.stallNotified = true;
+    let reason: string | undefined;
+    let best = 0;
+    for (const [candidate, count] of this.stallReasons) if (count > best) { reason = candidate; best = count; }
+    try { this.sink.runStalled({ sinceMs, ...(reason === undefined ? {} : { reason }) }); }
+    catch (error) { this.ctx.logger?.warn?.(`Workflow run-stalled report failed: ${describeCause(error)}`); }
+  }
+
+  private cancelStallTimer() {
+    if (this.stallTimer !== undefined) { clearTimeout(this.stallTimer); this.stallTimer = undefined; }
+  }
+
+  // ——————————————————————— 工具面安装（每个 agent 一次） ———————————————————————
+
   private async installAsk(agent: Dsh) {
     const actor = this.actors.get(agent.id);
-    const state = actor?.pending;
-    if (!actor || !state || state.cancelled) return;
+    if (!actor || actor.released) return;
+    if (actor.agent === agent && actor.installed) {
+      try { this.syncSubmitSchema(actor, agent); }
+      catch (error) { this.failAsk(actor, `Failed to refresh the workflow submit tool: ${describeCause(error)}`, error); }
+      return;
+    }
+    actor.agent = agent;
     const scope = agent.ctx;
-    state.agent = agent;
-    scope.tools.restrict({ deny: forbidden });
-    if (actor.persona.system) scope.systemPrompt.section({ name: 'deployment:persona-prefix', order: scope.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: actor.persona.system });
-    await this.ctx.workingDirectory.set(agent, this.world.cwd, state.controller.signal);
+    try {
+      // 先做工具面减法；restrict 失败只 warn，绝不连带丢掉 submit_result/escalate。
+      try { this.restrictTools(scope); }
+      catch (error) { this.ctx.logger?.warn?.(`Workflow actor tool restriction failed: ${describeCause(error)}`); }
+      if (actor.persona.system) scope.systemPrompt.section({ name: 'deployment:persona-prefix', order: scope.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: actor.persona.system });
+      await this.ctx.workingDirectory.set(agent, this.world.cwd, actor.current?.controller.signal ?? new AbortController().signal);
+      this.registerEscalate(actor, scope);
+      this.registerGuard(actor, scope);
+      this.registerObservers(actor, scope);
+      // 工具与监听已在位：之后即使 submit schema 重注册失败也不再走整段安装（避免同名工具重复注册）。
+      actor.installed = true;
+      this.syncSubmitSchema(actor, agent);
+      scope.systemPrompt.section({
+        name: 'workflow:task',
+        order: 99,
+        text: `You are ${actor.persona.name ?? 'a workflow subagent'}. Work on one task at a time in this persistent conversation. If the current task declares a result schema, finish by calling submit_result with the typed result; otherwise finish with your final text answer. Use escalate to ask the main agent. Write for the user.`,
+      });
+    } catch (error) {
+      this.failAsk(actor, `Failed to install the workflow actor tools: ${describeCause(error)}`, error);
+    }
+  }
+
+  private failAsk(actor: ActorState, message: string, cause: unknown) {
+    const state = actor.current;
+    if (state === undefined) { this.ctx.logger?.warn?.(message); return; }
+    state.settled = true;
+    this.sink.askFailed(state.instance, driverError(message, cause));
+    this.announceFinished(state);
+  }
+
+  /** deny 名单只保留当前组合已注册的全局工具名（dsh 的 restrict 对未知名抛错）。 */
+  private restrictTools(scope: Dsh) {
+    let known: Set<string> | undefined;
+    try {
+      const view = scope.tools.view?.(scope);
+      const names = view?.restrictableNames;
+      if (names instanceof Set) known = names as Set<string>;
+      else if (Array.isArray(names)) known = new Set(names as string[]);
+    } catch { known = undefined; }
+    const exists = (name: string): boolean => {
+      if (known !== undefined) return known.has(name);
+      try { return scope.tools.get?.(name, scope) !== undefined; }
+      catch { return false; }
+    };
+    const deny = ACTOR_FORBIDDEN_TOOLS.filter(exists);
+    if (deny.length > 0) scope.tools.restrict({ deny });
+  }
+
+  private syncSubmitSchema(actor: ActorState, agent: Dsh) {
+    const state = actor.current;
+    const key = submitKey(state?.message);
+    if (actor.submitKey === key && actor.submitDispose !== undefined) return;
+    const previous = actor.submitDispose;
+    actor.submitDispose = undefined;
+    actor.submitKey = undefined;
+    try { previous?.(); }
+    catch (error) { this.ctx.logger?.warn?.(`Workflow submit tool dispose failed: ${describeCause(error)}`); }
+    try {
+      this.registerSubmit(actor, agent, state?.message, key);
+    } catch (error) {
+      // 重注册失败（例如旧 registration 尚未退场）时退回 generic：execute 始终按 actor.current
+      // 的 schema 校验，声明落后不改变语义，但至少工具仍叫 submit_result。
+      this.ctx.logger?.warn?.(`Workflow submit tool re-register failed; falling back to the generic schema: ${describeCause(error)}`);
+      this.registerSubmit(actor, agent, undefined, 'untyped');
+    }
+  }
+
+  private registerSubmit(actor: ActorState, agent: Dsh, message: AskMessage | undefined, key: string) {
+    const scope = agent.ctx;
+    const disposer = scope.tools.register({
+      name: 'submit_result',
+      description: 'Submit the result of the current workflow task. The task identity is bound by the host.',
+      parameters: submitParameters(message),
+      output: { schema: { type: 'object', properties: { accepted: { type: 'boolean' } }, required: ['accepted'] }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }] },
+      execute: async (args: { result: unknown }, exec: Dsh) => {
+        const state = actor.current;
+        if (state === undefined || state.cancelled) throw new Error('No workflow task is in flight.');
+        if (!state.message.typed) throw new Error('This task expects a final text answer.');
+        const violations = validate(state.message.schema as any, args.result);
+        if (violations.length) {
+          this.sink.askSubmitAttempted(state.instance, args.result);
+          throw new Error(JSON.stringify(violations));
+        }
+        state.staged = { token: exec.token, value: args.result };
+        exec.concludeTurn();
+        return { accepted: true };
+      },
+    });
+    actor.submitDispose = typeof disposer === 'function' ? disposer : () => undefined;
+    actor.submitKey = key;
+  }
+
+  private registerEscalate(actor: ActorState, scope: Dsh) {
     scope.tools.register({
-        name: 'submit_result', description: 'Submit the result of the current workflow task. The task identity is bound by the host.',
-        parameters: { type: 'object', properties: { result: state.message.typed ? state.message.schema : {} }, required: ['result'], additionalProperties: false },
-        output: { schema: { type: 'object', properties: { accepted: { type: 'boolean' } }, required: ['accepted'] }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }] },
-        execute: async (args: { result: unknown }, exec: Dsh) => {
-          if (!state.message.typed) throw new Error('This task expects a final text answer.');
-          const violations = validate(state.message.schema as any, args.result);
-          if (violations.length) {
-            this.sink.askSubmitAttempted(state.instance, args.result);
-            throw new Error(JSON.stringify(violations));
+      name: 'escalate',
+      description: 'Ask the main agent a question and wait for its answer.',
+      parameters: { type: 'object', properties: { question: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['question'], additionalProperties: false },
+      output: { schema: { type: 'string' }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: String(value) }] },
+      execute: async (args: { question: string }) => {
+        const state = actor.current;
+        if (state === undefined || state.cancelled) return 'No ask is in flight, so there is nowhere to park this question.';
+        if (state.escalationsUsed >= MAX_ESCALATIONS_PER_ASK) return ESCALATION_BUDGET_EXHAUSTED;
+        state.escalationsUsed += 1;
+        try {
+          return await this.onQuestion(state, args.question, state.controller.signal);
+        } catch (error) {
+          // ask 已结束 / 被取消后宿主撤回了问题：没有听众了，回一条普通结果而不是把迟到拒绝
+          // 抛成未处理异常（真实执行器会捕获它，直接调 handler 的宿主不会）。
+          if (state.finishedAnnounced || state.cancelled || state.settled) {
+            return 'The ask that parked this question is no longer waiting; proceed on your best judgement.';
           }
-          state.staged = { token: exec.token, value: args.result };
-          exec.concludeTurn();
-          return { accepted: true };
-        },
-      });
-    scope.tools.register({
-        name: 'escalate', description: 'Ask the main agent a question and wait for its answer.',
-        parameters: { type: 'object', properties: { question: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['question'], additionalProperties: false },
-        output: { schema: { type: 'string' }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: String(value) }] },
-        execute: async (args: { question: string }) => this.onQuestion(state, args.question, state.controller.signal),
-      });
+          throw error;
+        }
+      },
+    });
+  }
+
+  private registerGuard(actor: ActorState, scope: Dsh) {
     scope.tools.guard((exec: Dsh) => {
-        if (state.accepted || state.staged || state.committed) return 'The current workflow task has submitted its result.';
-        if (/web_?search/i.test(exec.name) && state.searchCount >= (actor.persona.budget?.webSearch ?? 128)) return 'This workflow task has exhausted its WebSearch budget.';
-      });
-      scope.on('tools/result', (exec: Dsh, result: Dsh) => {
-        if (state.staged && state.staged.token === exec.token) {
-          const value = state.staged.value; state.staged = undefined;
-          if (!result.isError) state.committed = { value };
-        }
-        if (/web_?search/i.test(exec.name)) state.searchCount += 1;
-      });
-      scope.on('tools/pre-execute', (exec: Dsh, next: () => unknown) => {
-        if (!/^(read|glob|grep|web_search|web_fetch|submit_result|escalate|skill|read_image)$/.test(exec.name)) this.sink.askMutating(state.instance);
-        this.sink.askProgress(state.instance, { turn: state.turn ?? 1, toolCalls: state.searchCount, lastTool: { name: exec.name } });
-        return next();
-      });
-      scope.on('session/event', (_session: Dsh, event: Dsh) => {
-        if (event.type === 'turn/start' && state.turn === undefined) { state.turn = event.data.turn; this.sink.askExecuting(state.instance); }
-        if (event.type === 'assistant/message' && event.data.turn === state.turn) {
-          const content = event.data.message?.content ?? [];
-          const text = content.filter((part: Dsh) => part.type === 'text').map((part: Dsh) => part.text).join('\n');
-          if (text) state.lastText = text;
-          const usage = event.data.usage;
-          if (usage) state.totalTokens += usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-        }
-        if (event.type === 'turn/end' && event.data.turn === state.turn && state.turn !== undefined) {
-          state.terminal = event.data.reason;
-          state.ended.resolve(state.terminal);
-        }
-      });
-      scope.systemPrompt.section({ name: 'workflow:task', order: 99, text: `You are ${actor.persona.name ?? 'a workflow subagent'}. Work on one task at a time in this persistent conversation. ${state.message.typed ? 'Finish by calling submit_result with the typed result.' : 'Finish with your final text answer.'} Use escalate to ask the main agent. Write for the user.` });
+      const state = actor.current;
+      if (state === undefined) return 'No workflow task is in flight.';
+      if (state.accepted || state.staged || state.committed) return 'The current workflow task has submitted its result.';
+      if (/web_?search/i.test(exec.name) && state.searchCount >= (actor.persona.budget?.webSearch ?? 128)) return 'This workflow task has exhausted its WebSearch budget.';
+    });
+  }
+
+  private registerObservers(actor: ActorState, scope: Dsh) {
+    scope.on('tools/result', (exec: Dsh, result: Dsh) => {
+      const state = actor.current;
+      if (state === undefined) return;
+      if (state.staged && state.staged.token === exec.token) {
+        const value = state.staged.value; state.staged = undefined;
+        if (!result.isError) state.committed = { value };
+      }
+      if (/web_?search/i.test(exec.name)) state.searchCount += 1;
+    });
+    scope.on('tools/pre-execute', (exec: Dsh, next: () => unknown) => {
+      const state = actor.current;
+      if (state !== undefined) {
+        state.toolCalls += 1;
+        if (isWorldTouchingCall(exec)) state.worldToolCalls += 1;
+        if (isWorkspaceMutatingCall(exec)) this.sink.askMutating(state.instance);
+        this.sink.askProgress(state.instance, { turn: state.turns || 1, toolCalls: state.toolCalls, lastTool: { name: exec.name } });
+      }
+      return next();
+    });
+    scope.on('session/event', (_session: Dsh, event: Dsh) => {
+      const state = actor.current;
+      if (state === undefined || state.cancelled) return;
+      if (event.type === 'turn/start') {
+        state.turn = event.data.turn;
+        state.turns += 1;
+        // 真正开始执行：上一段等待到此为止，下一次等待重新上报。
+        state.reportedWait = undefined;
+        this.sink.askExecuting(state.instance);
+        return;
+      }
+      if (event.type === 'step/start' && event.data.turn === state.turn) {
+        state.requests += 1;
+        return;
+      }
+      if (event.type === 'assistant/message' && event.data.turn === state.turn) {
+        const content = event.data.message?.content ?? [];
+        const text = content.filter((part: Dsh) => part.type === 'text').map((part: Dsh) => part.text).join('\n');
+        if (text) state.lastText = text;
+        const usage = event.data.usage;
+        if (usage) state.totalTokens += usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+        return;
+      }
+      if (event.type === 'turn/end' && event.data.turn === state.turn) {
+        state.terminal = event.data.reason;
+        state.ended.resolve(state.terminal);
+      }
+    });
   }
 
   private async finishAsk(state: AskState, terminal: Dsh) {
-    if (terminal?.kind !== 'completed') throw new Error(`Actor turn ended: ${JSON.stringify(terminal)}`);
+    if (terminal?.kind !== 'completed') throw turnFailure(terminal);
     await this.ctx.sessionPersistence.flush();
     const observation = await this.ctx.sessionQuery.observeSession(state.actor.id, { signal: state.controller.signal, projectionMode: 'none' });
     try {
       const node = this.journal.getNode(this.runId, state.instance.siteId, state.instance.ordinal);
       if (node) this.journal.putNode({ ...node, messageBoundary: observation.events.length });
     } finally { observation[Symbol.dispose](); }
-    this.sink.askStats(state.instance, { tokens: state.totalTokens, toolCalls: state.searchCount, turns: 1 });
+    this.noteStallSuccess();
+    this.sink.askStats(state.instance, {
+      tokens: state.totalTokens,
+      toolCalls: state.toolCalls,
+      turns: state.turns || 1,
+      worldToolCalls: state.worldToolCalls,
+    });
     if (state.committed) this.sink.askSubmitAttempted(state.instance, state.committed.value);
-    if (!state.cancelled && !state.accepted) this.sink.askTurnEnded(state.instance, state.lastText);
+    if (!state.cancelled && !state.accepted) {
+      // untyped ask 由引擎据 finalText 直接结算；先置 settled，避免结算同步触发 dispose 时被当成在飞 ask。
+      if (!state.message.typed) state.settled = true;
+      this.sink.askTurnEnded(state.instance, state.lastText);
+    }
+    if (state.accepted) state.settled = true;
+    this.announceFinished(state);
   }
 
   respondToSubmit(instance: InstanceRef, verdict: SubmitVerdict) {
     const state = this.asks.get(refToString(instance));
     if (!state) return;
+    state.actor.current = state;
     if (verdict.kind === 'accept') state.accepted = true;
     else if (verdict.kind === 'nudge') {
       state.message = { ...state.message, instructions: 'Submit the typed result of the previous task with submit_result. Do not repeat the work.' };
+      // nudge 仍在同一个 ask 里：只清这一轮的工作态；token / 工具计数 / 搜索预算都不归零。
       state.turn = undefined;
       state.terminal = undefined;
       state.lastText = '';
-      state.searchCount = 0;
-      state.totalTokens = 0;
       state.staged = undefined;
       state.committed = undefined;
       state.ended = Promise.withResolvers<Dsh>();
@@ -278,20 +871,109 @@ export class DshDriver implements WorkflowDriver {
   }
   cancelAsk(instance: InstanceRef) {
     const state = this.asks.get(refToString(instance));
-    if (!state) return;
+    if (!state || state.cancelled) return;
     state.cancelled = true; state.controller.abort();
-    state.agent?.cancel({ kind: 'parent' });
+    try { (state.agent ?? state.actor.agent)?.cancel({ kind: 'parent' }); }
+    catch (error) { this.ctx.logger?.warn?.(`Workflow actor cancellation failed: ${describeCause(error)}`); }
+    this.announceFinished(state);
     const cleanup = this.ctx.subagents.drainChildren(this.parent, [state.actor.id]).catch(() => undefined);
-    this.work.add(cleanup);
-    void cleanup.finally(() => this.work.delete(cleanup));
+    this.track(cleanup);
   }
   executeWorldRead(op: any, args: unknown[]) { return this.world.read(op, args); }
   executeArtifactPublish(request: any) { return this.world.publish(request); }
   emit(event: any) { this.onEvent(event); }
-  dispose() {
-    for (const state of this.asks.values()) if (!state.accepted) this.cancelAsk(state.instance);
-    for (const actor of this.actors.values()) this.backend.seeds.delete(actor.id);
+
+  /** 同步、幂等；释放任务全部入 work，由 drained() 等待。 */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.cancelStallTimer();
     this.removeCreatedListener();
+    for (const state of [...this.asks.values()]) {
+      if (!state.cancelled && !state.accepted && !state.settled) this.cancelAsk(state.instance);
+    }
+    for (const actor of this.actors.values()) {
+      this.backend.seeds.delete(actor.id);
+      this.releaseActor(actor);
+    }
+    this.asks.clear();
+    this.actors.clear();
   }
-  async drained() { await Promise.allSettled([...this.work]); }
+
+  private releaseActor(actor: ActorState) {
+    if (actor.released) return;
+    actor.released = true;
+    const activation = actor.activation;
+    if (activation === undefined) {
+      // 冷恢复的常驻子会话没有 activation 句柄：用同一释放面撤下它，避免占用容量席位。
+      if (typeof this.ctx.subagents?.drainChildren === 'function') {
+        const cleanup = this.ctx.subagents.drainChildren(this.parent, [actor.id]).catch((error: unknown) => {
+          this.ctx.logger?.warn?.(`Workflow actor release failed: ${describeCause(error)}`);
+        });
+        this.track(cleanup);
+      }
+      return;
+    }
+    let released: unknown;
+    try {
+      if (typeof activation.dispose === 'function') released = activation.dispose();
+      else if (typeof this.ctx.subagents?.dispose === 'function') released = this.ctx.subagents.dispose(activation);
+    } catch (error) {
+      this.ctx.logger?.warn?.(`Workflow actor release failed: ${describeCause(error)}`);
+      return;
+    }
+    if (released !== undefined && released !== null && typeof (released as Promise<unknown>).then === 'function') {
+      this.track((released as Promise<unknown>).catch(error => {
+        this.ctx.logger?.warn?.(`Workflow actor release failed: ${describeCause(error)}`);
+      }));
+    }
+  }
+
+  async drained() {
+    while (this.work.size > 0) await Promise.allSettled([...this.work]);
+  }
+}
+
+function describeCause(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 两条等待信息是否逐字段相同（官方 sameWait 的等价物）。 */
+function sameWait(left: AskWaitInfo, right: AskWaitInfo): boolean {
+  return left.cause === right.cause
+    && left.reason === right.reason
+    && left.attempt === right.attempt
+    && left.delayMs === right.delayMs
+    && left.retryAfterMs === right.retryAfterMs;
+}
+
+/** 等一个宿主 promise 落地，但取消时立刻醒来（DSH 的 turn 收尾不保证与 cancel 同步）。 */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Workflow actor cancelled'));
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason ?? new Error('Workflow actor cancelled'));
+    signal.addEventListener('abort', abort, { once: true });
+    work.then(
+      value => { signal.removeEventListener('abort', abort); resolve(value); },
+      error => { signal.removeEventListener('abort', abort); reject(error); },
+    );
+  });
+}
+
+/** 一次工具调用是否碰过外部世界：协议工具按名字先排除，其余优先读执行器给的能力标记。 */
+function isWorldTouchingCall(exec: Dsh): boolean {
+  const name = String(exec?.name ?? '');
+  if (PROTOCOL_TOOL_NAMES.has(name)) return false;
+  const scope = exec?.sideEffectScope;
+  if (scope === 'session' || scope === 'userInteraction') return false;
+  if (scope !== undefined) return true;
+  return WORLD_TOOL_NAMES.has(name);
+}
+
+/** 一次工具调用是否即将改写工作区（引擎据此关闭导入缓存）。 */
+function isWorkspaceMutatingCall(exec: Dsh): boolean {
+  if (exec?.readOnly === true) return false;
+  const scope = exec?.sideEffectScope;
+  if (scope !== undefined) return WORKSPACE_MUTATING_SCOPES.has(scope);
+  return !READ_ONLY_TOOL_NAMES.has(String(exec?.name ?? ''));
 }

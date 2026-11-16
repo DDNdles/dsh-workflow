@@ -1,0 +1,313 @@
+{
+  "$comment": "Checked-in contract snapshot for tests/parity.test.ts. All assertions live in that test, which imports the source of truth directly; scripts/check-parity.mjs only runs it and guards this file. Update with: node scripts/check-parity.mjs --update (PARITY_UPDATE=1).",
+  "schemaVersion": 1,
+  "tools": [
+    "CreateWorkflow",
+    "AmendWorkflow",
+    "FillWorkflowHole",
+    "GetWorkflowRun",
+    "ListWorkflowRuns",
+    "ResumeWorkflowRun",
+    "ResolveWorkflowQuestion",
+    "ListSavedWorkflows",
+    "SaveWorkflow",
+    "EvalWorkflowSnippet"
+  ],
+  "rpcOnlyEndpoints": [
+    "StopWorkflowRun",
+    "GetWorkflowRunRoster"
+  ],
+  "toolFields": {
+    "CreateWorkflow": {
+      "required": [],
+      "optional": [
+        "name",
+        "args",
+        "max_concurrency",
+        "subagent_model"
+      ],
+      "sources": {
+        "exactlyOne": [
+          "script",
+          "path",
+          "saved"
+        ],
+        "saved": {
+          "required": [
+            "name"
+          ],
+          "optional": [
+            "args",
+            "scope"
+          ]
+        },
+        "argsOnlyWith": [
+          "path"
+        ]
+      }
+    },
+    "AmendWorkflow": {
+      "required": [
+        "run_id"
+      ],
+      "sources": {
+        "anyOf": [
+          "script",
+          "path"
+        ]
+      },
+      "optional": [
+        "name",
+        "max_concurrency",
+        "subagent_model"
+      ],
+      "nullable": [
+        "max_concurrency",
+        "subagent_model"
+      ],
+      "forbidden": [
+        "saved"
+      ]
+    },
+    "FillWorkflowHole": {
+      "required": [
+        "run_id",
+        "hole_id"
+      ],
+      "sources": {
+        "exactlyOne": [
+          "script",
+          "path"
+        ]
+      }
+    },
+    "GetWorkflowRun": {
+      "required": [
+        "run_id"
+      ]
+    },
+    "ListWorkflowRuns": {
+      "optional": [
+        "limit",
+        "statuses"
+      ],
+      "limit": {
+        "default": 20,
+        "min": 1,
+        "max": 50
+      }
+    },
+    "ResumeWorkflowRun": {
+      "required": [
+        "run_id"
+      ]
+    },
+    "ResolveWorkflowQuestion": {
+      "required": [
+        "question_id",
+        "answer"
+      ]
+    },
+    "ListSavedWorkflows": {
+      "required": []
+    },
+    "SaveWorkflow": {
+      "required": [
+        "name",
+        "description",
+        "scope"
+      ],
+      "sources": {
+        "exactlyOne": [
+          "script",
+          "script_path"
+        ]
+      },
+      "optional": [
+        "whenToUse",
+        "args",
+        "run_id"
+      ],
+      "scopeRequired": true,
+      "inlineSentinelRejected": true
+    },
+    "EvalWorkflowSnippet": {
+      "sources": {
+        "exactlyOne": [
+          "code",
+          "path"
+        ]
+      },
+      "optional": [
+        "timeoutMs"
+      ],
+      "timeoutMs": {
+        "default": 60000,
+        "min": 1000,
+        "max": 600000
+      }
+    }
+  },
+  "toolBudgetBytes": {
+    "default": 24000,
+    "get": 400000,
+    "note": "official ZCode resultBudget values (24_000/400_000), not 24KiB/400KiB"
+  },
+  "artifactCaps": {
+    "maxFileBytes": 20971520,
+    "maxMarkdownBytes": 262144,
+    "maxArtifactsPerRun": 32,
+    "extensionContentTypes": [
+      "csv",
+      "docx",
+      "gif",
+      "htm",
+      "html",
+      "jpeg",
+      "jpg",
+      "json",
+      "markdown",
+      "md",
+      "pdf",
+      "png",
+      "pptx",
+      "svg",
+      "txt",
+      "webp",
+      "xlsx"
+    ]
+  },
+  "defaultConcurrency": {
+    "floor": 4,
+    "ceiling": 16,
+    "reserved": 2,
+    "formula": "max(4, min(16, availableParallelism() - 2))",
+    "examples": {
+      "4": 4,
+      "8": 6,
+      "32": 16
+    }
+  },
+  "savedSentinel": "/* zcode-workflow",
+  "draftDirectory": ".dsh/workflow-drafts",
+  "savedDirectories": {
+    "project": ".dsh/workflows",
+    "global": "~/.dsh/workflows"
+  },
+  "skillPaths": {
+    ".zcode/workflow-drafts": ".dsh/workflow-drafts",
+    ".zcode/workflows": ".dsh/workflows"
+  },
+  "rpcEndpoints": [
+    "list",
+    "get",
+    "wait",
+    "approve",
+    "create",
+    "runSaved",
+    "stop",
+    "resume",
+    "amend",
+    "fill",
+    "answer",
+    "saved",
+    "savedGet",
+    "save",
+    "delete",
+    "models",
+    "artifact",
+    "transcript",
+    "reports",
+    "subscribe",
+    "unsubscribe"
+  ],
+  "runStatuses": [
+    "pending",
+    "running",
+    "completed",
+    "errored",
+    "stopped"
+  ],
+  "nodePhases": [
+    "queued",
+    "dispatched",
+    "executing",
+    "waiting",
+    "repairing",
+    "nudged",
+    "settled"
+  ],
+  "nodeOutcomes": [
+    "ok",
+    "failed",
+    "cancelled"
+  ],
+  "stopReasons": [
+    "user",
+    "model",
+    "provider",
+    "interrupted",
+    "superseded"
+  ],
+  "locale": {
+    "requiredKeys": [
+      "status.errored"
+    ],
+    "requiredPrefixes": [
+      "run.stopReason.",
+      "questions.",
+      "holes.",
+      "artifacts.",
+      "transcript.",
+      "errors.",
+      "approval.adjust."
+    ],
+    "requiredExact": [
+      "approval.refine"
+    ],
+    "removedKeys": [
+      "status.failed",
+      "status.error",
+      "status.accepted"
+    ]
+  },
+  "approvalFields": [
+    "id",
+    "createdAt",
+    "operation",
+    "name",
+    "script",
+    "graph",
+    "run",
+    "holes",
+    "maxConcurrency",
+    "defaultConcurrency",
+    "subagentModel",
+    "modelBindings",
+    "path",
+    "overwrite",
+    "shadowing",
+    "adjustable_settings",
+    "allowAlways"
+  ],
+  "uiSnapshotFields": [
+    "actors",
+    "nodes",
+    "events",
+    "questions",
+    "holes",
+    "meta",
+    "scriptHash",
+    "scriptText"
+  ],
+  "holeFields": [
+    "siteId",
+    "ordinal",
+    "name",
+    "type",
+    "state",
+    "since",
+    "filledAt",
+    "filledBy"
+  ]
+}

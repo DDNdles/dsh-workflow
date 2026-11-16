@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@deepseek-ai/dsh-llm": ["tests/mocks/dsh-llm.ts"],
+      "@deepseek-ai/dsh-home-paths": ["tests/mocks/dsh-home-paths.ts"],
+      "@deepseek-ai/dsh-subagent": ["tests/mocks/dsh-subagent.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
+}

@@ -3,50 +3,259 @@ import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkflowRpcService } from '../src/host/rpc.js';
+import { dispatch, type WorkflowHostService } from '../src/host/dispatch.js';
 
 const contexts: Context[] = [];
 afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose();
 });
 
-async function fixture() {
+const NAMED_ENDPOINTS = [
+  'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
+  'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript',
+  'reports', 'subscribe', 'unsubscribe',
+];
+
+async function fixture(overrides: { decide?: (request: any) => any } = {}) {
   const ctx = new Context();
   contexts.push(ctx);
   ctx.plugin(TypertRegistry);
+  const decide = vi.fn(overrides.decide ?? ((request: any) => request.principal.kind === 'owner'
+    ? { kind: 'allow' }
+    : { kind: 'deny', reason: 'not-owner' }));
   ctx.plugin({ apply(provider) {
-    provider.reflect.provide('remoteAccess', { decide: () => ({ kind: 'deny', reason: 'not-owner' }) });
+    provider.reflect.provide('remoteAccess', { decide });
   } });
   ctx.plugin(TypertGatewayService, { websocketHeartbeatIntervalMs: 2000, streamInboxBytes: 262144, websocketCompression: 'none' });
-  const handler = vi.fn(async (_endpoint, _payload, _signal, _peer): Promise<any> => ({ ok: true, value: { runs: [], cursor: 0 } }));
+  const handler = vi.fn(async (endpoint: string, payload: any, _signal: AbortSignal, _peer: any): Promise<any> => ({
+    ok: true,
+    value: { endpoint, payload },
+  }));
   ctx.plugin({ apply(provider) { new WorkflowRpcService(provider, handler); } });
   await vi.waitFor(() => expect(ctx.get('typertGateway')).toBeDefined());
-  const gateway = ctx.get('typertGateway')!;
+  const gateway = ctx.get('typertGateway')! as any;
   const signal = new AbortController().signal;
   const peer: any = { principal: { kind: 'owner' }, interactions: 'answer', signal };
-  return { gateway, handler, signal, peer };
+  return { gateway, handler, signal, peer, decide };
 }
 
 describe('Desktop workflow Remote transport', () => {
-  it('dispatches /api/dshWorkflow/call with the original Peer and cancellation signal', async () => {
-    const { gateway, handler, signal, peer } = await fixture();
+  it('claims every named endpoint and keeps the call compatibility wrapper', async () => {
+    const { gateway } = await fixture();
     expect(gateway.claimsEndpoint('dshWorkflow/call')).toBe(true);
-    const response = await gateway.dispatchRpc('dshWorkflow/call', { args: { endpoint: 'list', payload: { sessionId: 'parent' } } }, signal, peer);
-    expect(response).toEqual({ ok: true, value: { runs: [], cursor: 0 } });
+    for (const endpoint of NAMED_ENDPOINTS) {
+      expect(gateway.claimsEndpoint(`dshWorkflow/${endpoint}`), endpoint).toBe(true);
+    }
+  });
+
+  it('dispatches a named endpoint with the payload and cancellation signal', async () => {
+    const { gateway, handler, signal, peer } = await fixture();
+    const response = await gateway.dispatchRpc('dshWorkflow/list', { args: { payload: { sessionId: 'parent' } } }, signal, peer);
+    expect(response).toEqual({ ok: true, value: { endpoint: 'list', payload: { sessionId: 'parent' } } });
     expect(handler).toHaveBeenCalledWith('list', { sessionId: 'parent' }, signal, expect.objectContaining({ interactions: 'answer', principal: { kind: 'owner' } }));
+  });
+
+  it('dispatches the legacy call wrapper with its endpoint and payload', async () => {
+    const { gateway, handler, signal, peer } = await fixture();
+    const response = await gateway.dispatchRpc('dshWorkflow/call', { args: { endpoint: 'list', payload: { sessionId: 'parent' } } }, signal, peer);
+    expect(response).toEqual({ ok: true, value: { endpoint: 'list', payload: { sessionId: 'parent' } } });
+    expect(handler).toHaveBeenCalledWith('list', { sessionId: 'parent' }, signal, expect.objectContaining({ principal: { kind: 'owner' } }));
   });
 
   it('preserves workflow failures in the Connection response envelope', async () => {
     const { gateway, handler, signal, peer } = await fixture();
-    handler.mockResolvedValue({ ok: false, error: { code: 'workflow/error', message: 'Peer cannot change workflows', details: {} } });
-    const response = await gateway.dispatchRpc('dshWorkflow/call', { args: { endpoint: 'stop', payload: {} } }, signal, peer);
-    expect(response).toMatchObject({ ok: false, error: { code: 'workflow/error', message: 'Peer cannot change workflows' } });
+    handler.mockResolvedValue({ ok: false, error: { code: 'workflow/conflict', message: 'Workflow is already running', details: {} } });
+    const response = await gateway.dispatchRpc('dshWorkflow/stop', { args: { payload: {} } }, signal, peer);
+    expect(response).toMatchObject({ ok: false, error: { code: 'workflow/conflict', message: 'Workflow is already running' } });
   });
 
   it('rejects a non-owner before dispatching workflow operations', async () => {
-    const { gateway, handler, signal, peer } = await fixture();
+    const { gateway, handler, signal, peer, decide } = await fixture();
     peer.principal = { kind: 'guest' };
-    const response = await gateway.dispatchRpc('dshWorkflow/call', { args: { endpoint: 'list', payload: {} } }, signal, peer);
+    const response = await gateway.dispatchRpc('dshWorkflow/list', { args: { payload: {} } }, signal, peer);
     expect(response).toMatchObject({ ok: false, error: { code: 'remote-access/denied' } });
     expect(handler).not.toHaveBeenCalled();
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ action: 'dshWorkflow/list' }));
+  });
+});
+
+function fakeService(overrides: Partial<WorkflowHostService> = {}) {
+  const service = {
+    parent: vi.fn((sessionId: string) => ({ id: sessionId })),
+    cwd: vi.fn(async () => 'C:/project'),
+    create: vi.fn(async () => ({ ok: true })),
+    amend: vi.fn(async () => ({ ok: true })),
+    fill: vi.fn(async () => ({ ok: true })),
+    save: vi.fn(async () => ({ ok: true })),
+    list: vi.fn(async () => ({ runs: [], cursor: 0, approvals: [] })),
+    uiSnapshot: vi.fn(async () => ({ runId: 'run-1' })),
+    toolSnapshot: vi.fn(async () => ({ runId: 'run-1' })),
+    resume: vi.fn(async () => ({ ok: true })),
+    answer: vi.fn(async () => ({ ok: true })),
+    reportItems: vi.fn(async () => ({ items: [{ kind: 'chart' }] })),
+    subscribePanel: vi.fn(() => 'sub-1'),
+    unsubscribePanel: vi.fn(),
+    stop: vi.fn(async () => ({ stopped: true })),
+    wait: vi.fn(async () => 3),
+    models: vi.fn(async () => []),
+    artifact: vi.fn(async () => ({})),
+    transcript: vi.fn(async () => ({ events: [] })),
+    approve: vi.fn(() => ({ decided: true })),
+    saved: {
+      list: vi.fn(async () => ({ workflows: [], invalid: [] })),
+      get: vi.fn(async () => ({ name: 'saved' })),
+      save: vi.fn(async () => ({ name: 'saved' })),
+      delete: vi.fn(async () => ({ deleted: true })),
+    },
+    runForProject: vi.fn(),
+    close: vi.fn(),
+    backend: {},
+    setApprovalPort: vi.fn(),
+    hasPanelSubscribers: vi.fn(() => false),
+    presentApprovalRequest: vi.fn(async () => 'unavailable'),
+    ...overrides,
+  } as unknown as WorkflowHostService;
+  return service;
+}
+
+const ownerPeer: any = { principal: { kind: 'owner' }, interactions: 'answer' };
+const allowAccess = { get: (name: string) => name === 'remoteAccess' ? { decide: () => ({ kind: 'allow' }) } : undefined };
+
+describe('workflow RPC dispatch', () => {
+  it('projects list with the ui projection and forwards report/subscribe calls', async () => {
+    const service = fakeService();
+    const signal = new AbortController().signal;
+    await expect(dispatch(allowAccess, service, 'list', { sessionId: 'parent', limit: 0 }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true, value: { runs: [] } });
+    expect(service.list).toHaveBeenCalledWith({ id: 'parent' }, { limit: 0, projection: 'ui' });
+
+    await expect(dispatch(allowAccess, service, 'reports', { sessionId: 'parent', runId: 'run-1', artifactId: 'art-1' }, signal, ownerPeer))
+      .resolves.toEqual({ ok: true, value: { items: [{ kind: 'chart' }] } });
+    expect(service.reportItems).toHaveBeenCalledWith({ id: 'parent' }, 'run-1', 'art-1');
+
+    await expect(dispatch(allowAccess, service, 'subscribe', { sessionId: 'parent', peerId: 'peer-1' }, signal, ownerPeer))
+      .resolves.toEqual({ ok: true, value: { id: 'sub-1' } });
+    expect(service.subscribePanel).toHaveBeenCalledWith('peer-1');
+
+    await expect(dispatch(allowAccess, service, 'unsubscribe', { sessionId: 'parent', id: 'sub-1' }, signal, ownerPeer))
+      .resolves.toEqual({ ok: true, value: { unsubscribed: true } });
+    expect(service.unsubscribePanel).toHaveBeenCalledWith('sub-1');
+  });
+
+  it('marks UI-origin mutations and passes the tool name', async () => {
+    const service = fakeService();
+    const signal = new AbortController().signal;
+    await dispatch(allowAccess, service, 'create', { sessionId: 'parent', input: { script: 'return 1;' } }, signal, ownerPeer);
+    expect(service.create).toHaveBeenCalledWith({ id: 'parent' }, { script: 'return 1;' }, signal, expect.objectContaining({ origin: 'ui', toolName: 'CreateWorkflow' }));
+
+    await dispatch(allowAccess, service, 'runSaved', { sessionId: 'parent', name: 'saved', scope: 'project', args: { x: 1 } }, signal, ownerPeer);
+    expect(service.create).toHaveBeenLastCalledWith(
+      { id: 'parent' },
+      { saved: { name: 'saved', scope: 'project', args: { x: 1 } } },
+      signal,
+      expect.objectContaining({ origin: 'ui' }),
+    );
+
+    await dispatch(allowAccess, service, 'amend', { sessionId: 'parent', runId: 'run-1', input: { script: 'return 2;' } }, signal, ownerPeer);
+    expect(service.amend).toHaveBeenCalledWith({ id: 'parent' }, { script: 'return 2;', run_id: 'run-1' }, signal, expect.objectContaining({ origin: 'ui', toolName: 'AmendWorkflow' }));
+
+    await dispatch(allowAccess, service, 'fill', { sessionId: 'parent', runId: 'run-1', holeId: 'hole#1', script: 'return 1;' }, signal, ownerPeer);
+    expect(service.fill).toHaveBeenCalledWith(
+      { id: 'parent' },
+      { runId: 'run-1', holeId: 'hole#1', script: 'return 1;' },
+      signal,
+      expect.objectContaining({ origin: 'ui', toolName: 'FillWorkflowHole' }),
+    );
+
+    await dispatch(allowAccess, service, 'save', { sessionId: 'parent', name: 'saved', description: 'd', scope: 'project', script: 'return 1;' }, signal, ownerPeer);
+    expect(service.save).toHaveBeenCalledWith(
+      { id: 'parent' },
+      expect.objectContaining({ name: 'saved', scope: 'project' }),
+      signal,
+      expect.objectContaining({ origin: 'ui', toolName: 'SaveWorkflow' }),
+    );
+  });
+
+  it('passes the session id to owner-keyed service methods and forwards approval adjustments', async () => {
+    const service = fakeService();
+    const signal = new AbortController().signal;
+    const adjustment = { max_concurrency: 3 };
+    await dispatch(allowAccess, service, 'approve', { sessionId: 'parent', id: 'a-1', decision: 'allow', adjustment }, signal, ownerPeer);
+    expect(service.approve).toHaveBeenCalledWith('parent', 'a-1', 'allow', undefined, adjustment);
+
+    await dispatch(allowAccess, service, 'stop', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer);
+    expect(service.stop).toHaveBeenCalledWith('parent', 'run-1', 'user');
+
+    await dispatch(allowAccess, service, 'artifact', { sessionId: 'parent', runId: 'run-1', id: 'art-1', version: 2 }, signal, ownerPeer);
+    expect(service.artifact).toHaveBeenCalledWith('parent', 'run-1', 'art-1', 2);
+
+    await dispatch(allowAccess, service, 'transcript', { sessionId: 'parent', runId: 'run-1', actorId: 'sess-1' }, signal, ownerPeer);
+    expect(service.transcript).toHaveBeenCalledWith('parent', 'run-1', 'sess-1');
+  });
+
+  it('requires an answer-capable peer for mutations', async () => {
+    const service = fakeService();
+    const response = await dispatch(allowAccess, service, 'stop', { sessionId: 'parent', runId: 'run-1' }, new AbortController().signal, { principal: { kind: 'owner' }, interactions: 'none' });
+    expect(response).toMatchObject({ ok: false, error: { code: 'workflow/unauthorized' } });
+    expect(service.stop).not.toHaveBeenCalled();
+  });
+
+  it('denies a non-owner through remoteAccess with the inner action', async () => {
+    const service = fakeService();
+    const decide = vi.fn(() => ({ kind: 'deny', reason: 'not-owner' }));
+    const ctx = { get: (name: string) => name === 'remoteAccess' ? { decide } : undefined };
+    const response = await dispatch(ctx, service, 'stop', { sessionId: 'parent', runId: 'run-1' }, new AbortController().signal, { principal: { kind: 'guest' }, interactions: 'answer' });
+    expect(response).toMatchObject({ ok: false, error: { code: 'remote-access/denied', details: { action: 'dshWorkflow/stop', reason: 'not-owner' } } });
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ principal: { kind: 'guest' }, action: 'dshWorkflow/stop' }));
+    expect(service.stop).not.toHaveBeenCalled();
+  });
+
+  it('maps service failures to the four workflow error codes', async () => {
+    const service = fakeService({
+      uiSnapshot: vi.fn(async () => { throw new Error('Workflow run is not owned by this session'); }),
+      stop: vi.fn(async () => { throw new Error('Workflow is already running'); }),
+      models: vi.fn(async () => { throw new Error('provider exploded'); }),
+    } as any);
+    const signal = new AbortController().signal;
+    await expect(dispatch(allowAccess, service, 'get', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: false, error: { code: 'workflow/unauthorized' } });
+    await expect(dispatch(allowAccess, service, 'stop', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: false, error: { code: 'workflow/conflict' } });
+    await expect(dispatch(allowAccess, service, 'nope', {}, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: false, error: { code: 'workflow/not-found' } });
+    await expect(dispatch(allowAccess, service, 'models', {}, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: false, error: { code: 'workflow/error', message: 'provider exploded' } });
+  });
+
+  it('authorizes every named endpoint with its own dshWorkflow/<endpoint> action', async () => {
+    const signal = new AbortController().signal;
+    for (const endpoint of NAMED_ENDPOINTS) {
+      const ownerService = fakeService();
+      const owner = await dispatch(allowAccess, ownerService, endpoint, { sessionId: 'parent' }, signal, ownerPeer);
+      expect(owner.ok, `${endpoint} (owner)`).toBe(true);
+
+      const guestService = fakeService();
+      const decide = vi.fn(() => ({ kind: 'deny', reason: 'not-owner' }));
+      const guestCtx = { get: (name: string) => name === 'remoteAccess' ? { decide } : undefined };
+      const denied = await dispatch(guestCtx, guestService, endpoint, { sessionId: 'parent' }, signal, {
+        principal: { kind: 'guest' }, interactions: 'answer',
+      });
+      expect(denied, `${endpoint} (guest)`).toMatchObject({
+        ok: false,
+        error: { code: 'remote-access/denied', details: { action: `dshWorkflow/${endpoint}`, reason: 'not-owner' } },
+      });
+      expect(decide).toHaveBeenCalledWith(expect.objectContaining({ action: `dshWorkflow/${endpoint}` }));
+    }
+  });
+
+  it('requires an answer-capable peer for every mutating endpoint', async () => {
+    const signal = new AbortController().signal;
+    for (const endpoint of ['approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete']) {
+      const service = fakeService();
+      const response = await dispatch(allowAccess, service, endpoint, { sessionId: 'parent' }, signal, {
+        principal: { kind: 'owner' }, interactions: 'none',
+      });
+      expect(response, endpoint).toMatchObject({ ok: false, error: { code: 'workflow/unauthorized' } });
+    }
   });
 });
