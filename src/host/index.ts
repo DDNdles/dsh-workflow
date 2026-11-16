@@ -47,7 +47,7 @@ export async function apply(ctx:any,config:{dataDir?:string}={}){
   register('EvalWorkflowSnippet','Evaluate a workflow fragment with workspace reads and plain logic. Agents, reports, artifacts, phases and holes are unavailable.',{script:string},['script'],async(args,exec)=>service.snippet(exec.agent,args.script,exec.signal),true);
   ctx.effect(()=>ctx.commands.register({name:'workflow',description:'Design and launch a typed workflow',input:{hint:'<instructions>'},handler:async({agent,rawInput}:any)=>{
     if(!rawInput.trim())return{kind:'success',text:'Open Workflows from the sidebar.'};
-    await agent.followup(createUserMessage({content:[{type:'text',text:`Use skill({name:"dynamic-workflows"}), decide the subagent topology, write a TypeScript script and call CreateWorkflow for this request:\n${rawInput.trim()}\nDo not use the legacy workflow tool. Wait for the user confirmation and handle run notifications.`}]}));
+    await agent.followup(createUserMessage({content:[{type:'text',text:`Use skill({name:"dynamic-workflows"}), decide the subagent topology, write a TypeScript script and call CreateWorkflow for this request:\n${rawInput.trim()}\nDo not use the legacy workflow tool. Wait for the user confirmation and handle run notifications.`}],source:{kind:'user'}}));
     return{kind:'success'};
   }}));
   new WorkflowRpcService(ctx,async(endpoint:string,payload:any,signal:AbortSignal,peer:any)=>{

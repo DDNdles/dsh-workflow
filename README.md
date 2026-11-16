@@ -6,13 +6,15 @@
 
 2026-11-16 修复打包依赖缺陷：vendored `@zcode/dynamic-workflow` 运行时依赖 `typescript`，但此前只作为 workspace/开发依赖，未随 dsh profile 安装，桌面端 Host 入口启动时报 `ERR_MODULE_NOT_FOUND: Cannot find package 'typescript'`，导致整个插件 entry 不激活；现已将 `typescript` 提升为直接依赖。
 
+2026-11-16 修复 `/workflow` 命令崩溃：命令处理器注入的用户消息缺少 `source`，Agent Loop 读取 `message.source.kind` 时抛出 `Cannot read properties of undefined (reading 'kind')`，导致命令提交后本轮立即失败；现已补上 `source: { kind: 'user' }` 并增加回归测试。
+
 ## 调研结论
 
 ZCode `/workflow` 是内置命令、`dynamic-workflows` skill、TypeScript 编译分析器、持久化执行引擎、宿主驱动与前端的组合，不是插件市场中一个可以直接复制的普通 skill。
 
 移植其独立的编译器与执行核心，编写 dsh 宿主适配层和原生界面，保留官方 Agent Teams。两套编排共用 dsh 子智能体基础设施，但分别管理工作流实例与团队任务。
 
-当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`、用户审批边界，以及工作流中心的原生 Client slots。105 项本地测试、构建和类型检查通过；此前 2,148 项上游测试通过。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装，profile 依赖栈保留官方 Agent Teams。2026-11-15 修复了 Client 服务注入缺失、Host skill 的 Windows CRLF 解析、入口返回值违反 Cordis 生命周期契约，以及桌面 RPC 通道和翻译注册问题；新增真实 Cordis Host/Client 激活与 Gateway 调用回归测试。已在 dsh `0.2.2-rc.1` 桌面冷启动中确认 Host 为 ACTIVE、Remote 接口已注册，中文工作流面板可读取运行列表。完整模型执行与恢复流程尚未验收。
+当前实现已接入上游 compiler/analyzer/runtime、SQLite journal、continuable actor driver、受策略管理的 `world.run`、用户审批边界，以及工作流中心的原生 Client slots。106 项本地测试、构建和类型检查通过；此前 2,148 项上游测试通过。本机已通过 `dsh plugin --profile desktop add file:<workspace>` 安装，profile 依赖栈保留官方 Agent Teams。2026-11-15 修复了 Client 服务注入缺失、Host skill 的 Windows CRLF 解析、入口返回值违反 Cordis 生命周期契约，以及桌面 RPC 通道和翻译注册问题；新增真实 Cordis Host/Client 激活与 Gateway 调用回归测试。已在 dsh `0.2.2-rc.1` 桌面冷启动中确认 Host 为 ACTIVE、Remote 接口已注册，中文工作流面板可读取运行列表。完整模型执行与恢复流程尚未验收。
 
 ## 文档
 
