@@ -417,6 +417,40 @@ describe('host approval bridge', () => {
     expect(service.approvals.size).toBe(0);
   });
 
+  it('gives two concurrent no-callId requests two distinct approvals instead of overwriting the first', async () => {
+    const service = newService();
+    const { port } = bridgedPort(service);
+    service.setApprovalPort(port);
+    const signal = new AbortController().signal;
+    const options = { policy: { ask: true as const, allowAlways: 'session' as const }, opts: { origin: 'tool' as const, toolName: 'CreateWorkflow' } };
+    const first = service.authorize(parent(), { operation: 'create' }, preparedFixture(), signal, options);
+    const second = service.authorize(parent(), { operation: 'create' }, preparedFixture(), signal, options);
+    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(2));
+    const ids = service.pendingApprovals('parent').map(approval => approval.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) await service.approve('parent', id, 'allow');
+    await expect(first).resolves.toBeDefined();
+    await expect(second).resolves.toBeDefined();
+    expect(service.approvals.size).toBe(0);
+    expect(service.hostPending.size).toBe(0);
+  });
+
+  it('keeps a UI approval available when its approve adjustment cannot be resolved', async () => {
+    const service = newService();
+    const pending = service.authorize(parent(), { operation: 'create' }, preparedFixture(), new AbortController().signal, {
+      policy: { ask: true, allowAlways: 'session' },
+      opts: { origin: 'ui', toolName: 'CreateWorkflow' },
+    });
+    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(1));
+    const id = service.pendingApprovals('parent')[0]!.id;
+    await expect(service.approve('parent', id, 'allow', undefined, { subagent_model: 'unknown-provider/model-x' })).rejects.toThrow();
+    // 调整失败不是裁决：同一个 id 仍在面板上，可以换一组参数重试，pending 也不会悬挂。
+    expect(service.pendingApprovals('parent').map(approval => approval.id)).toEqual([id]);
+    await service.approve('parent', id, 'allow');
+    await expect(pending).resolves.toBeDefined();
+    expect(service.approvals.size).toBe(0);
+  });
+
   it('maps deny to rejected with the feedback recorded on the host entry', async () => {
     const service = newService();
     const { port, outcomes } = bridgedPort(service);

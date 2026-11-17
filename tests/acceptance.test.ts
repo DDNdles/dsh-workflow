@@ -254,4 +254,23 @@ if (realApproval === undefined) {
     expect(appended.map(entry => entry.type)).toEqual(['approval/asked', 'approval/decided']);
     await fiber.dispose();
   });
+
+  it('runs the plugin’s own Save approval through the real ApprovalService', async () => {
+    const h = await createApplyHost({ realApproval });
+    hosts.push(h);
+    markSkillLoaded(h.ctx, h.agent);
+    const asked: string[] = [];
+    // 插件在 apply 里先挂了投影监听（无面板订阅者时 next()），这里才是真正的应答者。
+    (h.ctx as any).on('approval/request', async (request: any) => {
+      asked.push(String(request?.toolName));
+      return 'allowed-once';
+    });
+    const saved = await executeTool(h, 'SaveWorkflow', {
+      name: 'real-approval-save', description: 'real approval fixture', scope: 'project',
+      script: trivialScript('real-approval-save'),
+    });
+    expect(saved.ok, saved.response).toBe(true);
+    expect(saved.path).toContain('real-approval-save.dwf.ts');
+    expect(asked).toEqual(['SaveWorkflow']);
+  });
 }

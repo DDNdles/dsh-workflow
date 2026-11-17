@@ -737,7 +737,11 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const agentRef = request?.agent as { id?: unknown } | undefined;
     const owner = typeof agentRef?.id === 'string' ? agentRef.id : '';
     const key = hostPendingKey(owner, toolName, callId);
-    const entry = this.hostPending.get(key)?.[0];
+    // 取走队首而不是只读：没有 callId 时并发两次同工具会落到同一个键，只读会让第二个请求
+    // 覆盖第一个的 pending（同一个 payload id），第一个 authorize 永远等不到结算。
+    const queue = this.hostPending.get(key);
+    const entry = queue?.shift();
+    if (queue !== undefined && queue.length === 0) this.hostPending.delete(key);
     if (entry === undefined) return Promise.resolve('unavailable');
     return new Promise<HostApprovalOutcome>(resolve => {
       // 审批 id 就用 authorize 已建好的载荷 id：面板从 pendingApprovals 拿到的是它，approve
@@ -778,30 +782,42 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   async approve(owner: string, id: string, decision: string, feedback?: string, adjustment?: WorkflowSettingsAdjustment) {
     const approval = this.approvals.get(id);
     if (!approval || approval.owner !== owner) throw new Error('Approval is unavailable');
-    this.approvals.delete(id);
     const allowed = decision === 'allow' || decision === 'session' || decision === 'allowed-once' || decision === 'allowed-session';
-    if (allowed) {
-      const session = decision === 'session' || decision === 'allowed-session';
-      if (approval.host === true) {
-        const entry = approval.hostEntry;
-        // 面板裁决只回 dsh allowed-once；会话级授权由插件按 `${owner}:${operation}` 另记。
-        if (session) this.sessionAllowed.add(sessionKey(owner, entry?.operation ?? approval.payload.operation));
-        if (adjustment !== undefined && entry !== undefined && (entry.operation === 'create' || entry.operation === 'amend')) {
-          entry.adjusted = adjustment;
-        }
-        approval.resolve('allowed-once');
-      } else {
-        if (session) this.sessionAllowed.add(sessionKey(owner, approval.payload.operation));
-        let prepared = approval.prepared;
-        const adjustable = approval.payload.operation === 'create' || approval.payload.operation === 'amend';
-        if (adjustment !== undefined && adjustable && prepared?.meta !== undefined) {
+    const session = decision === 'session' || decision === 'allowed-session';
+    // UI 侧（非 host）的 create/amend 调整要在裁决生效前算出新的 prepared。算不出来时审批
+    // 记录必须留在 Map 里：否则 approve RPC 报错，authorize 的 promise 却永远没人结算，
+    // 面板也无法用同一个 id 换一组参数重试。
+    if (allowed && approval.host !== true) {
+      let prepared = approval.prepared;
+      const adjustable = approval.payload.operation === 'create' || approval.payload.operation === 'amend';
+      if (adjustment !== undefined && adjustable && prepared?.meta !== undefined) {
+        try {
           prepared = await applyAdjustment(prepared, adjustment, {
             resolveRoute: value => this.resolveRoute(value, approval.parent),
             defaultConcurrency: this.defaultConcurrency,
           });
+        } catch (error) {
+          this.publish();
+          throw error;
         }
-        approval.resolve(prepared);
       }
+      // 调整期间被取消/替换：裁决不再生效，也不要把已经删掉的卡片当成已批准。
+      if (this.approvals.get(id) !== approval) return { decided: false };
+      this.approvals.delete(id);
+      if (session) this.sessionAllowed.add(sessionKey(owner, approval.payload.operation));
+      approval.resolve(prepared);
+      this.publish();
+      return { decided: true };
+    }
+    this.approvals.delete(id);
+    if (allowed) {
+      const entry = approval.hostEntry;
+      // 面板裁决只回 dsh allowed-once；会话级授权由插件按 `${owner}:${operation}` 另记。
+      if (session) this.sessionAllowed.add(sessionKey(owner, entry?.operation ?? approval.payload.operation));
+      if (adjustment !== undefined && entry !== undefined && (entry.operation === 'create' || entry.operation === 'amend')) {
+        entry.adjusted = adjustment;
+      }
+      approval.resolve('allowed-once');
     } else if (decision === 'cancel' || decision === 'cancelled') {
       if (approval.host === true) approval.resolve('cancelled');
       else approval.reject(new Error('Workflow approval cancelled'));
@@ -1063,7 +1079,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     this.journal.updateRunScript(runId, compilation.script, compilation.hash);
     // 官方「The draft after a fill」：有效脚本原地写回 run 的草稿，scriptPath 不变；UI 的
     // draftPath/line 与模型的「编辑草稿再 Amend」回路都继续指向同一份文件。
-    const draftRewritten = scriptPath === undefined ? undefined : await rewriteDraftScript(scriptPath, compilation.script);
+    const draftRewritten = scriptPath === undefined ? undefined : await rewriteDraftScript(scriptPath, compilation.script, cwd);
     if (draftRewritten === false) {
       this.ctx.logger?.warn?.(`Workflow ${runId}: could not rewrite the draft at ${scriptPath} after the fill`);
     }

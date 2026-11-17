@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 中实现 ZCode Dynamic Workflow。功能基线为 ZCode `3.18.2`（提交 `fec975905a2abd4c07e35c40d51fa097a2258ec9`），运行基线为本机 dsh `0.2.2-rc.3`。
 
-当前阶段：**本轮补全的代码级交付与本地自测**（2026-11-17，以 `node scripts/verify.mjs` 为准）。模型面契约、草稿/保存路径、审批策略与安装校验按本文件描述实现；真实桌面模型执行、跨会话恢复、Desktop 自动安装与真实 `ctx.approval` 端到端仍未验收。不得把当前状态称为“完整复刻”。
+当前阶段：**代码级交付 + 本地自测 + 真实 dsh 运行时验收**（2026-11-17，以 `node scripts/verify.mjs` 为准）。模型面契约、草稿/保存路径、审批策略与安装校验按本文件描述实现；真实 dsh `0.2.2-rc.3` headless 运行时已激活插件并调用 `GetWorkflowRun`，真实 `ApprovalService` 的 waterfall/audit 与插件 Save 审批已验收。真实桌面模型执行、跨会话 UI 恢复、Desktop 自动安装与 GUI 读屏仍未验收。不得把当前状态称为“完整复刻”。
 
 ## 版本基线
 
@@ -89,7 +89,7 @@ Desktop profile 由 Electron 应用拥有，npm CLI 拒绝其 plugin-management�
 
 `node scripts/install-profile.mjs --context` 是安装校验入口：构建 → `npm pack` → `tests/install-context.test.ts` 加载打包产物，断言 Host entry 激活、`dshWorkflow` 服务、真实 `TypertGatewayService.claimsEndpoint` 的命名端点、10 个模型面工具、唯一一份 skill 与 tarball 文件清单。它不修改任何 profile。
 
-已知未验收：真实桌面模型执行与恢复、跨会话 UI 流程、Desktop 自动安装/卸载、真实 `ctx.approval` 无头端到端、官方 tool-artifact store 语义、上游 2,148 项全绿。已知本地差异：fill 文件名为 `fill-<runId>-<holeId>.ts`（官方 `<run-slug>.<hole-slug>.dwf.ts`）。上游 `convergence` 有两项 10s 时间断言在本机失败（20668ms / 29488ms），不把上游写成全绿；`child-source-bundled` 的 6 项失败是本机 `%TEMP%` 写权限问题，重定向后通过。详见 [版本与证据](docs/00-sources.md) 与 [运维手册](docs/04-operations.md)。
+已知未验收：真实桌面模型执行与恢复、跨会话 UI 流程、Desktop 自动安装/卸载与 GUI 读屏、acp 传输下的完整 `ctx.approval` 会话、官方 tool-artifact store 语义、上游 2,148 项全绿。已知本地差异：fill 文件名为 `fill-<runId>-<holeId>.ts`（官方 `<run-slug>.<hole-slug>.dwf.ts`）。上游 `convergence` 仍有 1 项 10s 时间断言在本机失败（最近一次 14,600ms；历史 10,897/12,314/13,385ms），不把上游写成全绿；`child-source-bundled` 的 6 项失败是本机 `%TEMP%` 写权限问题，重定向后通过。Desktop profile 当前是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本），需在 Desktop 命令运行时重装 tarball。详见 [版本与证据](docs/00-sources.md) 与 [运维手册](docs/04-operations.md)。
 
 ## 文档
 

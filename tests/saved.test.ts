@@ -6,7 +6,7 @@ import {
   SAVED_WORKFLOW_SENTINEL, SavedWorkflows, analyzeSavedScript, assertContained, isPathInside,
 } from '../src/host/saved.js';
 import {
-  WORKFLOW_DRAFT_DIR, describeScriptPath, discardDraft, readWorkflowScriptFile, writeFillDraft, writeWorkflowDraft,
+  WORKFLOW_DRAFT_DIR, describeScriptPath, discardDraft, readWorkflowScriptFile, rewriteDraftScript, writeFillDraft, writeWorkflowDraft,
 } from '../src/host/drafts.js';
 
 const SCRIPT = 'const value = 1;\nreturn value;';
@@ -187,6 +187,37 @@ describe('workflow drafts', () => {
     expect(await fs.readFile(written.path, 'utf8')).toBe('return 1;');
     await writeFillDraft(cwd, { runId: 'dwfrun-1', holeId: 'hole#21b40fca', body: 'return 2;' });
     expect(await fs.readFile(written.path, 'utf8')).toBe('return 2;');
+  });
+
+  it('refuses to write drafts through a workflow-drafts directory that links outside the workspace', async (context) => {
+    const outside = path.join(root, 'outside-draft-target');
+    await fs.mkdir(outside, { recursive: true });
+    const directory = path.join(cwd, WORKFLOW_DRAFT_DIR);
+    await fs.mkdir(path.dirname(directory), { recursive: true });
+    try { await fs.symlink(outside, directory, process.platform === 'win32' ? 'junction' : 'dir'); }
+    catch (error: any) {
+      if (error?.code === 'EPERM' || error?.code === 'EACCES' || error?.code === 'ENOSYS') { context.skip(); return; }
+      throw error;
+    }
+    // 草稿是尽力而为：越界时 writeWorkflowDraft 返回 undefined，而不是把文件留在外面。
+    expect(await writeWorkflowDraft(cwd, { name: 'escape', source: SCRIPT })).toBeUndefined();
+    await expect(writeFillDraft(cwd, { runId: 'run', holeId: 'hole', body: 'return 1;' })).rejects.toThrow('escapes');
+    expect(await fs.readdir(outside)).toEqual([]);
+  });
+
+  it('refuses to rewrite a draft whose parent directory links outside the workspace', async (context) => {
+    const outside = path.join(root, 'outside-rewrite-target');
+    await fs.mkdir(outside, { recursive: true });
+    await fs.writeFile(path.join(outside, 'draft.ts'), 'return 0;', 'utf8');
+    const directory = path.join(cwd, WORKFLOW_DRAFT_DIR);
+    await fs.mkdir(path.dirname(directory), { recursive: true });
+    try { await fs.symlink(outside, directory, process.platform === 'win32' ? 'junction' : 'dir'); }
+    catch (error: any) {
+      if (error?.code === 'EPERM' || error?.code === 'EACCES' || error?.code === 'ENOSYS') { context.skip(); return; }
+      throw error;
+    }
+    expect(await rewriteDraftScript(path.join(directory, 'draft.ts'), 'return 1;', cwd)).toBe(false);
+    expect(await fs.readFile(path.join(outside, 'draft.ts'), 'utf8')).toBe('return 0;');
   });
 
   it('reads a script file whole or with its metadata block stripped', async () => {

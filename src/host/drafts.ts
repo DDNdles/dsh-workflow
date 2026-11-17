@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { SAVED_WORKFLOW_SENTINEL, parseDefinition, assertContained, type SavedMeta } from './saved.js';
+import { SAVED_WORKFLOW_SENTINEL, parseDefinition, assertContained, assertDirectoryWithin, type SavedMeta } from './saved.js';
 
 /**
  * 草稿目录：项目工作区之下，与 `.dsh/workflows`（保存的定义）平级。
@@ -31,12 +31,18 @@ function safePart(value: string): string {
 }
 
 async function draftDirectory(cwd: string): Promise<string> {
+  const root = await fs.realpath(cwd);
   const dir = path.join(cwd, WORKFLOW_DRAFT_DIR);
+  // 与保存路径同一条纪律：mkdir 之前复核最近的已存在祖先，写盘前复核目录 realpath。
+  // 预置的 `.dsh/workflow-drafts` junction 因此不能把草稿写到工作区外。
+  await assertDirectoryWithin(root, dir);
   await fs.mkdir(dir, { recursive: true });
+  const realDir = await fs.realpath(dir);
+  assertContained(root, realDir);
   // 只在缺席时写一次：用户改过就不再动它，项目自己的 .gitignore 一个字都不碰。
-  try { await fs.writeFile(path.join(dir, '.gitignore'), '*\n', { encoding: 'utf8', flag: 'wx' }); }
+  try { await fs.writeFile(path.join(realDir, '.gitignore'), '*\n', { encoding: 'utf8', flag: 'wx' }); }
   catch (error: any) { if (error.code !== 'EEXIST') throw error; }
-  return dir;
+  return realDir;
 }
 
 /**
@@ -87,11 +93,23 @@ export async function writeFillDraft(
  *
  * 写不进去（只读 checkout、盘满）返回 `false`：补全本身已经生效，草稿只是工作副本。
  */
-export async function rewriteDraftScript(file: string, script: string): Promise<boolean> {
+export async function rewriteDraftScript(file: string, script: string, root?: string): Promise<boolean> {
   try {
+    let target = file;
+    if (root !== undefined) {
+      // 传了根就按根复核：草稿文件的父目录与文件本身（若已存在）都必须解析到根内。
+      // 写临时文件再 rename，落到 target 的目录项上，不会顺着目标软链写到别处。
+      const realRoot = await fs.realpath(root);
+      await assertDirectoryWithin(realRoot, path.dirname(file));
+      const realParent = await fs.realpath(path.dirname(file));
+      assertContained(realRoot, realParent);
+      target = path.join(realParent, path.basename(file));
+      try { target = await fs.realpath(target); } catch (error: any) { if (error.code !== 'ENOENT') throw error; }
+      assertContained(realRoot, target);
+    }
     let prefix = '';
     try {
-      const current = await fs.readFile(file, 'utf8');
+      const current = await fs.readFile(target, 'utf8');
       if (current.trimStart().startsWith(SAVED_WORKFLOW_SENTINEL)) {
         const lines = current.split('\n');
         let first = 0;
@@ -101,8 +119,8 @@ export async function rewriteDraftScript(file: string, script: string): Promise<
         if (end < lines.length) prefix = `${lines.slice(0, end + 1).join('\n')}\n`;
       }
     } catch (error: any) { if (error.code !== 'ENOENT') throw error; }
-    await fs.writeFile(`${file}.tmp`, `${prefix}${script}`, { encoding: 'utf8' });
-    await fs.rename(`${file}.tmp`, file);
+    await fs.writeFile(`${target}.tmp`, `${prefix}${script}`, { encoding: 'utf8' });
+    await fs.rename(`${target}.tmp`, target);
     return true;
   } catch {
     return false;

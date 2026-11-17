@@ -73,6 +73,23 @@ export function assertContained(root: string, target: string): void {
   if (!isPathInside(root, target)) throw new Error('Saved workflow path escapes its directory');
 }
 
+/**
+ * mkdir 之前先确认最近的已存在祖先解析后仍在根内。`recursive:true` 会替我们在软链指向的
+ * 工作区外建出目录——那已经是一次越界写，不能等文件落盘后再发现。
+ */
+export async function assertDirectoryWithin(root: string, directory: string): Promise<void> {
+  let probe = directory;
+  for (;;) {
+    try { assertContained(root, await fs.realpath(probe)); return; }
+    catch (error: any) {
+      if (error?.code !== 'ENOENT') throw error;
+      const parent = path.dirname(probe);
+      if (parent === probe) throw error;
+      probe = parent;
+    }
+  }
+}
+
 export class SavedWorkflows {
   constructor(readonly userHome:string){}
   private name(name:string){if(!/^[A-Za-z0-9_.-]{1,64}$/.test(name)||name==='.'||name==='..'||/[. ]$/.test(name)||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name))throw new Error('Invalid workflow name');return name;}
@@ -153,23 +170,6 @@ export class SavedWorkflows {
   }
 
   /**
-   * mkdir 之前先确认最近的已存在祖先解析后仍在根内。`recursive:true` 会替我们在软链指向的
-   * 工作区外建出目录——那已经是一次越界写，不能等文件落盘后再发现。
-   */
-  private async assertDirectoryWithin(root:string,directory:string):Promise<void>{
-    let probe=directory;
-    for(;;){
-      try{assertContained(root,await fs.realpath(probe));return;}
-      catch(error:any){
-        if(error?.code!=='ENOENT')throw error;
-        const parent=path.dirname(probe);
-        if(parent===probe)throw error;
-        probe=parent;
-      }
-    }
-  }
-
-  /**
    * 写定义。**只写盘**：编译/分析由调用方在确认窗之前完成（保存路径不解析模型绑定）。
    * `meta` 由本次调用的字段决定，行前的 sentinel 块由这里生成。
    */
@@ -178,7 +178,7 @@ export class SavedWorkflows {
     const dir=this.directory(cwd,scope);const root=await this.containmentRoot(cwd,scope);
     // 目录（或其最近的已存在祖先）先复核，再 mkdir；写完再复核目标文件。
     // 顺序不能反：目标文件尚不存在时 realpath(file) 只会 ENOENT，先写盘就等于先越界。
-    await this.assertDirectoryWithin(root,dir);
+    await assertDirectoryWithin(root,dir);
     await fs.mkdir(dir,{recursive:true});
     const realDir=await fs.realpath(dir);
     assertContained(root,realDir);

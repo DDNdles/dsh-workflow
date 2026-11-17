@@ -289,6 +289,11 @@ export interface TestHostOptions {
   subagents?: FakeSubagentsOptions;
   /** 复用同一个临时工作区（跨会话/冷启动测试）。 */
   workspace?: TempWorkspace;
+  /**
+   * 用真实 `@deepseek-ai/dsh-user-approval` 的 ApprovalService 替换假 ctx.approval。
+   * 传 `loadRealApproval()` 的返回值；只在该包可解析时使用（否则调用方显式 skip）。
+   */
+  realApproval?: { ApprovalService: any };
 }
 
 /** createTestHost / createApplyHost 共用的 Context 组装结果（不含 WorkflowService）。 */
@@ -370,7 +375,18 @@ export async function buildTestContext(options: TestHostOptions = {}): Promise<T
   ctx.provide('tools', tools);
   ctx.provide('skills', { register: () => () => {} });
   ctx.provide('commands', { register: () => () => {}, find: () => undefined });
-  ctx.provide('approval', approval);
+  if (options.realApproval === undefined) {
+    ctx.provide('approval', approval);
+  } else {
+    // 真实 ApprovalService 的审计面：每条 asked/decided 都落到 session.append；策略状态从
+    // sessionProjections 读。两者在真 dsh 会话里都存在，这里只补最小可用的投影。
+    for (const record of agents.values()) record.session.append = () => {};
+    ctx.provide('sessionProjections', {
+      register: async () => ({ stateOf: () => ({ policy: null, turnOpen: true }) }),
+    });
+    ctx.provide('systemPrompt', { context: () => () => {}, getContextOrder: () => 0 });
+    await ctx.plugin(options.realApproval.ApprovalService, { policy: 'ask' });
+  }
   ctx.provide('subagents', subagents);
   ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) });
   // DshDriver 读这个宿主可调窗口；插件作用域的 Context 对未 provide 的属性会抛错。
@@ -513,13 +529,22 @@ export function markSkillLoaded(ctx: Context, agent: any): void {
 /**
  * 动态探测真实 `@deepseek-ai/dsh-user-approval`。仓库不声明这个依赖；包可解析时
  * acceptance 用它组合真实 ApprovalService，否则显式 skip 并标注“真实 ctx.approval 未验收”。
+ * 检出的 dsh 源码里带着真实包，所以再按 file URL 兜底一次：只有源码缺席才允许 skip；
+ * 文件在、却加载失败，是测试环境的错，必须炸。
  */
 export async function loadRealApproval(): Promise<any | undefined> {
   const specifier = ['@deepseek-ai', 'dsh-user-approval'].join('/');
   try {
     return await import(/* @vite-ignore */ specifier);
   } catch {
-    return undefined;
+    const url = new URL('../../.research/dsh/dsh/node_modules/@deepseek-ai/dsh-user-approval/lib/index.js', import.meta.url);
+    try {
+      const module = await import(/* @vite-ignore */ url.href);
+      return typeof module.ApprovalService === 'function' ? module : undefined;
+    } catch (error) {
+      try { await fs.access(url); } catch { return undefined; }
+      throw error;
+    }
   }
 }
 
