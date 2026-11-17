@@ -113,7 +113,7 @@ dsh 普通第三方插件不可随意追加自定义 Session event type；内置
 
 ZCode 的启动图、脚本、Allow/Always allow/Deny/Refine 组成用户确认流程，不等同于一般 tool approval。dsh `userApproval` 在 `never` 策略下会直接拒绝，不能假定其含义等于其他产品的 full access。
 
-工具来源的确认走 `ctx.approval.request`（要求 open turn、只返回 `allowed-once`、没有 allow-always）；UI RPC 的确认走插件 approvals Map；“本会话始终允许”是插件本地策略，键为 `${owner}:${operation}`，Create/Amend/Fill 各记各的，Save 永不提供。插件注册 `approval/request` 监听把请求投影到 WorkflowCenter，`presentApprovalRequest` 只向 dsh 返回 `allowed-once|rejected|cancelled|unavailable`，不把 `allowed-session` 交给 dsh。保留 dsh 既有权限约束；模型不得替用户批准。真实 `@deepseek-ai/dsh-user-approval` 的 headless/acp 端到端仍未验收（见第 9 节）。
+工具来源的确认走 `ctx.approval.request`（要求 open turn、只返回 `allowed-once`、没有 allow-always）；UI RPC 的确认走插件 approvals Map；“本会话始终允许”是插件本地策略，键为 `${owner}:${operation}`，Create/Amend/Fill 各记各的，Save 永不提供。插件注册 `approval/request` 监听把请求投影到 WorkflowCenter，`presentApprovalRequest` 只向 dsh 返回 `allowed-once|rejected|cancelled|unavailable`，不把 `allowed-session` 交给 dsh。保留 dsh 既有权限约束；模型不得替用户批准。真实 `@deepseek-ai/dsh-user-approval` 的 acceptance 用例在检出存在时通过；2026-11-17 又在 ACP stdio 上走通 `session/request_permission` → `allow_once` → run 完成（§4.9），拒绝/取消分支仍未验收（见第 9 节）。
 
 ### 4.6 模型与请求治理
 
@@ -291,7 +291,7 @@ desktop 当前没有选择旧 `dsh-multiagent`；web 选择了。安装时用 `c
 
 - 真实桌面（rc.3）冷启动、Host 激活、模型执行与恢复；rc.1 的历史结论不能外推。
 - Desktop profile 的自动安装/卸载；Desktop 由 Electron 拥有，只能用其命令运行时或 Plugin Manager 手工验收。
-- 真实 `@deepseek-ai/dsh-user-approval` 在 headless/acp 的端到端：宿主已把 `approval` 放进 `inject`、注册 `approval/request` 投影并通过 `ApprovalPort` 抽象调用 `ctx.approval.request`；但该包不在仓库依赖中，现有 `tests/approval.test.ts` / `tests/host.test.ts` / `tests/acceptance.test.ts` 用 fake ApprovalPort/最小 Context，且 `tests/acceptance.test.ts` 对真实包显式 `it.skip`（测试名标注“真实 ctx.approval 未验收”），只证明插件侧契约；真实 answerer、`approval/asked`/`approval/decided` 审计与 fail-closed 组合未验收。
+- 真实 `@deepseek-ai/dsh-user-approval` 的拒绝/取消端到端：宿主已把 `approval` 放进 `inject`、注册 `approval/request` 投影并通过 `ApprovalPort` 抽象调用 `ctx.approval.request`；真实包的 acceptance 用例在 `.research/dsh` 检出存在时通过，2026-11-17 的 ACP stdio 会话也已走通 `session/request_permission` → `allow_once` → 运行完成。仍未覆盖：在 permission 上选拒绝/取消、turn-enclosed 的中断路径、`approval/asked`/`approval/decided` 审计在拒绝分支的字段核对。
 - 跨会话 Amend/Fill 的完整 UI 流程（服务端按 cwd 允许，客户端入口仍以当前会话为主）。
 - 官方 tool-artifact store 的 retention/记账/读回语义；本地仍用 `~/.dsh/dsh-workflow/artifacts`。
 - 真实 Electron 桌面端的视觉、读屏、480px 窄屏与键盘验收。
