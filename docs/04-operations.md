@@ -49,11 +49,21 @@ node scripts/install-profile.mjs --uninstall        # 校验 entry 消失
 
 ## 3. Desktop 手工安装
 
-1. `npm run build && npm pack`，记下生成的 `dsh-workflow-<version>.tgz`。
-2. 用 Desktop 自带的 command runtime 或 Plugin Manager 安装该 tarball（从普通终端调用 npm CLI 会拒绝 `dsh plugin --profile desktop ...`，见 `.research/dsh/dsh/node_modules/@deepseek-ai/dsh/README.md:20`）。
-3. 完全退出并重启 Desktop（不重启不会加载新 bundle）。
-4. 检查 `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` 包含 `dsh-workflow`，且 `dependencies` 指向新 tarball 或版本。
+1. `npm run build && npm pack --pack-destination <cache-dir>`，把 tarball 放到一个稳定目录（例如 `~/.dsh/plugin-cache/`）并记下文件名。
+2. 用 Desktop 自带的 command runtime 安装该 tarball。它是 `resources/runtime/cli/bin/dsh.cmd`：内部以 `ELECTRON_RUN_AS_NODE=1` 调用 `app.asar` 里的 `@deepseek-ai/dsh-desktop-host/lib/cli.js`，因此带 `manageDesktopProfile: true`，是唯一能管理 `desktop` profile 的 CLI：
+
+   ```powershell
+   & "C:\Users\<you>\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "C:\Users\<you>\.dsh\plugin-cache\dsh-workflow-0.1.0.tgz"
+   ```
+
+   （普通安装里的 `dsh.cmd` 或 `dsh plugin --profile desktop ...` 会被 `rejectElectronProfile` 拒绝，报 `profile "desktop" is managed exclusively by the Electron application`。）
+3. 完全退出并重启 Desktop（`taskkill /IM "DeepSeek Harness.exe" /F /T` 后重新启动；不重启不会加载新 bundle）。
+4. 校验：`node scripts/verify-profile.mjs --profile desktop` 应通过；`~/.dsh/profiles/desktop/package.json` 的 `dependencies.dsh-workflow` 指向新 tarball，`dsh.profile.bundles` 仍含 `dsh-workflow`；`~/.dsh/profiles/desktop/node_modules/dsh-workflow/dist/host/index.js` 的 mtime 是新构建时间。
 5. 打开工作流面板，确认 Host ACTIVE、运行列表可读、`/workflow` 命令可用。
+
+**同路径 tarball 不会触发 pnpm 重新解析**：`pnpm add <同一个文件路径>` 在 lockfile 完整时会复用旧完整性，`dist` 不会更新。重建后要换一个文件名（例如 `dsh-workflow-0.1.0-gui2.tgz`）再 `add`，或先 `remove` 再 `add`。
+
+不要用 `dsh plugin --profile desktop` 的 `file:` 工作区依赖安装：普通 CLI 会拒绝该 profile；即使通过其他方式“安装”成 file: 依赖，插件目录也可能是仓库硬链接，重建仓库会直接改写已安装副本，升级/卸载不可追溯。
 
 不要用 `dsh plugin --profile desktop` 的 `file:` 工作区依赖安装：普通 CLI 会拒绝该 profile；即使通过其他方式“安装”成 file: 依赖，插件目录也可能是仓库硬链接，重建仓库会直接改写已安装副本，升级/卸载不可追溯。
 
@@ -244,6 +254,22 @@ npm run test:upstream
 **原因**：本地用 runId 与站点 id 直接生成文件名，便于按 run 定位；这是有意保留的本地差异，不改变补全语义。
 
 **处置**：按通知给出的路径编辑并回传即可。补全成功后 run 的 `scriptPath` 草稿会原地重写为有效脚本（与官方一致），因此 `GetWorkflowRun.scriptPath` 与 `UiHole.draftPath` 指向的是最新有效脚本；`UiHole.line` 是留白在草稿里的真实行号（编译站点行 + 元数据块偏移）。不要把 fill 文件误当成 run 草稿。
+
+### 8.12 子代理启动报 `Cannot read properties of undefined (reading 'id')`
+
+**现象**：Create/Amend/Fill 之后 run 在第一个 `agent().ask()` 上立即失败（`spentTokens: 0`），journal 的 `node-settled.error` 是 `DriverError: Cannot read properties of undefined (reading 'id')`，栈顶在 `@deepseek-ai/dsh-subagent/lib/index.js` 的 `startActivation`。
+
+**原因**：dsh 0.2.2-rc.3 把 activation spec **拍平**了——`parent`/`cwd`/`prompt`/`agentOptions`/`maxDepth` 在顶层，而 rc.1 把它们放在 `request` 下。插件同时发送两种形状（顶层字段 + 嵌套 `request`），各版本忽略对方的多余键；只为 rc.1 构造嵌套形态会让 rc.3 读 `spec.parent.id` 时炸掉。同一处还有两个真实宿主差异：rc.3 的 `sessionPersistence.stat` 对未知 id 抛错，新 actor 的确定性 id 在宿主里还没有会话，driver 必须把这次抛错当成“没有旧会话”并走 `startActivation`；`exec.agent` 可能是工具作用域的 facade（缺 `session.header`），host 需要用 `ctx.agents.get(agent.id)` 取回真实 live agent 再交给 service。
+
+**处置**：升级到包含这三个修复的版本（`src/host/index.ts` 的 live parent 解析、`src/driver/dsh.ts` 的双形态 activation spec 与 stat 兜底）；`tests/driver.test.ts` 与 `tests/acceptance.test.ts` 各有一条在旧代码上失败的回归。
+
+### 8.13 `AmendWorkflow` 报 `missing_boundaries`
+
+**现象**：对已完成的 run 调 `AmendWorkflow` 被拒：`missing_boundaries: run ... has completed ask without a transcript boundary`。
+
+**原因**：journal 的 ask 节点缺少 `messageBoundary`（该 ask 结束时子代理会话的消息条数）。引擎结算会用 `putNode` 整条替换节点，driver 若在结算**之前**写边界，边界会被覆盖掉。
+
+**处置**：升级到包含 `src/driver/dsh.ts` `finishAsk` 的版本（边界在 `askTurnEnded`/`askSubmitAttempted` 之后写）；随后 `AmendWorkflow` 可以从已完成工作导入缓存并新起 run（`GetWorkflowRun` 的 `resumedFrom` 指向前驱）。已经缺边界的旧 run 无法补齐，需要重新 Create 一次。
 
 ## 9. 不编辑 vendor
 

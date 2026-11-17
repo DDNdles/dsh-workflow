@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteJournal } from '../src/journal/sqlite.js';
 import { WORKFLOW_TOOL_NAMES } from '../src/host/tool-contracts.js';
 import {
@@ -49,6 +49,25 @@ function noticeTexts(h: ApplyHost): string[] {
 }
 
 describe('apply-ready acceptance: the registered Create tool', () => {
+  it('resolves the exact live parent agent from ctx.agents for a tool call', async () => {
+    const h = await host();
+    markSkillLoaded(h.ctx, h.agent);
+    const agents = (h.ctx as any).agents as { get(id: string): unknown };
+    const spy = vi.spyOn(agents, 'get');
+    // Desktop hands `execute` a tool-scope facade; the workflow driver needs the live
+    // Agent (its `session.header` is what startActivation reads).
+    const facade = { ...h.agent, session: { ...h.agent.session, header: undefined } };
+    const execute = h.tools.registered.get('CreateWorkflow')?.execute;
+    if (execute === undefined) throw new Error('CreateWorkflow is not registered');
+    const created = await execute(
+      { name: 'accept-live-parent', script: trivialScript({ ok: true }) },
+      { agent: facade, signal: new AbortController().signal, callId: 'live-parent' },
+    );
+    expect(spy).toHaveBeenCalledWith(h.agent.id);
+    expect(created).toMatchObject({ ok: true, status: 'backgrounded' });
+    spy.mockRestore();
+  });
+
   it('starts a background run, returns ok/status/backgroundTaskId and writes the draft', async () => {
     const h = await host();
     markSkillLoaded(h.ctx, h.agent);

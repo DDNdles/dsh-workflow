@@ -39,6 +39,7 @@ describe('workflow locale', () => {
       'errors.title', 'errors.default', 'errors.remote',
       'approval.refine', 'approval.refinePrompt', 'approval.sendRefine',
       'approval.adjust.model', 'approval.adjust.concurrency', 'approval.adjust.decrease', 'approval.adjust.increase',
+      'approval.adjust.apply', 'approval.adjust.applied', 'approval.nativeHint',
       'approval.allowSession', 'approval.allowSessionHint',
       'saved.argRequired', 'saved.argInvalidNumber', 'saved.argInvalidJson', 'saved.invalidCount',
     ];
@@ -46,7 +47,7 @@ describe('workflow locale', () => {
     for (const key of required) expect(flatZh[key], key).toBeTruthy();
     for (const locale of [flatEn, flatZh]) {
       const adjust = Object.keys(locale).filter(key => key.startsWith('approval.adjust.')).map(key => key.slice('approval.adjust.'.length));
-      expect(adjust.sort()).toEqual(['concurrency', 'decrease', 'increase', 'model']);
+      expect(adjust.sort()).toEqual(['applied', 'apply', 'concurrency', 'decrease', 'increase', 'model']);
     }
   });
 

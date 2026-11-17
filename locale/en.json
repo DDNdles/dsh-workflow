@@ -29,7 +29,8 @@
     "defaultModel": "Session default",
     "noStations": "This script has no phases or agent steps; review the source below.",
     "operation": { "create": "Create", "amend": "Amend", "fill": "Fill hole", "save": "Save", "resume": "Resume", "eval": "Evaluate", "retune": "Retune" },
-    "adjust": { "model": "Subagent model", "concurrency": "Parallelism", "decrease": "Decrease parallelism", "increase": "Increase parallelism" },
+    "adjust": { "model": "Subagent model", "concurrency": "Parallelism", "decrease": "Decrease parallelism", "increase": "Increase parallelism", "apply": "Apply adjustment", "applied": "Adjustment staged; it applies after Allow once on the native approval card." },
+    "nativeHint": "Use the native approval card in chat to allow or reject.",
     "save": { "path": "Save to", "overwrite": "A file already exists at this path and will be overwritten.", "hidesGlobal": "This project workflow hides the same-named global workflow.", "hiddenByProject": "A project workflow with this name already exists and hides this global save." }
   },
   "run": {

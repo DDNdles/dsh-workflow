@@ -130,6 +130,11 @@ export class WorkflowRpcService extends TypertRemoteService {
   }
 
   @Remote
+  async approvalPreview(payload: Payload, signal: AbortSignal) {
+    return this.invoke('approvalPreview', payload, signal);
+  }
+
+  @Remote
   async subscribe(payload: Payload, signal: AbortSignal) {
     return this.invoke('subscribe', payload, signal);
   }

@@ -13,7 +13,7 @@ afterEach(async () => {
 const NAMED_ENDPOINTS = [
   'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
   'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript',
-  'reports', 'subscribe', 'unsubscribe',
+  'reports', 'approvalPreview', 'subscribe', 'unsubscribe',
 ];
 
 async function fixture(overrides: { decide?: (request: any) => any } = {}) {
@@ -99,6 +99,7 @@ function fakeService(overrides: Partial<WorkflowHostService> = {}) {
     wait: vi.fn(async () => 3),
     models: vi.fn(async () => []),
     artifact: vi.fn(async () => ({})),
+    approvalPreview: vi.fn(() => ({ id: 'native-approval', operation: 'create' })),
     transcript: vi.fn(async () => ({ events: [] })),
     approve: vi.fn(() => ({ decided: true })),
     saved: {
@@ -140,6 +141,14 @@ describe('workflow RPC dispatch', () => {
     await expect(dispatch(allowAccess, service, 'unsubscribe', { sessionId: 'parent', id: 'sub-1' }, signal, ownerPeer))
       .resolves.toEqual({ ok: true, value: { unsubscribed: true } });
     expect(service.unsubscribePanel).toHaveBeenCalledWith('sub-1');
+  });
+
+  it('resolves a chat approval preview by session and call id', async () => {
+    const service = fakeService();
+    const signal = new AbortController().signal;
+    await expect(dispatch(allowAccess, service, 'approvalPreview', { sessionId: 'parent', callId: 'call-9' }, signal, ownerPeer))
+      .resolves.toEqual({ ok: true, value: { id: 'native-approval', operation: 'create' } });
+    expect(service.approvalPreview).toHaveBeenCalledWith('parent', 'call-9');
   });
 
   it('marks UI-origin mutations and passes the tool name', async () => {

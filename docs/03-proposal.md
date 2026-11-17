@@ -201,9 +201,9 @@ desktop 当前没有选择旧 `dsh-multiagent`；web 选择了。安装时用 `c
 
 ### 8.1 实测记录（2026-11-15/16 历史 + 2026-11-17 本轮）
 
-- 本地测试复核基线 **20 个文件 / 377 项**（2026-11-17 本轮实测，`npx vitest run --config vitest.config.ts`）；集成阶段新增断言后，`node scripts/verify.mjs` 最终为 **21 个文件 / 465 项（464 passed + 1 skipped）**。
+- 本地测试复核基线 **20 个文件 / 377 项**（2026-11-17 本轮实测，`npx vitest run --config vitest.config.ts`）；集成阶段新增断言后 21 个文件 / 465 项（464 passed + 1 skipped）；同日真实验证轮与 Desktop GUI 轮后，`node scripts/verify.mjs` 最终为 **21 个文件 / 486 项（486 passed + 0 skipped）**。完整验收见 [parity-report](parity-report.md)。
 - `npx tsc --noEmit` 与 `npx tsc -p tsconfig.test.json --noEmit` 均退出 0（2026-11-17 本轮执行）。
-- `node scripts/check-parity.mjs` 复核基线 17 项、快照 `741508d800a6`（3931 bytes）；集成阶段新增断言后最终 24 项通过、快照 `4d53880a6e8a`（5666 bytes）。`node scripts/install-profile.mjs --context` 安装上下文测试通过（复核基线 8 项，当前 10 项）。
+- `node scripts/check-parity.mjs` 复核基线 17 项、快照 `741508d800a6`（3931 bytes）；集成阶段新增断言后 24 项通过、快照 `4d53880a6e8a`（5666 bytes）；GUI 轮新增 `approvalPreview` 端点后最终快照 `9a05cb0f5128`（5689 bytes）。`node scripts/install-profile.mjs --context` 安装上下文测试通过（复核基线 8 项，当前 10 项）。
 - 上游完整套件重定向 `TEMP` 后 2146 passed / 2 failed；`convergence` 两项 10s 时间断言在 20668ms / 29488ms 失败，**不是全绿**（2026-11-16 历史记录；2026-11-17 未重跑）。
 - 2026-11-15 曾在 dsh `0.2.2-rc.1` 桌面冷启动中确认 Host ACTIVE、Remote 注册、工作流列表可读；**rc.3 尚未重做冷启动/激活验收**。
 

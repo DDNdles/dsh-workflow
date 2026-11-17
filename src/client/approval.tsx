@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleHelp, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
+import { rpc as callRpc } from './rpc.js';
 import { WorkflowTimeline } from './timeline.js';
 
 type Translator = (key: string, params?: Record<string, unknown>) => string;
@@ -13,6 +14,11 @@ export interface ApprovalCardProps {
   onChanged?: () => void | Promise<void>;
   onError?: (message: string) => void;
   disabled?: boolean;
+  /**
+   * `detail` = 嵌在 dsh 原生审批卡（或原生预览）里的富详情：只暂存模型/并发调整，
+   * 允许/拒绝仍由 dsh 的卡裁决。默认 `decision` 是工作流中心自己的完整审批卡。
+   */
+  variant?: 'decision' | 'detail';
 }
 
 function operationLabel(operation: unknown, t: Translator): string {
@@ -59,7 +65,8 @@ export function approvalAdjustment(approval: any, draft: ApprovalDraft): Record<
  * scripts show the script instead), and the four decisions. Errors stay inline —
  * the host message is the detail, never a browser alert.
  */
-export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = false }: ApprovalCardProps) {
+export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = false, variant }: ApprovalCardProps) {
+  const detail = variant === 'detail' || approval?.native === true;
   const holes: any[] = approval.holes ?? [];
   const graph = approval.graph;
   const adjustable = approval.adjustable_settings ?? {};
@@ -89,6 +96,7 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const [refining, setRefining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [adjusted, setAdjusted] = useState(false);
   const [concurrency, setConcurrency] = useState(initialConcurrency);
   const [model, setModel] = useState(initialModel);
 
@@ -99,6 +107,7 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
     setFeedback('');
     setRefining(false);
     setError('');
+    setAdjusted(false);
   }, [approval.id]);
 
   const holeLabels = useMemo(() => new Map(holes.map((hole: any) => [hole.siteId, { name: hole.name, type: hole.type }])), [holes]);
@@ -118,6 +127,7 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const decide = async (decision: string, withFeedback?: string) => {
     setBusy(true);
     setError('');
+    setAdjusted(false);
     try {
       const adjustment = approvalAdjustment(approval, { concurrency, model });
       await rpc('approve', {
@@ -126,6 +136,7 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
         ...(withFeedback ? { feedback: withFeedback } : {}),
         ...(adjustment ? { adjustment } : {}),
       });
+      if (decision === 'adjust') setAdjusted(true);
       await onChanged?.();
     } catch (cause) {
       fail(cause);
@@ -137,8 +148,15 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const phases = approval.phases?.length ?? graph?.phases?.length ?? 0;
   const agents = graph?.participants?.length ?? graph?.steps?.length ?? 0;
   const op = operationLabel(approval.operation, t);
+  const pendingAdjustment = approvalAdjustment(approval, { concurrency, model });
+  const adjustableNow = canAdjustModel || canAdjustConcurrency;
+  // The native chat card constrains its body (max-height + scroll); the full measured
+  // timeline belongs in the WorkflowCenter. The detail variant shows a compact phase/step
+  // summary instead, so the adjustment controls stay reachable without scrolling.
+  const phaseNames: string[] = (graph?.phases ?? []).map((phase: any) => phase?.name ?? phase?.id).filter((name: unknown): name is string => typeof name === 'string' && name.length > 0);
+  const stepNames: string[] = (graph?.steps ?? []).map((step: any) => step?.label ?? step?.name ?? step?.id).filter((name: unknown): name is string => typeof name === 'string' && name.length > 0);
 
-  return <section className="dwf-card dwf-approval" data-testid="approval-card" data-operation={approval.operation}>
+  return <section className="dwf-card dwf-approval" data-testid="approval-card" data-operation={approval.operation} data-variant={detail ? 'detail' : 'decision'}>
     <div className="dwf-split">
       <h3><CircleHelp size={15} /> {approval.name || t('approval.title')}{op && <span className="dwf-pill">{op}</span>}</h3>
       <span className="dwf-status" data-state="waiting"><i className="dwf-dot" />{t('approval.pending')}</span>
@@ -188,9 +206,21 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
       {shadowing && <div className="dwf-message" data-kind="warning" data-testid="approval-save-shadowing" data-shadowing={shadowing}>{t(shadowing === 'hides_global' ? 'approval.save.hidesGlobal' : 'approval.save.hiddenByProject')}</div>}
     </div>}
 
-    {hasStations
-      ? <WorkflowTimeline graph={graph} snapshot={timelineSnapshot} t={t} holeLabels={holeLabels} focusHoleId={focusHoleId} />
-      : <div className="dwf-message" data-testid="approval-no-stations">{t('approval.noStations')}</div>}
+    {detail
+      ? (phaseNames.length > 0 || stepNames.length > 0
+        ? <div className="dwf-approval-graph" data-testid="approval-graph">
+          {phaseNames.length > 0 && <div className="dwf-approval-phases">
+            {phaseNames.map((name, index) => <span className="dwf-pill" key={`${name}:${index}`}>{name}</span>)}
+          </div>}
+          {stepNames.length > 0 && <div className="dwf-approval-steps">
+            {stepNames.slice(0, 8).map((name, index) => <span className="dwf-pill" key={`${name}:${index}`}>{name}</span>)}
+            {stepNames.length > 8 && <span className="dwf-pill">+{stepNames.length - 8}</span>}
+          </div>}
+        </div>
+        : <div className="dwf-message" data-testid="approval-no-stations">{t('approval.noStations')}</div>)
+      : hasStations
+        ? <WorkflowTimeline graph={graph} snapshot={timelineSnapshot} t={t} holeLabels={holeLabels} focusHoleId={focusHoleId} />
+        : <div className="dwf-message" data-testid="approval-no-stations">{t('approval.noStations')}</div>}
 
     <button type="button" className="dwf-btn dwf-btn-quiet dwf-source-toggle" aria-expanded={sourceOpen} onClick={() => setSourceOpen(value => !value)}>
       {sourceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{sourceOpen ? t('source.hide') : t('source.show')}
@@ -204,14 +234,78 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
 
     {error && <div className="dwf-message" data-kind="error" data-testid="approval-error">{error}</div>}
 
-    <div className="dwf-actions dwf-approval-actions">
-      <button className="dwf-btn dwf-btn-primary" type="button" disabled={busy || disabled} onClick={() => void decide('allow')}><Check size={14} />{t('approval.allow')}</button>
-      {approval.allowAlways === 'session' && <button className="dwf-btn" type="button" disabled={busy || disabled} title={t('approval.allowSessionHint')} onClick={() => void decide('session')}>{t('approval.allowSession')}</button>}
-      {refining
-        ? <button className="dwf-btn" type="button" disabled={busy || disabled || !feedback.trim()} onClick={() => void decide('deny', feedback.trim())}>{t('approval.sendRefine')}</button>
-        : <button className="dwf-btn" type="button" disabled={busy || disabled} aria-expanded={refining} onClick={() => setRefining(true)}>{t('approval.refine')}</button>}
-      <button className="dwf-btn dwf-btn-danger" type="button" disabled={busy || disabled} onClick={() => void decide('deny')}><X size={14} />{t('approval.deny')}</button>
-    </div>
-    {approval.allowAlways === 'session' && <div className="dwf-row-meta">{t('approval.allowSessionHint')}</div>}
+    {detail
+      ? <div className="dwf-actions dwf-approval-actions">
+        {adjustableNow && <button className="dwf-btn dwf-btn-primary" type="button" disabled={busy || disabled || pendingAdjustment === undefined} onClick={() => void decide('adjust')}><SlidersHorizontal size={14} />{t('approval.adjust.apply')}</button>}
+        {adjusted && <span className="dwf-row-meta" data-testid="approval-adjusted">{t('approval.adjust.applied')}</span>}
+        <span className="dwf-row-meta">{t('approval.nativeHint')}</span>
+      </div>
+      : <div className="dwf-actions dwf-approval-actions">
+        <button className="dwf-btn dwf-btn-primary" type="button" disabled={busy || disabled} onClick={() => void decide('allow')}><Check size={14} />{t('approval.allow')}</button>
+        {approval.allowAlways === 'session' && <button className="dwf-btn" type="button" disabled={busy || disabled} title={t('approval.allowSessionHint')} onClick={() => void decide('session')}>{t('approval.allowSession')}</button>}
+        {refining
+          ? <button className="dwf-btn" type="button" disabled={busy || disabled || !feedback.trim()} onClick={() => void decide('deny', feedback.trim())}>{t('approval.sendRefine')}</button>
+          : <button className="dwf-btn" type="button" disabled={busy || disabled} aria-expanded={refining} onClick={() => setRefining(true)}>{t('approval.refine')}</button>}
+        <button className="dwf-btn dwf-btn-danger" type="button" disabled={busy || disabled} onClick={() => void decide('deny')}><X size={14} />{t('approval.deny')}</button>
+      </div>}
+    {!detail && approval.allowAlways === 'session' && <div className="dwf-row-meta">{t('approval.allowSessionHint')}</div>}
   </section>;
+}
+
+/** dsh ui-chat 的 command extractor: the shell command of the correlated Tool call, if any. */
+function commandOf(call: any): string | undefined {
+  if (call === undefined) return undefined;
+  try {
+    const args = JSON.parse(call.argsRaw);
+    return typeof args.command === 'string' ? args.command : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `conversation.approval.detail` 子槽：dsh 原生审批卡里按 `callId` 展示插件的富载荷。
+ *
+ * dsh 的 `dsh-client-ui-chat` 在 priority 0 注册了同一子槽的 command 提取器；single 槽只渲染
+ * priority 最低的注册，本插件用 -1 遮蔽它。非工作流审批（或预览还没登记时）继续渲染同一份
+ * command，行为不变。工作流审批渲染 `ApprovalCard variant="detail"`：脚本/图/留白/模型/并发
+ * 都可看可调，但允许/拒绝仍由原生卡的按钮裁决。
+ */
+export function ApprovalDetail(props: any) {
+  const { ctx, t, sessionId, callId, useChat } = props;
+  const [state, setState] = useState<{ loading: boolean; error: string; approval?: any }>({ loading: true, error: '' });
+
+  useEffect(() => {
+    if (!sessionId || !callId) { setState({ loading: false, error: '' }); return; }
+    const controller = new AbortController();
+    setState({ loading: true, error: '' });
+    void callRpc(ctx, sessionId, 'approvalPreview', { callId }, controller.signal).then((approval: any) => {
+      if (!controller.signal.aborted) setState({ loading: false, error: '', ...(approval ? { approval } : {}) });
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setState({ loading: false, error: cause instanceof Error ? cause.message : String(cause) });
+    });
+    return () => controller.abort();
+  }, [ctx, sessionId, callId]);
+
+  // 非工作流审批仍要显示 dsh 原来的 command 详情；selector 与 ui-chat 的实现一致。
+  const command = typeof useChat === 'function'
+    ? useChat((snapshot: any) => {
+      for (const node of snapshot?.nodes?.values?.() ?? []) {
+        const root = node?.kind === 'tool-call' ? node.data?.root : undefined;
+        if (root !== undefined && root.callId === callId && !('kind' in root) && root.phase === 'start') return commandOf(root);
+      }
+      return undefined;
+    })
+    : undefined;
+
+  if (state.error) return <div className="dwf-message" data-kind="error" data-testid="approval-detail-error">{state.error}</div>;
+  if (!state.approval) {
+    return command ? <div className="dwf-approval-command" data-testid="approval-command"><pre className="dwf-pre">{command}</pre></div> : null;
+  }
+  return <ApprovalCard
+    approval={state.approval}
+    t={t}
+    rpc={(endpoint, payload, signal) => callRpc(ctx, sessionId, endpoint, payload, signal)}
+    variant="detail"
+  />;
 }

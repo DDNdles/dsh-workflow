@@ -68,6 +68,8 @@ export interface HostPending {
   feedback?: string;
   /** `presentApprovalRequest` 登记的 UI 审批 id；取消/关闭时据此结算。 */
   approvalId?: string;
+  /** 预览表的键（`owner\0callId`）；端口返回或取消时据此清理。 */
+  previewKey?: string;
 }
 
 interface PendingApproval {
@@ -313,6 +315,13 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   readonly panels = new Map<string, string>();
   /** 正在 dsh `approval.request` 里等待的工具审批；键见 `hostPendingKey`。 */
   readonly hostPending = new Map<string, HostPending[]>();
+  /**
+   * 按 `callId` 登记的审批预览。Desktop 的 dsh ui-approval 会在 waterfall 前面消费
+   * `approval/request`，插件的监听器因此拿不到请求；但聊天审批卡的
+   * `conversation.approval.detail` 子槽仍需要富载荷。`authorize` 在请求端口前登记，端口返回后
+   * 在 `finally` 里删除。
+   */
+  readonly approvalPreviews = new Map<string, { owner: string; payload: ApprovalView; entry: HostPending }>();
   readonly defaultConcurrency: number;
   private change: PromiseWithResolvers<void> = Promise.withResolvers<void>();
   private closed = false;
@@ -581,7 +590,26 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   }
 
   pendingApprovals(owner: string): ApprovalView[] {
-    return [...this.approvals.values()].filter(approval => approval.owner === owner).map(approval => approval.payload);
+    const views: ApprovalView[] = [];
+    const seen = new Set<string>();
+    for (const approval of this.approvals.values()) {
+      if (approval.owner !== owner) continue;
+      views.push(approval.payload);
+      seen.add(approval.id);
+    }
+    // 预览和真正的 PendingApproval 共用同一个载荷 id；同一个 id 只出一张卡。预览只在
+    // dsh 自己的审批卡裁决时出现（`native:true`），此时面板只提供调整。
+    for (const preview of this.approvalPreviews.values()) {
+      if (preview.owner !== owner || seen.has(preview.payload.id)) continue;
+      views.push({ ...preview.payload, native: true });
+    }
+    return views;
+  }
+
+  approvalPreview(owner: string, callId: string): ApprovalView | undefined {
+    if (callId === '') return undefined;
+    const preview = this.approvalPreviews.get(approvalPreviewKey(owner, callId));
+    return preview === undefined ? undefined : { ...preview.payload, native: true };
   }
 
   /**
@@ -638,6 +666,14 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       const toolName = options.opts?.toolName ?? operation;
       const key = hostPendingKey(owner, toolName, options.opts?.toolCallId);
       const entry: HostPending = { key, owner, operation, payload, prepared, parent: agent, signal };
+      const callId = options.opts?.toolCallId;
+      // 预览必须在请求端口之前登记：Desktop 的 ui-approval 可能同步消费 approval/request，
+      // 插件的监听器拿不到这次请求，但聊天卡的 detail 子槽仍要能按 callId 找到富载荷。
+      if (callId !== undefined && callId !== '') {
+        entry.previewKey = approvalPreviewKey(owner, callId);
+        this.approvalPreviews.set(entry.previewKey, { owner, payload, entry });
+        this.publish();
+      }
       const queue = this.hostPending.get(key) ?? [];
       queue.push(entry);
       this.hostPending.set(key, queue);
@@ -664,6 +700,11 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         // 端口提前返回/抛错而面板还挂着一条审批时，把它一并结算，别留下没人等的卡片。
         this.cancelHostApproval(entry);
         this.removeHostPending(entry);
+        if (entry.previewKey !== undefined) {
+          this.approvalPreviews.delete(entry.previewKey);
+          entry.previewKey = undefined;
+          this.publish();
+        }
       }
       if (outcome === 'allowed-once' || outcome === 'allowed-session') {
         if (outcome === 'allowed-session') this.sessionAllowed.add(sessionKey(owner, operation));
@@ -779,9 +820,45 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return this.panels.size > 0;
   }
 
+  private previewEntry(owner: string, id: string): HostPending | undefined {
+    for (const preview of this.approvalPreviews.values()) {
+      if (preview.owner === owner && preview.payload.id === id) return preview.entry;
+    }
+    return undefined;
+  }
+
+  /**
+   * 暂存一次原生审批的调整。真正的裁决仍在 dsh 的审批卡：`authorize` 拿到 allowed-once 后
+   * 用 `entry.adjusted` 改写 prepared。先 dry-run 一遍，模型解析失败时预览与审批都保留。
+   */
+  private async stageAdjustment(
+    entry: HostPending | undefined,
+    adjustment: WorkflowSettingsAdjustment | undefined,
+  ): Promise<{ decided: false; adjusted: true }> {
+    if (entry === undefined) throw new Error('Approval is unavailable');
+    if (adjustment === undefined) throw new Error('Approval adjustment is required');
+    if (entry.operation !== 'create' && entry.operation !== 'amend') throw new Error('This approval has no adjustable settings');
+    const prepared = entry.prepared as any;
+    if (prepared?.meta === undefined) throw new Error('Approval adjustment is unavailable');
+    await applyAdjustment(prepared, adjustment, {
+      resolveRoute: value => this.resolveRoute(value, entry.parent),
+      defaultConcurrency: this.defaultConcurrency,
+    });
+    entry.adjusted = adjustment;
+    this.publish();
+    return { decided: false, adjusted: true };
+  }
+
   async approve(owner: string, id: string, decision: string, feedback?: string, adjustment?: WorkflowSettingsAdjustment) {
     const approval = this.approvals.get(id);
-    if (!approval || approval.owner !== owner) throw new Error('Approval is unavailable');
+    if (approval !== undefined && approval.owner !== owner) throw new Error('Approval is unavailable');
+    if (decision === 'adjust') {
+      // 原生审批卡的 detail 子槽只能“暂存调整”：真正的允许/拒绝由 dsh 的卡裁决，插件在
+      // `authorize` 收到 allowed-once 后把这里写下的调整应用到 prepared。
+      const entry = approval?.hostEntry ?? this.previewEntry(owner, id);
+      return await this.stageAdjustment(entry, adjustment);
+    }
+    if (approval === undefined) throw new Error('Approval is unavailable');
     const allowed = decision === 'allow' || decision === 'session' || decision === 'allowed-once' || decision === 'allowed-session';
     const session = decision === 'session' || decision === 'allowed-session';
     // UI 侧（非 host）的 create/amend 调整要在裁决生效前算出新的 prepared。算不出来时审批
@@ -1849,6 +1926,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     for (const approval of [...this.approvals.values()]) approval.reject(new Error('Workflow plugin unloaded'));
     this.approvals.clear();
     this.hostPending.clear();
+    this.approvalPreviews.clear();
     for (const question of [...this.questions.values()]) question.reject(new Error('Workflow plugin unloaded'));
     this.questions.clear();
     for (const run of this.active.values()) run.controller.abort('interrupted');
@@ -1885,6 +1963,11 @@ function sessionKey(owner: string, operation: string): string {
 /** hostPending 的键：有 callId 按工具调用定位，没有时按 owner+工具名 FIFO。 */
 function hostPendingKey(owner: string, toolName: string, callId?: string): string {
   return callId !== undefined && callId !== '' ? `${toolName}:${callId}` : `${owner}:${toolName}`;
+}
+
+/** 审批预览的键：callId 在会话内唯一，owner 隔离不同会话。 */
+function approvalPreviewKey(owner: string, callId: string): string {
+  return `${owner}\u0000${callId}`;
 }
 
 function draftNameFromScript(script: string): string | undefined {

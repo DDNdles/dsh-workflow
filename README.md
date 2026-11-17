@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 中实现 ZCode Dynamic Workflow。功能基线为 ZCode `3.18.2`（提交 `fec975905a2abd4c07e35c40d51fa097a2258ec9`），运行基线为本机 dsh `0.2.2-rc.3`。
 
-当前阶段：**代码级交付 + 本地自测 + 真实 dsh 运行时与 Desktop GUI 验收**（2026-11-17，以 `node scripts/verify.mjs` 为准）。模型面契约、草稿/保存路径、审批策略与安装校验按本文件描述实现；真实 dsh `0.2.2-rc.3` headless 运行时已激活插件并调用 `GetWorkflowRun`，真实 `ApprovalService` 的 waterfall/audit 与插件 Save 审批已验收，真实 Desktop 的 Create→审批→运行→运行详情/时间线/产物/源码/已保存链路已跑通。真实 provider 的多子代理完整工作流、跨会话 UI 恢复、Desktop 自动安装与 GUI 读屏仍未验收。不得把当前状态称为“完整复刻”。
+当前阶段：**代码级交付 + 本地自测 + 真实 dsh 运行时与 Desktop GUI 验收**（2026-11-17，以 `node scripts/verify.mjs` 为准，21 个测试文件 / 486 passed / 0 skipped）。模型面契约、草稿/保存路径、审批策略与安装校验按本文件描述实现；真实 dsh `0.2.2-rc.3` headless 运行时已激活插件并调用 `GetWorkflowRun`，真实 `ApprovalService` 的 waterfall/audit 与插件 Save 审批已验收。真实 Desktop 里已验收：Create 审批（含插件富审批详情与并发/模型调整）、留白挂起与 `FillWorkflowHole`、真实 provider（`magpie/group/deepseek-v4.1-flash`）的子代理执行、`AmendWorkflow`（含缓存 `resumedFrom`）、GUI 的停止/恢复、Markdown 产物内联正文、运行详情/时间线/源码/已保存。Desktop profile 已用 `npm pack` 产物重装（`verify-profile --profile desktop` 通过）。跨会话 UI 恢复、GUI 读屏与窄屏键盘、acp 传输下的完整审批会话仍未验收。不得把当前状态称为“完整复刻”。
 
 ## 版本基线
 
@@ -89,7 +89,7 @@ Desktop profile 由 Electron 应用拥有，npm CLI 拒绝其 plugin-management�
 
 `node scripts/install-profile.mjs --context` 是安装校验入口：构建 → `npm pack` → `tests/install-context.test.ts` 加载打包产物，断言 Host entry 激活、`dshWorkflow` 服务、真实 `TypertGatewayService.claimsEndpoint` 的命名端点、10 个模型面工具、唯一一份 skill 与 tarball 文件清单。它不修改任何 profile。
 
-已知未验收：真实桌面多子代理模型执行与恢复、跨会话 UI 流程、Desktop 自动安装/卸载与 GUI 读屏/窄屏、acp 传输下的完整 `ctx.approval` 会话、官方 tool-artifact store 语义、上游 2,148 项全绿。已知本地差异：fill 文件名为 `fill-<runId>-<holeId>.ts`（官方 `<run-slug>.<hole-slug>.dwf.ts`）。上游 `convergence` 仍有 1 项 10s 时间断言在本机失败（最近一次 14,600ms；历史 10,897/12,314/13,385ms），不把上游写成全绿；`child-source-bundled` 的 6 项失败是本机 `%TEMP%` 写权限问题，重定向后通过。Desktop profile 当前是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本），需在 Desktop 命令运行时重装 tarball。详见 [版本与证据](docs/00-sources.md) 与 [运维手册](docs/04-operations.md)。
+已知未验收：跨会话 UI 流程、Desktop 自动安装/卸载与 GUI 读屏/窄屏键盘、acp 传输下的完整 `ctx.approval` 会话、官方 tool-artifact store 语义、上游 2,148 项全绿。已知本地差异：fill 文件名为 `fill-<runId>-<holeId>.ts`（官方 `<run-slug>.<hole-slug>.dwf.ts`）。上游 `convergence` 仍有 1 项 10s 时间断言在本机失败（最近一次 14,600ms；历史 10,897/12,314/13,385ms），不把上游写成全绿；`child-source-bundled` 的 6 项失败是本机 `%TEMP%` 写权限问题，重定向后通过。Desktop profile 已用 Desktop 自带的命令运行时（`resources/runtime/cli/bin/dsh.cmd`）从 `npm pack` 产物重装，`verify-profile --profile desktop` 通过；重装重建的 tarball 需要换文件名（pnpm 对同路径 tarball 不重新解析）。详见 [版本与证据](docs/00-sources.md) 与 [运维手册](docs/04-operations.md)。
 
 ## 文档
 

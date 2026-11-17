@@ -49,7 +49,7 @@ type Json = Record<string, unknown>;
 const RPC_ENDPOINTS = [
   'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
   'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript', 'reports',
-  'subscribe', 'unsubscribe',
+  'approvalPreview', 'subscribe', 'unsubscribe',
 ] as const;
 
 /** ApprovalView 的字段全集（含 Save 的 path/overwrite/shadowing）。 */
@@ -84,6 +84,7 @@ async function updateSnapshot(): Promise<void> {
     approvalFields: APPROVAL_FIELDS,
     uiSnapshotFields: UI_SNAPSHOT_FIELDS,
     holeFields: HOLE_FIELDS,
+    rpcEndpoints: [...RPC_ENDPOINTS],
   };
   await fs.writeFile(SNAPSHOT_URL, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
 }

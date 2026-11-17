@@ -29,7 +29,8 @@
     "defaultModel": "会话默认",
     "noStations": "该脚本没有阶段或代理步骤，请审阅下方源码。",
     "operation": { "create": "创建", "amend": "修订", "fill": "补全留白", "save": "保存", "resume": "恢复", "eval": "求值", "retune": "调整并发" },
-    "adjust": { "model": "子代理模型", "concurrency": "并发数", "decrease": "减少并发", "increase": "增加并发" },
+    "adjust": { "model": "子代理模型", "concurrency": "并发数", "decrease": "减少并发", "increase": "增加并发", "apply": "应用调整", "applied": "调整已暂存；在原生审批卡点「允许一次」后生效。" },
+    "nativeHint": "允许或拒绝请使用聊天里的原生审批卡。",
     "save": { "path": "保存到", "overwrite": "该路径已有文件，保存会覆盖它。", "hidesGlobal": "这次保存的项目工作流会遮蔽同名的全局工作流。", "hiddenByProject": "项目里已有同名工作流，它会遮蔽这次保存的全局工作流。" }
   },
   "run": {

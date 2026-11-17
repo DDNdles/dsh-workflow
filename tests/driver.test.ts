@@ -52,6 +52,8 @@ function setup(options: {
   activationDelayMs?: number;
   /** 模拟真实 dsh 插件作用域：读未 inject 的 `workflowStallAfterMs` 会抛错。 */
   throwingStallAccess?: boolean;
+  /** 模拟真实 dsh：对未知会话 id 调 `sessionPersistence.stat` 会抛 `.id` 读取错误。 */
+  statThrows?: boolean;
 } = {}) {
   const createdListeners: ((event: any) => unknown)[] = [];
   const agents = new Map<string, any>();
@@ -81,7 +83,10 @@ function setup(options: {
     }),
     logger: { warn: vi.fn(), info: vi.fn() },
     sessionPersistence: {
-      stat: async (id: string) => persisted.has(id),
+      stat: vi.fn(async (id: string) => {
+        if (options.statThrows) throw new TypeError("Cannot read properties of undefined (reading 'id')");
+        return persisted.has(id);
+      }),
       flush: async () => undefined,
     },
     sessionQuery: {
@@ -347,6 +352,62 @@ describe('DSH workflow actor identity', () => {
 });
 
 describe('DSH workflow actor lifecycle', () => {
+  it('writes the transcript boundary after the engine settles the ask', async () => {
+    const host = setup();
+    // The real engine's settle path rebuilds the node record without messageBoundary
+    // (putNode replaces the whole row). Simulate that wipe in the sink so a boundary
+    // written before settlement is observable as lost.
+    host.sink.askTurnEnded.mockImplementation(() => {
+      const node = host.journal.getNode(host.driver.runId, 'ask-one', 1);
+      if (node) host.journal.putNode({ ...node, messageBoundary: undefined });
+    });
+    const actor = await host.driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'analyst' });
+    host.push({ text: 'done' });
+    host.driver.startAsk(actor, { siteId: 'ask-one', ordinal: 1 }, { instructions: 'work', typed: false });
+    await drain(host.driver);
+    const boundaryIndex = host.journal.putNode.mock.calls.findIndex((call: any[]) => typeof call[0]?.messageBoundary === 'number');
+    expect(boundaryIndex).toBeGreaterThanOrEqual(0);
+    const boundaryOrder = host.journal.putNode.mock.invocationCallOrder[boundaryIndex];
+    const settleOrder = host.sink.askTurnEnded.mock.invocationCallOrder[0];
+    // Written after the settle call, so the engine's record rebuild cannot drop it.
+    expect(boundaryOrder).toBeGreaterThan(settleOrder);
+  });
+
+  it('sends the flattened rc.3 activation fields alongside the rc.1 request', async () => {
+    const host = setup();
+    const original = host.ctx.subagents.startActivation.getMockImplementation();
+    host.ctx.subagents.startActivation.mockImplementation(async (spec: any) => {
+      // rc.3 reads spec.parent/spec.cwd/spec.agentOptions/spec.maxDepth directly;
+      // rc.1 reads the same values under spec.request.
+      expect(spec.parent).toBe(host.parent);
+      expect(typeof spec.cwd).toBe('string');
+      expect(spec.prompt).toEqual([{ type: 'text', text: 'work' }]);
+      expect(spec.agentOptions).toBeDefined();
+      expect(spec.maxDepth).toBe(1);
+      expect(spec.request.parent).toBe(host.parent);
+      return await original!(spec);
+    });
+    const actor = await host.driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'analyst' });
+    host.push({ text: 'done' });
+    host.driver.startAsk(actor, { siteId: 'ask-one', ordinal: 1 }, { instructions: 'work', typed: false });
+    await drain(host.driver);
+    expect(host.sink.askFailed).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a fresh activation when the host stat rejects an unknown actor id', async () => {
+    const host = setup({ statThrows: true });
+    const actor = await host.driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'analyst' });
+    host.push({ text: 'done' });
+    host.driver.startAsk(actor, { siteId: 'ask-one', ordinal: 1 }, { instructions: 'work', typed: false });
+    await drain(host.driver);
+    // 新 actor 的确定性 id 在宿主里还没有会话：真实 dsh 的 stat 会对它抛
+    // `Cannot read properties of undefined (reading 'id')`。driver 必须把它当成「没有旧会话」，
+    // 而不是让整个 ask 以 DriverError 失败。
+    expect(host.ctx.sessionPersistence.stat).toHaveBeenCalledOnce();
+    expect(host.ctx.subagents.startActivation).toHaveBeenCalledOnce();
+    expect(host.sink.askFailed).not.toHaveBeenCalled();
+  });
+
   it('keeps one persistent agent across two sendMessage asks with different submit schemas', async () => {
     const host = setup();
     host.autoRun = true;

@@ -4,9 +4,9 @@ import { Context } from '@deepseek-ai/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/client/index.js';
 import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores } from '../src/client/index.js';
-import { ApprovalCard, approvalAdjustment } from '../src/client/approval.js';
+import { ApprovalCard, ApprovalDetail, approvalAdjustment } from '../src/client/approval.js';
 import { timelineRun, statusLabel } from '../src/client/timeline.js';
-import { ArtifactView, applyArtifactItems, collectReportItems, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
+import { ArtifactContentView, ArtifactView, MarkdownText, applyArtifactItems, artifactTextContent, collectReportItems, isMarkdownArtifact, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
 import { nodeStatusLabel, RunDetail } from '../src/client/run-detail.js';
 import { HoleList } from '../src/client/holes.js';
 import { QuestionList } from '../src/client/questions.js';
@@ -82,10 +82,12 @@ describe('Harness client activation', () => {
     const { fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle } = fixture();
     await vi.waitFor(() => expect(fiber.state).toBe(2));
     expect(tabs.register).toHaveBeenCalledOnce();
-    expect(registrations.size).toBe(5);
+    expect(registrations.size).toBe(6);
     expect(registrations.has('main:dsh-workflow')).toBe(true);
     expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(true);
     expect(registrations.has('conversation.chat.turnTail:dsh-workflow-active-runs')).toBe(true);
+    expect(registrations.has('conversation.approval.detail:dsh-workflow-approval-detail')).toBe(true);
+    expect(registrations.get('conversation.approval.detail:dsh-workflow-approval-detail')?.definition.priority).toBe(-1);
     expect(registrations.has('sidebar.right.pane.tab:dsh-workflow-run')).toBe(true);
     expect(registrations.has('sidebar.right.pane.tab.title:dsh-workflow-run')).toBe(true);
     expect(appendStyle).toHaveBeenCalledOnce();
@@ -445,7 +447,91 @@ describe('ApprovalCard adjustable settings', () => {
   });
 });
 
+describe('native approval detail', () => {
+  const graph = {
+    phases: [{ id: 'phase#1', name: 'Plan' }],
+    participants: [],
+    steps: [{ id: 'ask#1', kind: 'ask', phase: 'phase#1', lane: 'agent#1', label: 'Ask' }],
+    lanes: [{ id: 'agent#1', laneClass: 'agent' }],
+    holes: [],
+    phaseEdges: [],
+  };
+
+  it('renders the rich payload without its own allow/deny actions', () => {
+    const html = renderToStaticMarkup(React.createElement(ApprovalCard, {
+      approval: {
+        id: 'native-1', operation: 'create', name: 'Native', script: 'return 1;', graph,
+        holes: [], maxConcurrency: 2, defaultConcurrency: 2,
+        adjustable_settings: { subagent_model: true, concurrency_ceiling: 2 },
+        allowAlways: 'session', native: true,
+      },
+      t: (key: string) => key,
+      rpc: async () => ({}),
+      onChanged: () => {},
+      onError: () => {},
+    }));
+    expect(html).toContain('data-variant="detail"');
+    expect(html).toContain('data-testid="approval-graph"');
+    expect(html).toContain('Plan');
+    expect(html).toContain('approval.adjust.apply');
+    expect(html).toContain('approval.nativeHint');
+    expect(html).not.toContain('>approval.allow<');
+    expect(html).not.toContain('approval.deny');
+    expect(html).not.toContain('approval.allowSession');
+  });
+
+  it('keeps the dsh command detail for a non-workflow approval', () => {
+    const html = renderToStaticMarkup(React.createElement(ApprovalDetail, {
+      ctx: {}, t: (key: string) => key, sessionId: 'parent', callId: 'call-1',
+      useChat: (selector: any) => selector({
+        nodes: new Map([['n1', {
+          kind: 'tool-call',
+          data: { root: { callId: 'call-1', phase: 'start', argsRaw: JSON.stringify({ command: 'ls -la' }) } },
+        }]]),
+      }),
+    }));
+    expect(html).toContain('data-testid="approval-command"');
+    expect(html).toContain('ls -la');
+  });
+
+  it('renders nothing when the call has no command and no workflow preview', () => {
+    const html = renderToStaticMarkup(React.createElement(ApprovalDetail, {
+      ctx: {}, t: (key: string) => key, sessionId: 'parent', callId: 'call-2',
+    }));
+    expect(html).toBe('');
+  });
+});
+
 describe('artifact presets', () => {
+  it('treats a file-kind text/markdown artifact as inline markdown', () => {
+    expect(isMarkdownArtifact('markdown', undefined)).toBe(true);
+    expect(isMarkdownArtifact('file', 'text/markdown; charset=utf-8')).toBe(true);
+    expect(isMarkdownArtifact('file', 'text/plain')).toBe(false);
+    expect(artifactTextContent('file', 'text/plain')).toBe(true);
+    expect(artifactTextContent('file', 'application/json')).toBe(true);
+    expect(artifactTextContent('file', 'image/png')).toBe(false);
+    const html = renderToStaticMarkup(React.createElement(MarkdownText, { text: '# Title\n\nBody **bold**' }));
+    expect(html).toContain('dwf-markdown');
+    expect(html).toContain('Title');
+    expect(html).toContain('<strong>bold</strong>');
+  });
+
+  it('renders a text/markdown file artifact inline, not as a download-only card', () => {
+    const html = renderToStaticMarkup(React.createElement(ArtifactContentView, {
+      kind: 'file',
+      contentType: 'text/markdown; charset=utf-8',
+      text: '# GUI 验证\n\n正文 **可见**',
+      url: 'blob:artifact',
+      title: 'GUI 验证',
+      t: (key: string) => key,
+    }));
+    expect(html).toContain('data-testid="artifact-markdown"');
+    expect(html).toContain('dwf-artifact-body');
+    expect(html).toContain('正文');
+    expect(html).toContain('<strong>可见</strong>');
+    expect(html).toContain('artifacts.download');
+  });
+
   function renderArtifact(kind: string, spec: unknown, items: any[]) {
     const snapshot = {
       events: items.map((item, index) => ({

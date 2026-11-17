@@ -411,7 +411,13 @@ export class DshDriver implements WorkflowDriver {
     const task = state.actor.tail.then(() => this.perform(state)).catch(error => {
       if (!state.cancelled && !state.accepted) {
         state.settled = true;
-        this.sink.askFailed(state.instance, driverError(error instanceof Error ? error.message : String(error), error));
+        // Include the stack: the journal only persists code/message, and the real Desktop
+        // surfaces a bare `Cannot read properties of undefined (reading 'id')` otherwise.
+        // The host may throw an Error from another realm, so do not rely on `instanceof`.
+        const record = error as { message?: unknown; stack?: unknown } | null;
+        const text = typeof record?.message === 'string' ? record.message : String(error);
+        const stack = typeof record?.stack === 'string' ? record.stack : '';
+        this.sink.askFailed(state.instance, driverError(stack ? `${text}\n${stack}` : text, error));
       }
     });
     state.actor.tail = task;
@@ -470,7 +476,23 @@ export class DshDriver implements WorkflowDriver {
     signal.throwIfAborted();
     const text = input ?? state.message.instructions;
     this.reportWaiting(state, { cause: 'slot' });
-    const stored = await this.ctx.sessionPersistence.stat(state.actor.id, { signal });
+    // 全新 actor 的 id 是确定性的，但宿主里还没有对应会话；真实 dsh 的
+    // sessionPersistence.stat 会对未知 id 抛 `Cannot read properties of undefined (reading 'id')`。
+    // 只有 journal 里有旧记录的 actor（resume/amend）才需要问宿主；已经在本进程拿到
+    // activation 的 actor 直接复用同一会话，不再查表。
+    let stored: unknown;
+    if (state.actor.activation !== undefined) {
+      stored = { id: state.actor.id };
+    } else {
+      try {
+        stored = await this.ctx.sessionPersistence.stat(state.actor.id, { signal });
+      } catch (error) {
+        // 真实 dsh 对未知 id 会抛 `Cannot read properties of undefined (reading 'id')`；
+        // 新 actor 的确定性 id 还没有宿主会话，按「没有旧会话」处理并走 startActivation。
+        if (signal.aborted) throw error;
+        stored = undefined;
+      }
+    }
     if (stored) {
       await this.withCapacityRetry(() => this.ctx.subagents.sendMessage(
           this.parent,
@@ -491,19 +513,25 @@ export class DshDriver implements WorkflowDriver {
     }
     const depth = resolveChildDepth(this.parent);
     const maxDepth = this.ctx.subagents.resolveMaxDepth();
+    const request = {
+      parent: this.parent,
+      cwd: this.world.cwd,
+      prompt: [{ type: 'text', text }],
+      agentOptions: resolveChildAgentOptions(this.parent, state.actor.route, depth),
+      ...(maxDepth === undefined ? {} : { maxDepth }),
+    };
+    // dsh 0.2.2-rc.3 flattened the activation spec: `parent`/`cwd`/`prompt`/
+    // `agentOptions`/`maxDepth` live at the top level (rc.1 nested them under
+    // `request`). Send both shapes so the same driver works on rc.1 and rc.3;
+    // each version ignores the other's keys.
     const activation: Dsh = await this.withCapacityRetry<Dsh>(() => this.ctx.subagents.startActivation({
       provider: this.backend.name,
       label: state.actor.persona.name ?? state.actor.id,
       childId: state.actor.id,
       delivery: 'caller',
       signal,
-      request: {
-        parent: this.parent,
-        cwd: this.world.cwd,
-        prompt: [{ type: 'text', text }],
-        agentOptions: resolveChildAgentOptions(this.parent, state.actor.route, depth),
-        ...(maxDepth === undefined ? {} : { maxDepth }),
-      },
+      ...request,
+      request,
     }), state);
     state.actor.activation = activation;
     const terminal = await untilAborted(state.ended.promise, signal);
@@ -845,12 +873,6 @@ export class DshDriver implements WorkflowDriver {
 
   private async finishAsk(state: AskState, terminal: Dsh) {
     if (terminal?.kind !== 'completed') throw turnFailure(terminal);
-    await this.ctx.sessionPersistence.flush();
-    const observation = await this.ctx.sessionQuery.observeSession(state.actor.id, { signal: state.controller.signal, projectionMode: 'none' });
-    try {
-      const node = this.journal.getNode(this.runId, state.instance.siteId, state.instance.ordinal);
-      if (node) this.journal.putNode({ ...node, messageBoundary: observation.events.length });
-    } finally { observation[Symbol.dispose](); }
     this.noteStallSuccess();
     this.sink.askStats(state.instance, {
       tokens: state.totalTokens,
@@ -864,6 +886,15 @@ export class DshDriver implements WorkflowDriver {
       if (!state.message.typed) state.settled = true;
       this.sink.askTurnEnded(state.instance, state.lastText);
     }
+    // The engine settles the node in the sink calls above and `putNode` replaces the whole
+    // record, so the transcript boundary must be written **after** settlement or it is
+    // wiped (AmendWorkflow then rejects completed asks with `missing_boundaries`).
+    await this.ctx.sessionPersistence.flush();
+    const observation = await this.ctx.sessionQuery.observeSession(state.actor.id, { signal: state.controller.signal, projectionMode: 'none' });
+    try {
+      const node = this.journal.getNode(this.runId, state.instance.siteId, state.instance.ordinal);
+      if (node) this.journal.putNode({ ...node, messageBoundary: observation.events.length });
+    } finally { observation[Symbol.dispose](); }
     if (state.accepted) state.settled = true;
     this.announceFinished(state);
   }

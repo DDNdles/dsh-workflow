@@ -419,6 +419,53 @@ function decodeBase64(value: string): Uint8Array {
   return bytes;
 }
 
+/**
+ * A markdown artifact is either declared as `kind:'markdown'` (the facade's
+ * `artifact.markdown`) or stored as `text/markdown` under the generic file kind. Both
+ * render inline; the old check only looked at `kind`, so a file-kind markdown body fell
+ * into the plain `<pre>` branch.
+ */
+export function isMarkdownArtifact(kind: unknown, contentType: unknown): boolean {
+  if (kind === 'markdown') return true;
+  if (typeof contentType !== 'string') return false;
+  return contentType.split(';', 1)[0].trim().toLowerCase() === 'text/markdown';
+}
+
+/** Text bytes the card can render inline: markdown, other text/*, and JSON. */
+export function artifactTextContent(kind: unknown, contentType: unknown): boolean {
+  return isMarkdownArtifact(kind, contentType)
+    || (typeof contentType === 'string' && contentType.startsWith('text/'))
+    || contentType === 'application/json';
+}
+
+export interface ArtifactContentViewProps {
+  kind: unknown;
+  contentType?: unknown;
+  text?: string;
+  url?: string;
+  title: string;
+  t: Translator;
+}
+
+/**
+ * The loaded body of a content artifact. Pure (no hooks) so the markdown branch is
+ * directly renderable in tests: a `file` artifact stored as `text/markdown` must render
+ * inline exactly like `kind:'markdown'`.
+ */
+export function ArtifactContentView({ kind, contentType, text, url, title, t }: ArtifactContentViewProps) {
+  const markdown = isMarkdownArtifact(kind, contentType);
+  const image = typeof contentType === 'string' && contentType.startsWith('image/');
+  return <>
+    {markdown && text !== undefined && <div className="dwf-artifact-body" data-testid="artifact-markdown">
+      <MarkdownText text={text} />
+    </div>}
+    {!markdown && image && url && <div className="dwf-artifact"><img src={url} alt={title} /></div>}
+    {!markdown && !image && text !== undefined && <pre className="dwf-pre">{text.slice(0, 40000)}</pre>}
+    {!markdown && !image && text === undefined && !url && <div className="dwf-message">{t('artifacts.unavailable')}</div>}
+    {url && <a href={url} download={title}>{t('artifacts.download')}</a>}
+  </>;
+}
+
 export interface ArtifactViewProps {
   artifact: any;
   node?: any;
@@ -458,7 +505,7 @@ export function ArtifactView({ artifact, node, snapshot, runId, rpc, t }: Artifa
       if (controller.signal.aborted) return;
       try {
         const bytes = decodeBase64(record?.base64 ?? '');
-        const text = kind === 'markdown' || record?.contentType?.startsWith('text/') || record?.contentType === 'application/json'
+        const text = artifactTextContent(kind, record?.contentType)
           ? new TextDecoder().decode(bytes)
           : undefined;
         const url = typeof URL?.createObjectURL === 'function'
@@ -514,7 +561,6 @@ export function ArtifactView({ artifact, node, snapshot, runId, rpc, t }: Artifa
   const reportItems = inlineComplete ? inlineItems : reports.items;
   const title = artifact.title ?? node?.result?.title ?? id;
   const primary = artifact.primary === true || node?.result?.primary === true;
-  const image = Boolean(content.record?.contentType?.startsWith('image/'));
   const header = <div className="dwf-artifact-head">
     <strong>{title}</strong>
     {primary && <span className="dwf-pill dwf-primary" data-testid="artifact-primary">{t('artifacts.primary')}</span>}
@@ -545,11 +591,14 @@ export function ArtifactView({ artifact, node, snapshot, runId, rpc, t }: Artifa
     {header}
     {content.loading && <div className="dwf-message">{t('loading')}</div>}
     {content.error && <div className="dwf-message" data-kind="error">{content.error}</div>}
-    {!content.loading && !content.error && kind === 'markdown' && content.text !== undefined && <MarkdownText text={content.text} />}
-    {!content.loading && !content.error && kind !== 'markdown' && image && content.url && <div className="dwf-artifact"><img src={content.url} alt={title} /></div>}
-    {!content.loading && !content.error && kind !== 'markdown' && !image && content.text !== undefined && <pre className="dwf-pre">{content.text.slice(0, 40000)}</pre>}
-    {!content.loading && !content.error && kind !== 'markdown' && !image && content.text === undefined && !content.url && <div className="dwf-message">{t('artifacts.unavailable')}</div>}
-    {content.url && <a href={content.url} download={title}>{t('artifacts.download')}</a>}
+    {!content.loading && !content.error && <ArtifactContentView
+      kind={kind}
+      contentType={content.record?.contentType}
+      {...(content.text !== undefined ? { text: content.text } : {})}
+      {...(content.url !== undefined ? { url: content.url } : {})}
+      title={title}
+      t={t}
+    />}
   </section>;
 }
 

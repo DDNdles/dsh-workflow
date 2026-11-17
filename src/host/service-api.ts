@@ -216,6 +216,12 @@ export interface ApprovalView {
   adjustable_settings: { subagent_model: boolean; concurrency_ceiling?: number };
   /** `session` = 本会话内始终允许；`false` = 每次都问（Save）。 */
   allowAlways: 'session' | false;
+  /**
+   * `true` = 这次审批由 dsh 自己的审批卡裁决（Desktop 的 ui-approval 在 waterfall 前面消费了
+   * `approval/request`）。插件仍把富载荷投影到 WorkflowCenter 与聊天的
+   * `conversation.approval.detail`，但只提供调整，不提供允许/拒绝按钮。
+   */
+  native?: boolean;
 }
 
 /**
@@ -519,6 +525,12 @@ export interface WorkflowServiceApi {
   resume(parent: unknown, runId: string, signal: AbortSignal, opts?: ServiceCallOptions): Promise<ResumeWorkflowRunOutput>;
   answer(parent: unknown, qid: string, answer: string): Promise<ResolveWorkflowQuestionOutput>;
   reportItems(parent: unknown, runId: string, artifactId: string): Promise<ReportItemsOutput>;
+  /**
+   * 聊天审批卡的 `conversation.approval.detail` 子槽按 `callId` 取回插件的富载荷。
+   * 无论 dsh 的 ui-approval 是否先消费了 waterfall，`authorize` 都会在请求端口前登记这份
+   * 预览；取不到时返回 `undefined`（不是工作流工具，或审批已结束）。
+   */
+  approvalPreview(owner: string, callId: string): ApprovalView | undefined;
   subscribePanel(peerId: string): string;
   unsubscribePanel(id: string): void;
   runForProject(parent: unknown, runId: string): RunRecord;

@@ -43,8 +43,8 @@
 | --- | --- | --- |
 | 源类型检查 | `npx tsc --noEmit` | 退出 0 |
 | 源+测试类型检查 | `npx tsc -p tsconfig.test.json --noEmit` | 退出 0 |
-| 总验收 | `node scripts/verify.mjs` | 复核基线为 20 个测试文件 / 377 项；集成阶段新增断言后最终输出 21 个测试文件、464 passed + 1 skipped（465 项；skip 是“真实 ctx.approval 未验收”），build → 两次 tsc → `vitest run` → `check-parity` 无失败，最后一行 `verify: all checks passed` |
-| 契约快照 | `node scripts/check-parity.mjs` | 复核基线 17 项、`741508d800a6`（3931 bytes）；集成阶段新增 approval/UI snapshot/hole 断言后最终 24 项通过，快照 `4d53880a6e8a`（5666 bytes） |
+| 总验收 | `node scripts/verify.mjs` | 复核基线为 20 个测试文件 / 377 项；集成阶段新增断言后 21 个文件 / 465 项（464 passed + 1 skipped）；2026-11-17 真实验证轮与 Desktop GUI 轮后最终 **21 个测试文件 / 486 passed + 0 skipped**，build → 两次 tsc → `vitest run` → `check-parity` 无失败，最后一行 `verify: all checks passed` |
+| 契约快照 | `node scripts/check-parity.mjs` | 复核基线 17 项、`741508d800a6`（3931 bytes）；集成阶段新增 approval/UI snapshot/hole 断言后 24 项通过，快照 `4d53880a6e8a`（5666 bytes）；GUI 轮新增 `approvalPreview` 端点后最终快照 `9a05cb0f5128`（5689 bytes） |
 | 安装上下文 | `node scripts/install-profile.mjs --context` | build → pack → `tests/install-context.test.ts` 通过，退出 0；复核基线 8 项，集成阶段新增断言后当前 10 项 |
 | 上游历史基线 | 2026-11-16 的完整上游套件记录 | 重定向 `TEMP` 后 **2146 passed / 2 failed**；两项 `convergence` 10s 断言在 20668ms / 29488ms 失败（历史注记，2026-11-17 未重跑） |
 

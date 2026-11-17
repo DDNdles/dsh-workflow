@@ -106,14 +106,24 @@ function toolCallOptions(toolName: WorkflowToolName, exec: any): ServiceCallOpti
 
 async function runTool(service: WorkflowHostService, toolName: WorkflowToolName, args: any, exec: any): Promise<unknown> {
   const options = toolCallOptions(toolName, exec);
+  // `exec.agent` is the tool-scope agent handed to `execute`; in the Desktop it can be a
+  // facade without the durable `session.header` that `ctx.subagents.startActivation`
+  // reads (`childSessionMeta` → `parent.session.header.id`). Resolve the exact live agent
+  // from `ctx.agents` by id, falling back to the facade only when the session is gone.
+  const parent = (() => {
+    const agent = exec?.agent;
+    const id = typeof agent?.id === 'string' ? agent.id : '';
+    if (id === '') return agent;
+    try { return service.parent(id); } catch { return agent; }
+  })();
   switch (toolName) {
     case 'CreateWorkflow':
-      return service.create(exec.agent, args, exec.signal, options);
+      return service.create(parent, args, exec.signal, options);
     case 'AmendWorkflow':
-      return service.amend(exec.agent, args, exec.signal, options);
+      return service.amend(parent, args, exec.signal, options);
     case 'FillWorkflowHole':
       return service.fill(
-        exec.agent,
+        parent,
         {
           runId: String(args.run_id),
           holeId: String(args.hole_id),
@@ -124,19 +134,19 @@ async function runTool(service: WorkflowHostService, toolName: WorkflowToolName,
         options,
       );
     case 'GetWorkflowRun':
-      return service.toolSnapshot(exec.agent, String(args.run_id));
+      return service.toolSnapshot(parent, String(args.run_id));
     case 'ListWorkflowRuns':
-      return service.list(exec.agent, {
+      return service.list(parent, {
         ...(args.limit !== undefined ? { limit: args.limit } : {}),
         ...(args.statuses !== undefined ? { statuses: args.statuses } : {}),
         projection: 'tool',
       });
     case 'ResumeWorkflowRun':
-      return service.resume(exec.agent, String(args.run_id), exec.signal, options);
+      return service.resume(parent, String(args.run_id), exec.signal, options);
     case 'ResolveWorkflowQuestion':
-      return service.answer(exec.agent, String(args.question_id), String(args.answer));
+      return service.answer(parent, String(args.question_id), String(args.answer));
     case 'ListSavedWorkflows': {
-      const result = await service.saved.list(await service.cwd(exec.agent));
+      const result = await service.saved.list(await service.cwd(parent));
       // shadowed 是 UI 的遮蔽说明；工具投影只留 workflows/invalid。
       if (isRecord(result) && 'shadowed' in result) {
         const { shadowed: _shadowed, ...rest } = result;
@@ -145,12 +155,12 @@ async function runTool(service: WorkflowHostService, toolName: WorkflowToolName,
       return result;
     }
     case 'SaveWorkflow':
-      return service.save(exec.agent, args, exec.signal, options);
+      return service.save(parent, args, exec.signal, options);
     case 'EvalWorkflowSnippet':
       // snippet 的第四参同样是调用身份：authorize 用 toolName/callId 登记 hostPending，
       // 没有它 dsh 的 approval/request 会退化成 `eval`，面板无法按 `EvalWorkflowSnippet:<callId>` 取回。
       return service.snippet(
-        exec.agent,
+        parent,
         {
           ...(args.code !== undefined ? { code: args.code } : {}),
           ...(args.path !== undefined ? { path: args.path } : {}),

@@ -263,6 +263,9 @@ export async function dispatch(
       case 'reports':
         value = await service.reportItems(requireParent(service, input), String(input.runId), String(input.artifactId));
         break;
+      case 'approvalPreview':
+        value = service.approvalPreview(requireSessionId(input), String(input.callId ?? '')) ?? null;
+        break;
       case 'subscribe':
         value = {
           id: service.subscribePanel(

@@ -417,6 +417,53 @@ describe('host approval bridge', () => {
     expect(service.approvals.size).toBe(0);
   });
 
+  it('keeps a native approval preview addressable by callId and stages an adjustment for allowed-once', async () => {
+    const service = newService();
+    let release!: (outcome: string) => void;
+    const outcome = new Promise<any>(resolve => { release = resolve; });
+    // Desktop 的 ui-approval 会在 waterfall 前面消费 approval/request：插件的监听器拿不到请求，
+    // 端口只等 dsh 自己的审批卡结算。
+    service.setApprovalPort({ available: () => true, request: async () => outcome });
+    const pending = service.authorize(parent(), { operation: 'create' }, preparedFixture(), new AbortController().signal, {
+      policy: { ask: true, allowAlways: 'session' },
+      opts: { origin: 'tool', toolName: 'CreateWorkflow', toolCallId: 'call-native' },
+    });
+    await vi.waitFor(() => expect(service.approvalPreview('parent', 'call-native')).toBeDefined());
+    const preview = service.approvalPreview('parent', 'call-native')!;
+    expect(preview.native).toBe(true);
+    expect(service.approvalPreview('other', 'call-native')).toBeUndefined();
+    expect(service.pendingApprovals('parent').map(view => view.id)).toEqual([preview.id]);
+    expect(service.pendingApprovals('parent')[0]!.native).toBe(true);
+
+    // 非法模型不写进 entry：dry-run 失败，预览仍在，用户可改一个合法值重试。
+    await expect(service.approve('parent', preview.id, 'adjust', undefined, { subagent_model: 'unknown-provider/model-x' })).rejects.toThrow();
+    expect(service.approvalPreview('parent', 'call-native')).toBeDefined();
+    await expect(service.approve('parent', preview.id, 'adjust', undefined, { max_concurrency: 3 }))
+      .resolves.toEqual({ decided: false, adjusted: true });
+
+    release('allowed-once');
+    await expect(pending).resolves.toMatchObject({ max: 3 });
+    expect(service.approvalPreview('parent', 'call-native')).toBeUndefined();
+    expect(service.pendingApprovals('parent')).toEqual([]);
+    expect(service.approvalPreviews.size).toBe(0);
+  });
+
+  it('removes the native preview when dsh rejects or aborts the request', async () => {
+    const service = newService();
+    let release!: (outcome: string) => void;
+    const outcome = new Promise<any>(resolve => { release = resolve; });
+    service.setApprovalPort({ available: () => true, request: async () => outcome });
+    const pending = service.authorize(parent(), { operation: 'create' }, preparedFixture(), new AbortController().signal, {
+      policy: { ask: true, allowAlways: 'session' },
+      opts: { origin: 'tool', toolName: 'CreateWorkflow', toolCallId: 'call-reject' },
+    });
+    await vi.waitFor(() => expect(service.approvalPreview('parent', 'call-reject')).toBeDefined());
+    release('rejected');
+    await expect(pending).rejects.toThrow('declined');
+    expect(service.approvalPreview('parent', 'call-reject')).toBeUndefined();
+    expect(service.pendingApprovals('parent')).toEqual([]);
+  });
+
   it('gives two concurrent no-callId requests two distinct approvals instead of overwriting the first', async () => {
     const service = newService();
     const { port } = bridgedPort(service);
