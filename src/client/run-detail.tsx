@@ -5,6 +5,7 @@ import { ArtifactView, MarkdownText } from './artifacts.js';
 import { HoleList } from './holes.js';
 import { QuestionList } from './questions.js';
 import { WorkflowTimeline, statusLabel } from './timeline.js';
+import { activateTabKey } from './a11y.js';
 
 type Translator = (key: string, params?: Record<string, unknown>) => string;
 type Rpc = (endpoint: string, payload?: Record<string, unknown>, signal?: AbortSignal) => Promise<any>;
@@ -190,6 +191,7 @@ export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenS
   };
 
   return <div className="dwf-run-detail" data-run-id={run.runId}>
+    <div className="dwf-sr-only" role="status" aria-live="polite" data-testid="run-status-live">{t('a11y.runStatus', { status: statusLabel(run.status, t) })}</div>
     <div className="dwf-titleline">
       <h2 title={run.name ?? run.label ?? run.runId}>{run.name ?? run.label ?? t('run.title')}</h2>
       <span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span>
@@ -230,10 +232,10 @@ export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenS
       </div>}
     </div>}
 
-    {error && <div className="dwf-message" data-kind="error" data-testid="run-detail-error">{error}</div>}
+    {error && <div className="dwf-message" data-kind="error" data-testid="run-detail-error" role="alert">{error}</div>}
 
     <div className="dwf-run-tabs">
-      <nav className="dwf-tabs" role="tablist" aria-label={t('run.views')}>
+      <nav className="dwf-tabs" role="tablist" aria-label={t('run.views')} onKeyDown={event => activateTabKey(event, [...SECTIONS], section, setSection)}>
         {SECTIONS.map(key => <button
           key={key}
           className="dwf-tab"

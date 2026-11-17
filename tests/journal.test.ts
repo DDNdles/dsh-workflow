@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { runJournalStoreContract } from '@zcode/dynamic-workflow/testing';
 import { SqliteJournal } from '../src/journal/sqlite.js';
+import { JournalBackupError, backupJournal, defaultJournalPath, inspectJournal, restoreJournal } from '../src/journal/backup.js';
 import type { RunRecord } from '@zcode/dynamic-workflow';
 
 const opened: SqliteJournal[] = [];
@@ -82,5 +88,107 @@ describe('SqliteJournal lifecycle', () => {
     expect(journal.listRuns(undefined, '/elsewhere')).toEqual([]);
     // 不传 cwd 时才是不限项目的全量读面。
     expect(journal.listRuns().map(entry => entry.runId).sort()).toEqual(['with-cwd', 'without-cwd']);
+  });
+});
+
+const temporaryDirectories: string[] = [];
+afterEach(() => {
+  // Close first: a retained DatabaseSync keeps a Windows handle on its directory.
+  for (const journal of opened.splice(0)) journal.close();
+  for (const directory of temporaryDirectories.splice(0)) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+});
+
+function temporaryJournal(): { dir: string; file: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dwf-journal-'));
+  temporaryDirectories.push(dir);
+  return { dir, file: defaultJournalPath(dir) };
+}
+
+describe('journal backup and restore', () => {
+  it('backs up through VACUUM INTO and restores an older copy with a safety copy', () => {
+    const { dir, file } = temporaryJournal();
+    const journal = new SqliteJournal(file);
+    journal.createRun(run('kept', 'parent'));
+    journal.appendEvent('kept', { type: 'log', message: 'before backup' });
+    journal.close();
+
+    const backup = backupJournal(file, path.join(dir, 'snapshot.sqlite'));
+    expect(backup.journalMode).toBe('delete');
+    expect(fs.existsSync(path.join(dir, 'snapshot.sqlite-wal'))).toBe(false);
+    expect(inspectJournal(backup.destination)).toMatchObject({ schemaVersion: 1, runs: 1, journalMode: 'delete' });
+
+    const later = new SqliteJournal(file);
+    later.createRun(run('after', 'parent'));
+    later.close();
+
+    const restored = restoreJournal(path.join(dir, 'snapshot.sqlite'), file, { now: () => new Date('2026-11-17T12:34:56Z') });
+    expect(restored.safetyCopy).toBe(`${file}.pre-restore-20261117T123456`);
+    expect(fs.existsSync(restored.safetyCopy!)).toBe(true);
+    const reopened = new SqliteJournal(file);
+    opened.push(reopened);
+    expect(reopened.listRuns().map(entry => entry.runId)).toEqual(['kept']);
+    expect(reopened.listEvents('kept', { types: 'all', reportItems: 'all' })).toHaveLength(1);
+  });
+
+  it('refuses to overwrite an existing backup unless asked, and keeps the previous safety copy on restore', () => {
+    const { dir, file } = temporaryJournal();
+    const journal = new SqliteJournal(file);
+    journal.createRun(run('only', 'parent'));
+    journal.close();
+    const target = path.join(dir, 'snapshot.sqlite');
+    backupJournal(file, target);
+    expect(() => backupJournal(file, target)).toThrowError(JournalBackupError);
+    try { backupJournal(file, target); } catch (error) { expect((error as JournalBackupError).code).toBe('destination_exists'); }
+    expect(() => backupJournal(file, target, { overwrite: true })).not.toThrow();
+  });
+
+  it('rejects files that are not a journal and journals from a future schema', () => {
+    const { dir } = temporaryJournal();
+    const text = path.join(dir, 'notes.sqlite');
+    fs.writeFileSync(text, 'this is not a journal');
+    expect(() => inspectJournal(text)).toThrowError(/cannot open|not a database/);
+    const future = path.join(dir, 'future.sqlite');
+    const db = new DatabaseSync(future);
+    db.exec('CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(2); CREATE TABLE runs(id TEXT PRIMARY KEY, owner TEXT, cwd TEXT, data TEXT NOT NULL);');
+    db.close();
+    try { inspectJournal(future); throw new Error('expected a schema error'); }
+    catch (error) { expect((error as JournalBackupError).code).toBe('unsupported_schema'); }
+    expect(() => inspectJournal(path.join(dir, 'missing.sqlite'))).toThrowError(/missing/);
+  });
+
+  it('moves WAL sidecars aside together with the replaced journal', () => {
+    const { dir, file } = temporaryJournal();
+    const journal = new SqliteJournal(file);
+    journal.createRun(run('source', 'parent'));
+    journal.close();
+    const backup = path.join(dir, 'snapshot.sqlite');
+    backupJournal(file, backup);
+    fs.writeFileSync(`${file}-wal`, 'stale wal');
+    fs.writeFileSync(`${file}-shm`, 'stale shm');
+    const restored = restoreJournal(backup, file, { now: () => new Date('2026-11-17T00:00:00Z') });
+    expect(fs.existsSync(`${restored.safetyCopy}-wal`)).toBe(true);
+    expect(fs.existsSync(`${restored.safetyCopy}-shm`)).toBe(true);
+    expect(fs.existsSync(`${file}-wal`)).toBe(false);
+    expect(fs.existsSync(`${file}-shm`)).toBe(false);
+  });
+
+  it('drives backup and restore through scripts/journal.mjs', () => {
+    const { dir, file } = temporaryJournal();
+    const journal = new SqliteJournal(file);
+    journal.createRun(run('cli', 'parent'));
+    journal.close();
+    const script = path.resolve(process.cwd(), 'scripts', 'journal.mjs');
+    const backupPath = path.join(dir, 'cli.sqlite');
+    const backup = spawnSync(process.execPath, [script, 'backup', '--journal', file, '--to', backupPath, '--json'], { encoding: 'utf8' });
+    expect(backup.status, backup.stderr).toBe(0);
+    const payload = JSON.parse(backup.stdout.trim().split('\n').pop()!) as { ok: boolean; runs: number; journalMode: string };
+    expect(payload).toMatchObject({ ok: true, runs: 1, journalMode: 'delete' });
+
+    const restore = spawnSync(process.execPath, [script, 'restore', '--journal', file, '--from', backupPath, '--json'], { encoding: 'utf8' });
+    expect(restore.status, restore.stderr).toBe(0);
+    const restored = JSON.parse(restore.stdout.trim().split('\n').pop()!) as { ok: boolean; safetyCopy: string; runs: number };
+    expect(restored.ok).toBe(true);
+    expect(restored.runs).toBe(1);
+    expect(fs.existsSync(restored.safetyCopy)).toBe(true);
   });
 });

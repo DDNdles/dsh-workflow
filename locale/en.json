@@ -9,6 +9,7 @@
   "session": { "select": "Conversation", "none": "Choose a conversation", "noneTitle": "Select a conversation", "noneBody": "Workflow history and saved definitions are scoped to a conversation." },
   "view": { "runs": "Runs", "saved": "Saved", "timeline": "Timeline", "actors": "Actors", "steps": "Steps", "events": "Events", "artifacts": "Artifacts", "source": "Source" },
   "status": { "running": "Running", "waiting": "Waiting", "pending": "Pending", "completed": "Completed", "stopped": "Stopped", "errored": "Errored" },
+  "a11y": { "runStatus": "Run status: {status}" },
   "runs": { "empty": "No workflow runs", "emptyHint": "Create one from a conversation with /workflow.", "select": "Choose a run", "selectHint": "Select a workflow run to inspect its timeline and activity." },
   "approval": {
     "title": "Review workflow",

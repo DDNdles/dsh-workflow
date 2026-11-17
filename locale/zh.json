@@ -9,6 +9,7 @@
   "session": { "select": "会话", "none": "选择会话", "noneTitle": "选择一个会话", "noneBody": "工作流历史与已保存定义按会话隔离。" },
   "view": { "runs": "运行", "saved": "已保存", "timeline": "时间线", "actors": "演员", "steps": "步骤", "events": "事件", "artifacts": "产物", "source": "源码" },
   "status": { "running": "运行中", "waiting": "等待中", "pending": "排队中", "completed": "已完成", "stopped": "已停止", "errored": "出错" },
+  "a11y": { "runStatus": "运行状态：{status}" },
   "runs": { "empty": "没有工作流运行", "emptyHint": "在会话中用 /workflow 创建一个。", "select": "选择一个运行", "selectHint": "选择一次工作流运行以查看时间线与活动。" },
   "approval": {
     "title": "审阅工作流",

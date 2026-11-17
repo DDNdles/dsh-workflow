@@ -5,6 +5,7 @@ import zh from '../../locale/zh.json' with { type: 'json' };
 import { flattenDictionary } from './locale.js';
 import { ApprovalCard, ApprovalDetail } from './approval.js';
 import { RemoteCallError, rpc } from './rpc.js';
+import { activateTabKey } from './a11y.js';
 import { RunDetail } from './run-detail.js';
 import { SavedPanel } from './saved.js';
 import { statusLabel } from './timeline.js';
@@ -205,18 +206,58 @@ export function buildTurnCardView(run: any, t: Translator): TurnCardView {
   };
 }
 
+const LAST_RUN_PREFIX = 'dsh-workflow:last-run:';
+const LAST_SESSION_KEY = 'dsh-workflow:last-session';
+const CENTER_TAB_KEY = 'dsh-workflow:center-tab';
+
+interface KeyValueStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Renderer `localStorage`; absent in SSR tests and swallowed when storage is blocked. */
+function uiStore(): KeyValueStore | undefined {
+  try {
+    const store = (globalThis as { localStorage?: KeyValueStore }).localStorage;
+    return store && typeof store.getItem === 'function' && typeof store.setItem === 'function' ? store : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readStored(key: string): string {
+  try { return uiStore()?.getItem(key) ?? ''; } catch { return ''; }
+}
+
+function writeStored(key: string, value: string): void {
+  try { uiStore()?.setItem(key, value); } catch { /* quota or blocked storage must not break the panel */ }
+}
+
 export function rememberRun(sessionId: string, runId: string) {
   if (!sessionId || !runId) return;
   lastRunBySession.set(sessionId, runId);
   lastRunTab = { sessionId, runId };
+  writeStored(LAST_SESSION_KEY, sessionId);
+  writeStored(LAST_RUN_PREFIX + sessionId, runId);
 }
 
 const lastRunBySession = new Map<string, string>();
 /**
  * The sidebar keeps no navigation params across a reload and the slot body gets no
- * session id, so the last opened (session, run) pair is the identity fallback.
+ * session id, so the last opened (session, run) pair is the identity fallback. The
+ * pair is mirrored into `localStorage` so a renderer reload restores it too.
  */
 let lastRunTab: { sessionId: string; runId: string } | undefined;
+
+/** The run last opened for a session: in-memory first, then the persisted value. */
+export function lastRunFor(sessionId: string): string {
+  if (!sessionId) return '';
+  const remembered = lastRunBySession.get(sessionId);
+  if (remembered) return remembered;
+  const stored = readStored(LAST_RUN_PREFIX + sessionId);
+  if (stored) lastRunBySession.set(sessionId, stored);
+  return stored;
+}
 
 export function __resetLastRunTabs(): void {
   lastRunBySession.clear();
@@ -233,8 +274,8 @@ export function resolveRunTabIdentity(
   propsSessionId: string | undefined,
   picked: string,
 ): { sessionId: string; runId: string } {
-  const sessionId = params?.sessionId || propsSessionId || lastRunTab?.sessionId || '';
-  const remembered = lastRunBySession.get(sessionId) || (lastRunTab?.sessionId === sessionId ? lastRunTab?.runId ?? '' : '');
+  const sessionId = params?.sessionId || propsSessionId || lastRunTab?.sessionId || readStored(LAST_SESSION_KEY) || '';
+  const remembered = lastRunFor(sessionId) || (lastRunTab?.sessionId === sessionId ? lastRunTab?.runId ?? '' : '');
   return { sessionId, runId: params?.runId || picked || remembered || '' };
 }
 
@@ -301,8 +342,10 @@ function WorkflowCenter(props: any) {
   const current = sessionRows.find(row => (row.retainedBy?.mainView ?? 0) > 0)?.id ?? '';
   const [manualSession, setManualSession] = useState('');
   const sessionId = sessionRows.some(row => row.id === manualSession) ? manualSession : current;
-  const [tab, setTab] = useState('runs');
-  const [selectedRunId, setSelectedRunId] = useState('');
+  const [tab, setTab] = useState(() => readStored(CENTER_TAB_KEY) === 'saved' ? 'saved' : 'runs');
+  // Selection is tagged with its session so a session switch never applies the old run id
+  // to the new session before the remembered run is resolved.
+  const [selection, setSelection] = useState<{ sessionId: string; runId: string }>({ sessionId: '', runId: '' });
   const [panelError, setPanelError] = useState('');
   const { value: data, error, refresh } = useWorkflowList(ctx, sessionId);
   const canApprove = useAccess(props, sessionId, 'approve');
@@ -313,8 +356,15 @@ function WorkflowCenter(props: any) {
   const canSave = useAccess(props, sessionId, 'save');
   const canRunSaved = useAccess(props, sessionId, 'runSaved');
   const canDelete = useAccess(props, sessionId, 'delete');
+  useEffect(() => { writeStored(CENTER_TAB_KEY, tab); }, [tab]);
+  const selectedRunId = selection.sessionId === sessionId ? selection.runId : lastRunFor(sessionId);
   const selectedRun = (data?.runs ?? []).find((run: any) => run.runId === selectedRunId) ?? data?.runs?.[0];
-  useEffect(() => { if (selectedRun && selectedRun.runId !== selectedRunId) { setSelectedRunId(selectedRun.runId); rememberRun(sessionId, selectedRun.runId); } }, [selectedRun?.runId]);
+  useEffect(() => {
+    if (selectedRun && (selection.sessionId !== sessionId || selectedRun.runId !== selection.runId)) {
+      setSelection({ sessionId, runId: selectedRun.runId });
+      rememberRun(sessionId, selectedRun.runId);
+    }
+  }, [selectedRun?.runId, sessionId]);
   const snapshot = useRunSnapshot(ctx, sessionId, selectedRun?.runId ?? '', data?.cursor ?? 0);
   const call = useCallback(
     (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(ctx, sessionId, endpoint, payload, signal),
@@ -323,18 +373,19 @@ function WorkflowCenter(props: any) {
   const approvals = data?.approvals ?? [];
   const openRun = (runId: string) => {
     rememberRun(sessionId, runId);
-    setSelectedRunId(runId);
+    setSelection({ sessionId, runId });
   };
   return <div className="dwf">
     <header className="dwf-head">
       <div className="dwf-brand"><span className="dwf-brand-icon"><Workflow size={18} /></span><div><h1>{t('title')}</h1><div className="dwf-subtitle">{t('subtitle')}</div></div></div>
       <div className="dwf-spacer" />
-      <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" value={sessionId} onChange={event => { setManualSession(event.target.value); setSelectedRunId(''); }}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
+      <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" aria-label={t('session.select')} value={sessionId} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
       <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
     </header>
-    <nav className="dwf-tabs" role="tablist" aria-label={t('views')}>
-      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
-      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" onClick={() => setTab('saved')}>{t('view.saved')}</button>
+    <div className="dwf-sr-only" role="status" aria-live="polite" data-testid="center-live">{selectedRun ? t('a11y.runStatus', { status: statusLabel(selectedRun.status, t) }) : ''}</div>
+    <nav className="dwf-tabs" role="tablist" aria-label={t('views')} onKeyDown={event => activateTabKey(event, ['runs', 'saved'], tab, setTab)}>
+      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" tabIndex={tab === 'runs' ? 0 : -1} onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
+      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" tabIndex={tab === 'saved' ? 0 : -1} onClick={() => setTab('saved')}>{t('view.saved')}</button>
     </nav>
     {!sessionId
       ? <div className="dwf-empty"><div><strong>{t('session.noneTitle')}</strong>{t('session.noneBody')}<div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}><select className="dwf-select" value={manualSession} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.select')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id}</option>)}</select></div></div></div>
@@ -342,7 +393,7 @@ function WorkflowCenter(props: any) {
         <aside className="dwf-list"><div className="dwf-section-title">{t('view.runs')}</div>
           {error && <div className="dwf-message" data-kind="error">{error}</div>}
           {approvals.map((approval: any) => <div key={approval.id} className="dwf-row" aria-current={false}><AlertTriangle size={15} color="var(--dsw-alias-state-warn-primary)" /><span className="dwf-row-main"><span className="dwf-row-title" title={approval.name || t('approval.title')}>{approval.name || t('approval.title')}</span><span className="dwf-row-meta">{t('approval.pending')}</span></span></div>)}
-          {(data?.runs ?? []).length ? data.runs.map((run: any) => <button className="dwf-row" type="button" aria-current={selectedRun?.runId === run.runId} key={run.runId} onClick={() => { setSelectedRunId(run.runId); rememberRun(sessionId, run.runId); }}><Activity size={15} /><span className="dwf-row-main"><span className="dwf-row-title" title={run.name || run.label || run.runId}>{run.name || run.label || run.runId}</span><span className="dwf-row-meta"><span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span> · {run.runId}</span></span><ChevronRight size={14} /></button>) : !data ? <div className="dwf-message">{t('loading')}</div> : <div className="dwf-empty"><div><strong>{t('runs.empty')}</strong>{t('runs.emptyHint')}</div></div>}
+          {(data?.runs ?? []).length ? data.runs.map((run: any) => <button className="dwf-row" type="button" aria-current={selectedRun?.runId === run.runId} key={run.runId} onClick={() => { rememberRun(sessionId, run.runId); setSelection({ sessionId, runId: run.runId }); }}><Activity size={15} /><span className="dwf-row-main"><span className="dwf-row-title" title={run.name || run.label || run.runId}>{run.name || run.label || run.runId}</span><span className="dwf-row-meta"><span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span> · {run.runId}</span></span><ChevronRight size={14} /></button>) : !data ? <div className="dwf-message">{t('loading')}</div> : <div className="dwf-empty"><div><strong>{t('runs.empty')}</strong>{t('runs.emptyHint')}</div></div>}
         </aside>
         <section className="dwf-detail">
           {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
@@ -423,6 +474,7 @@ function disposeSubscription() {
 const css = `
 .dwf{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:inherit;font-size:13px;line-height:1.45;overflow:hidden}
 .dwf button,.dwf input,.dwf select,.dwf textarea{font:inherit;color:inherit}.dwf button{cursor:pointer}.dwf button:disabled{cursor:default;opacity:.48}
+.dwf-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .dwf button:focus-visible,.dwf input:focus-visible,.dwf select:focus-visible,.dwf textarea:focus-visible,.dwf [tabindex]:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .dwf-head{display:flex;align-items:center;gap:12px;padding:18px 22px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-brand{display:flex;align-items:center;gap:10px;min-width:0}.dwf-brand-icon{width:32px;height:32px;display:grid;place-items:center;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:7px;flex:none}.dwf-brand h1{font-size:17px;line-height:22px;margin:0;font-weight:650}.dwf-subtitle{font-size:12px;color:var(--dsw-alias-label-secondary)}.dwf-spacer{flex:1}.dwf-session{max-width:260px;min-width:120px}.dwf-input,.dwf-select,.dwf-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);padding:7px 9px;outline:none}.dwf-input:focus,.dwf-select:focus,.dwf-textarea:focus{border-color:var(--dsw-alias-brand-primary)}.dwf-select{max-width:100%}.dwf-tabs{display:flex;gap:4px;padding:10px 22px 0;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-tab{background:transparent;border:0;border-bottom:2px solid transparent;padding:8px 10px;color:var(--dsw-alias-label-secondary)}.dwf-tab[aria-selected=true]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
 .dwf-body{display:grid;grid-template-columns:minmax(190px,26%) minmax(0,1fr);min-height:0;flex:1}.dwf-list{border-right:1px solid var(--dsw-alias-border-l1);overflow:auto;padding:12px}.dwf-detail{overflow:auto;min-width:0;padding:18px 22px 32px}.dwf-section-title{font-size:11px;color:var(--dsw-alias-label-secondary);text-transform:uppercase;padding:6px 8px;font-weight:650}.dwf-row{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;padding:9px 9px;border:1px solid transparent;border-radius:6px;background:transparent}.dwf-row:hover{background:var(--dsw-alias-bg-layer-1)}.dwf-row[aria-current=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}.dwf-row-main{min-width:0;flex:1}.dwf-row-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}.dwf-row-meta{display:block;color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:2px;overflow-wrap:anywhere}.dwf-status{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.dwf-status[data-state=running] .dwf-dot,.dwf-dot[data-state=running]{background:var(--dsw-alias-brand-primary)}.dwf-status[data-state=completed] .dwf-dot,.dwf-status[data-state=done] .dwf-dot,.dwf-dot[data-state=completed],.dwf-dot[data-state=done]{background:var(--dsw-alias-state-success-primary)}.dwf-status[data-state=errored] .dwf-dot,.dwf-status[data-state=failed] .dwf-dot,.dwf-dot[data-state=errored],.dwf-dot[data-state=failed]{background:var(--dsw-alias-state-error-primary)}.dwf-status[data-state=waiting] .dwf-dot,.dwf-status[data-state=stopped] .dwf-dot,.dwf-dot[data-state=waiting],.dwf-dot[data-state=stopped]{background:var(--dsw-alias-state-warn-primary)}
@@ -437,6 +489,7 @@ const css = `
 .dwf-chart{width:100%;max-width:560px}.dwf-chart svg{width:100%;height:auto}.dwf-chart-label{fill:var(--dsw-alias-label-secondary);font-size:9px}.dwf-chart-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-secondary)}.dwf-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}.dwf-table-wrap{overflow:auto;max-height:420px}.dwf-table{border-collapse:collapse;width:100%;font-size:12px}.dwf-table th,.dwf-table td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:5px 7px;text-align:left;vertical-align:top;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-table th{position:sticky;top:0;background:var(--dsw-alias-bg-layer-1);font-weight:600}.dwf-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}.dwf-metric{border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:7px 9px;background:var(--dsw-alias-bg-base);display:flex;flex-direction:column;gap:2px}.dwf-metric-label{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-metric-value{font-family:ui-monospace,Consolas,monospace;font-size:16px}.dwf-metric-value small{font-size:10px;margin-left:3px;color:var(--dsw-alias-label-secondary)}.dwf-board{display:flex;gap:8px;overflow:auto;padding-bottom:4px}.dwf-board-column{min-width:150px;flex:1;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:7px}.dwf-board-head{display:flex;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:5px}.dwf-board-card{border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:6px;margin-bottom:5px;background:var(--dsw-alias-bg-layer-1);font-size:12px}.dwf-board-card dl{margin:4px 0 0}.dwf-board-card dl div{display:flex;justify-content:space-between;gap:6px;font-size:10px}.dwf-board-card dt{color:var(--dsw-alias-label-secondary)}.dwf-board-card dd{margin:0;font-family:ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dwf-markdown p{margin:4px 0}.dwf-markdown h3,.dwf-markdown h4,.dwf-markdown h5{margin:8px 0 4px}.dwf-markdown ul{margin:4px 0;padding-left:18px}.dwf-markdown blockquote{border-left:3px solid var(--dsw-alias-border-l2);margin:6px 0;padding-left:8px;color:var(--dsw-alias-label-secondary)}.dwf-markdown code{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--dsw-alias-bg-layer-1);padding:0 3px;border-radius:3px}
 .dwf-artifact-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}.dwf-artifact-body{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);overflow-wrap:anywhere}.dwf-artifact-version{flex-direction:row;align-items:center;gap:4px}.dwf-artifact-version .dwf-select{width:auto;min-width:58px}.dwf-primary{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}.dwf-kvtable{border-collapse:collapse;width:100%;font-size:12px}.dwf-kvtable th,.dwf-kvtable td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:4px 6px;text-align:left;vertical-align:top}.dwf-kvtable th{width:32%;color:var(--dsw-alias-label-secondary);font-weight:550}.dwf-kvtable pre{max-height:180px;margin:0}.dwf-result-preview{max-height:180px}.dwf-terminal{margin:8px 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px}.dwf-terminal[data-kind=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-error-code{margin-left:8px;font-size:10px;color:var(--dsw-alias-label-secondary)}.dwf-link{border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);text-decoration:underline;cursor:pointer}.dwf-phase{margin-top:10px}.dwf-phase-title{font-size:12px;margin:8px 0 4px;color:var(--dsw-alias-label-secondary)}.dwf-step summary{cursor:pointer}.dwf-event summary{cursor:pointer}.dwf-field-error{color:var(--dsw-alias-state-error-primary);font-size:11px}.dwf-invalid-row{display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:11px}.dwf-invalid-row code{overflow-wrap:anywhere}.dwf-delete-confirm{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1))}.dwf-args-form{display:flex;flex-direction:column;gap:9px;max-width:460px}
 @media(max-width:760px){.dwf-head{padding:14px}.dwf-tabs{padding-inline:14px}.dwf-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,30%) minmax(0,1fr)}.dwf-list{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}.dwf-detail{padding:14px}.dwf-session{max-width:150px}.dwf-board{flex-direction:column}.dwf-question-actions{flex-wrap:wrap}}
+@media(max-width:520px){.dwf-head{flex-wrap:wrap;gap:8px}.dwf-brand{flex:1 1 100%}.dwf-session{max-width:none;flex:1 1 100%}.dwf-session .dwf-select{width:100%}.dwf-tabs{overflow-x:auto}.dwf-titleline{flex-wrap:wrap}.dwf-kv,.dwf-row-meta,.dwf-terminal,.dwf-message{overflow-wrap:anywhere}.dwf-actions{flex-wrap:wrap}.dwf-artifact-version{flex-wrap:wrap}.dwf-artifact-version .dwf-select{min-width:100%}}
 @media(max-width:520px){.dwf-head{gap:8px;flex-wrap:wrap}.dwf-titleline h2{font-size:15px}.dwf-detail{padding:12px}.dwf-approval-model,.dwf-approval-concurrency{flex-wrap:wrap}.dwf-approval-save-path{flex-direction:column;gap:2px}.dwf-chat-run-head{flex-wrap:wrap}.dwf-chat-card{margin:6px 8px}.dwf-station{font-size:11px}}
 `;
 

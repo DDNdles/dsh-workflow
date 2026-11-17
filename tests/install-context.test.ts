@@ -132,10 +132,12 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
   test('the tarball ships no source maps or sourceMappingURL comments', () => {
     const files = walkFiles(path.join(extractDir, 'package'));
     expect(files.filter((file) => file.endsWith('.map'))).toEqual([]);
-    for (const relative of ['dist/host/index.js', 'dist/client.js']) {
-      const text = fs.readFileSync(path.join(extractDir, 'package', relative), 'utf8');
-      expect(text, `${relative} must not reference a source map`).not.toContain('sourceMappingURL');
-    }
+    const textFiles = files.filter((file) => file.endsWith('.d.ts') || /\.(?:js|mjs|cjs|css)$/.test(file));
+    expect(textFiles.length).toBeGreaterThan(0);
+    const offenders = textFiles
+      .filter((file) => fs.readFileSync(file, 'utf8').includes('sourceMappingURL'))
+      .map((file) => path.relative(extractDir, file));
+    expect(offenders, 'shipped code and declarations must not point at stripped maps').toEqual([]);
   });
 
   test('the host entry reaches the active fiber state', () => {

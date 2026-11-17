@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ARTIFACT_CAPS, WORLD_READ_CAPS } from '@zcode/dynamic-workflow';
-import { DEFAULT_WORLD_READ_MAX_BYTES, World, resolveBundledRipgrepPath } from '../src/driver/world.js';
+import { DEFAULT_WORLD_READ_MAX_BYTES, World, findRuntimeRipgrep, resolveBundledRipgrepPath, runtimeRipgrepRoots } from '../src/driver/world.js';
 
 const tempDirs: string[] = [];
 
@@ -261,6 +261,31 @@ describe('files.grep', () => {
     // 另一个目录树里既没有 dsh-tool-fs-search 也没有 @vscode/ripgrep：解析出 undefined 而不是抛错。
     const bare = await tempDir();
     await expect(resolveBundledRipgrepPath(path.join(bare, 'package.json'))).resolves.toBeUndefined();
+  });
+
+  it('finds the unpacked ripgrep binary of the shipped runtime', async () => {
+    const root = await tempDir();
+    const packageName = `@vscode/ripgrep-${process.platform}-${process.arch}`;
+    const binary = process.platform === 'win32' ? 'rg.exe' : 'rg';
+    const rg = path.join(root, packageName, 'bin', binary);
+    await fs.mkdir(path.dirname(rg), { recursive: true });
+    await fs.writeFile(rg, 'fake');
+    expect(findRuntimeRipgrep([root])).toBe(rg);
+    // A root without the platform package is skipped instead of throwing.
+    const other = await tempDir();
+    expect(findRuntimeRipgrep([other, root])).toBe(rg);
+    expect(findRuntimeRipgrep([other])).toBeUndefined();
+  });
+
+  it('derives runtime roots from resourcesPath and the executable location', () => {
+    const roots = runtimeRipgrepRoots({
+      resourcesPath: path.join('R:', 'bundle', 'resources'),
+      execPath: path.join('E:', 'app', 'Harness.exe'),
+    });
+    expect(roots).toContain(path.join('R:', 'bundle', 'resources', 'app.asar.unpacked', 'dsh', 'node_modules'));
+    expect(roots).toContain(path.join('R:', 'bundle', 'resources', 'app.asar.unpacked', 'node_modules'));
+    expect(roots).toContain(path.join('E:', 'app', 'resources', 'app.asar.unpacked', 'dsh', 'node_modules'));
+    expect(runtimeRipgrepRoots({ resourcesPath: '', execPath: '' })).toEqual([]);
   });
 });
 

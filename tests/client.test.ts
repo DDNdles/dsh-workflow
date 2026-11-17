@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Context } from '@deepseek-ai/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/client/index.js';
-import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores } from '../src/client/index.js';
+import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores, __resetLastRunTabs } from '../src/client/index.js';
 import { ApprovalCard, ApprovalDetail, approvalAdjustment } from '../src/client/approval.js';
 import { timelineRun, statusLabel } from '../src/client/timeline.js';
 import { ArtifactContentView, ArtifactView, MarkdownText, applyArtifactItems, artifactTextContent, collectReportItems, isMarkdownArtifact, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
@@ -12,6 +12,7 @@ import { HoleList } from '../src/client/holes.js';
 import { QuestionList } from '../src/client/questions.js';
 import { ActorTranscript } from '../src/client/transcript.js';
 import { SavedDeleteConfirm, SavedInvalidList } from '../src/client/saved.js';
+import { activateTabKey, tabListTarget } from '../src/client/a11y.js';
 
 const contexts: Context[] = [];
 
@@ -239,6 +240,74 @@ describe('run tab identity', () => {
     expect(client.resolveRunTabIdentity({ sessionId: 's1', runId: 'r2' }, undefined, '')).toEqual({ sessionId: 's1', runId: 'r2' });
     expect(client.resolveRunTabIdentity(undefined, 's1', 'r3')).toEqual({ sessionId: 's1', runId: 'r3' });
     expect(client.resolveRunTabIdentity(undefined, 'other', '')).toEqual({ sessionId: 'other', runId: '' });
+  });
+
+  it('restores the remembered session and run from storage after a renderer reload', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, String(value)); },
+      removeItem: (key: string) => { values.delete(key); },
+      clear: () => values.clear(),
+      key: (index: number) => [...values.keys()][index] ?? null,
+      get length() { return values.size; },
+    });
+    __resetLastRunTabs();
+    client.rememberRun('s1', 'r1');
+    expect(client.lastRunFor('s1')).toBe('r1');
+    __resetLastRunTabs();
+    expect(client.lastRunFor('s1'), 'the in-memory map must not be the only source').toBe('r1');
+    expect(client.resolveRunTabIdentity(undefined, undefined, '')).toEqual({ sessionId: 's1', runId: 'r1' });
+    expect(client.lastRunFor('s2')).toBe('');
+    __resetLastRunTabs();
+    values.clear();
+  });
+});
+
+describe('accessible keyboard and screen-reader affordances', () => {
+  it('moves tab focus with arrows, wraps, and supports Home/End', () => {
+    expect(tabListTarget('ArrowRight', 0, 3)).toBe(1);
+    expect(tabListTarget('ArrowRight', 2, 3)).toBe(0);
+    expect(tabListTarget('ArrowLeft', 0, 3)).toBe(2);
+    expect(tabListTarget('Home', 2, 3)).toBe(0);
+    expect(tabListTarget('End', 0, 3)).toBe(2);
+    expect(tabListTarget('Tab', 1, 3)).toBeUndefined();
+    expect(tabListTarget('ArrowRight', -1, 3)).toBeUndefined();
+  });
+
+  it('activates the next tab and focuses its button on keydown', () => {
+    let selected = '';
+    const focused: number[] = [];
+    const preventDefault = vi.fn();
+    activateTabKey(
+      { key: 'ArrowRight', preventDefault, currentTarget: { querySelectorAll: () => [{ focus: () => focused.push(0) }, { focus: () => focused.push(1) }] } },
+      ['runs', 'saved'],
+      'runs',
+      key => { selected = key; },
+    );
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(selected).toBe('saved');
+    expect(focused).toEqual([1]);
+  });
+
+  it('does not hijack an unrelated key', () => {
+    const preventDefault = vi.fn();
+    activateTabKey({ key: 'Tab', preventDefault }, ['runs', 'saved'], 'runs', () => { throw new Error('must not select'); });
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('announces the run status through a polite live region', () => {
+    const html = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'run-1', status: 'running' },
+      snapshot: { nodes: [], usage: {} },
+      t: (key: string) => key,
+      rpc: async () => ({}),
+      access: {},
+    }));
+    expect(html).toContain('data-testid="run-status-live"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('a11y.runStatus');
   });
 });
 

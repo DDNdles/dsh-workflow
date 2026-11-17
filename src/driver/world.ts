@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -67,7 +67,10 @@ export function resolveBundledRipgrepPath(searchBase?: string): Promise<string |
       const found = loadRipgrepFrom(base);
       if (found !== undefined) return found;
     }
-    return undefined;
+    // A profile install does not contain `dsh-tool-fs-search`; the shipped Desktop
+    // runtime keeps it (and the ripgrep platform package) inside app.asar and unpacks
+    // only the native binary. Resolve that binary directly before giving up.
+    return findRuntimeRipgrep();
   }));
 }
 
@@ -103,6 +106,43 @@ function loadRipgrepFrom(base: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * `node_modules` roots of the shipped Desktop runtime. Electron exposes
+ * `process.resourcesPath`; a plain Node process has no such root, so this
+ * returns an empty list and the PATH fallback still applies.
+ */
+export function runtimeRipgrepRoots(source: { resourcesPath?: string; execPath?: string } = process as unknown as { resourcesPath?: string; execPath?: string }): string[] {
+  const roots: string[] = [];
+  const add = (root: string | undefined) => {
+    if (root !== undefined && root !== '' && !roots.includes(root)) roots.push(root);
+  };
+  if (typeof source.resourcesPath === 'string' && source.resourcesPath !== '') {
+    add(path.join(source.resourcesPath, 'app.asar.unpacked', 'dsh', 'node_modules'));
+    add(path.join(source.resourcesPath, 'app.asar.unpacked', 'node_modules'));
+  }
+  if (typeof source.execPath === 'string' && source.execPath !== '') {
+    add(path.join(path.dirname(source.execPath), 'resources', 'app.asar.unpacked', 'dsh', 'node_modules'));
+  }
+  return roots;
+}
+
+/**
+ * The unpacked `@vscode/ripgrep-<platform>-<arch>/bin/rg` inside the shipped
+ * runtime. `@vscode/ripgrep`'s own JS entry cannot be resolved from a profile
+ * install, but the platform binary is unpacked next to app.asar and executable.
+ */
+export function findRuntimeRipgrep(roots: readonly string[] = runtimeRipgrepRoots()): string | undefined {
+  const packageName = `@vscode/ripgrep-${process.platform}-${process.arch}`;
+  const binary = process.platform === 'win32' ? 'rg.exe' : 'rg';
+  for (const root of roots) {
+    const candidate = path.join(root, packageName, 'bin', binary);
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch { /* candidate absent in this root */ }
+  }
+  return undefined;
 }
 
 // ——————————————————————————————— git.* 纯解析 ———————————————————————————————

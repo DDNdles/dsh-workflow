@@ -24,12 +24,21 @@ async function walk(directory, visit) {
   }
 }
 
+// `tsc` still appends `//# sourceMappingURL=<name>.d.ts.map` to declarations even
+// when the map file is not shipped; the trailing comment is stripped with the map.
+const SOURCE_MAP_COMMENT = /^[ \t]*\/\/[#@][ \t]*sourceMappingURL=[^\r\n]*(?:\r?\n|$)/gm;
+
 // Source maps are not part of the published package: tsc emits vendor declaration
 // maps and esbuild would emit the host map, so both are removed before packing.
 async function removeSourceMaps() {
   for (const root of ['dist', 'vendor']) {
     await walk(root, async (file) => {
-      if (file.endsWith('.map')) await fs.rm(file, { force: true });
+      if (file.endsWith('.map')) { await fs.rm(file, { force: true }); return; }
+      if (!file.endsWith('.d.ts')) return;
+      const text = await fs.readFile(file, 'utf8');
+      if (!text.includes('sourceMappingURL')) return;
+      const stripped = text.replace(SOURCE_MAP_COMMENT, '').replace(/(?:\r?\n)+$/, '\n');
+      await fs.writeFile(file, stripped);
     });
   }
 }
@@ -41,7 +50,7 @@ async function assertNoSourceMapComments() {
   const offenders = [];
   for (const root of ['dist', 'vendor']) {
     await walk(root, async (file) => {
-      if (!/\.(?:js|mjs|cjs|css)$/.test(file)) return;
+      if (!/\.(?:js|mjs|cjs|css|d\.ts)$/.test(file)) return;
       const text = await fs.readFile(file, 'utf8');
       if (text.includes('sourceMappingURL')) offenders.push(file);
     });

@@ -241,11 +241,19 @@ npm run test:upstream
 
 ### 8.10 journal 备份与恢复
 
-1. 完全退出 Desktop（或停掉持有 journal 的 Host 进程）；不要在运行中复制 WAL。
-2. 备份 `~/.dsh/dsh-workflow/journal.sqlite`，以及同目录下可能存在的 `journal.sqlite-wal`、`journal.sqlite-shm`。
-3. 恢复时先停 Desktop，把备份文件放回原位再启动；不要用外部 SQLite 工具在运行中写入，插件以 WAL + `synchronous=FULL` 使用它。
+仓库脚本 `scripts/journal.mjs` 把下面步骤做成可执行操作（Node 24 直接剥离 TS 类型加载 `src/journal/backup.ts`，与测试同一实现）：
+
+```powershell
+node scripts/journal.mjs verify                       # integrity_check + schema + run 数
+node scripts/journal.mjs backup --to D:\backup\journal-20261117.sqlite
+node scripts/journal.mjs restore --from D:\backup\journal-20261117.sqlite
+```
+
+1. `backup` 在运行中执行也安全：它用 `VACUUM INTO` 生成一个 `journal_mode=delete` 的单文件（无 `-wal`/`-shm`），复制前后都做 `integrity_check` 并核对 schema version 1；目标已存在时默认拒绝，需 `--overwrite`。
+2. `restore` 要求先完全退出 Desktop（或停掉持有 journal 的 Host 进程）。它先校验备份，再把现有 journal 及其 `-wal`/`-shm` 改名为 `<journal>.pre-restore-<时间戳>`（不删除），最后把备份复制到同目录、`fsync` 后原子改名。Windows 上文件仍被占用时改名会失败，脚本报 `restore_busy`，不会写坏现有文件。
+3. 2026-11-17 实机演练：真实 journal（12 个 run、WAL）`verify` → `backup`（208,896 字节、`journal_mode=delete`）→ 恢复到临时目录 → 再次 `verify` 通过，12 个 run 可读。演练没有替换正在使用的 `~/.dsh/dsh-workflow/journal.sqlite`；替换真实文件仍按“先退出 Desktop”的步骤执行。
 4. journal 只存 run/actor/node/event/question/artifact 元数据；内容型产物字节在 `~/.dsh/dsh-workflow/artifacts/`，只备份 journal 不能恢复产物内容。
-5. 升级/回滚前都先备份；当前 schema version 为 1，不做破坏性迁移，旧版本应能读取已有表。
+5. 升级/回滚前都先备份；当前 schema version 为 1，不做破坏性迁移，旧版本应能读取已有表；schema 不是 1 的文件会被 `verify`/`restore` 拒绝。
 
 ### 8.11 fill 文件名与官方不同
 
@@ -270,6 +278,42 @@ npm run test:upstream
 **原因**：journal 的 ask 节点缺少 `messageBoundary`（该 ask 结束时子代理会话的消息条数）。引擎结算会用 `putNode` 整条替换节点，driver 若在结算**之前**写边界，边界会被覆盖掉。
 
 **处置**：升级到包含 `src/driver/dsh.ts` `finishAsk` 的版本（边界在 `askTurnEnded`/`askSubmitAttempted` 之后写）；随后 `AmendWorkflow` 可以从已完成工作导入缓存并新起 run（`GetWorkflowRun` 的 `resumedFrom` 指向前驱）。已经缺边界的旧 run 无法补齐，需要重新 Create 一次。
+
+### 8.14 ACP 传输验收（`scripts/verify-acp.mjs`）
+
+```powershell
+$dsh = "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
+& $dsh --profile dwf-acp --from-default-profile acp --dump-config | Out-Null   # 建 scratch profile
+# 把已配置 provider 的 patch（例如 acp profile 的 llm-pi-ai + agent-default-model）复制到
+# ~/.dsh/profiles/dwf-acp/cordis.patch.yml，并把 acp 行的 provider/model 指到真实路由
+& $dsh plugin --profile dwf-acp add "C:\Users\30959\.dsh\plugin-cache\dsh-workflow-0.1.0-gui10.tgz"
+node scripts/verify-acp.mjs --profile dwf-acp --timeout 240000
+```
+
+脚本启动真实 ACP stdio 服务（用 `ELECTRON_RUN_AS_NODE=1` 直接调 `DeepSeek Harness.exe` + `dsh-desktop-host/lib/cli.js`，避开 cmd.exe 对含空格安装路径的引号问题），依次 `initialize`（protocol 1）、`session/new`、`session/prompt`；模型调用 `skill` 与 `CreateWorkflow` 时，脚本收到 `session/request_permission`，自动选择 `allow_once`。成功标准：`initialized`、`sessionId`、至少一条 permission、`sawCreateWorkflow`、`promptResponse.stopReason` 均存在且退出码 0。2026-11-17 实测 run `dwfrun-cc99f047-…` 完成 `{"ok":true,"answer":2}`。未覆盖：在 permission 上选拒绝/取消、`session/cancel`、HTTP MCP 与跨进程 resume。
+
+### 8.15 Web GUI 验收（scratch `dwf-web`）
+
+```powershell
+& $dsh --profile dwf-web --from-default-profile web --dump-config | Out-Null
+# 复制 provider patch 后
+& $dsh plugin --profile dwf-web add "…\dsh-workflow-0.1.0-gui10.tgz"
+& $dsh --profile dwf-web --host 127.0.0.1 --port 38471 --no-open
+# 输出形如 http://127.0.0.1:38471/?token=…
+```
+
+浏览器打开该带 token 的 URL。工作流中心在左侧固定面板“工作流”；`/workflow` 从会话输入框发送（组合键 Enter 只换行时点“发送消息”）。验收点：聊天原生审批卡内的插件富详情、同名产物 `v2`/`v1` 切换、刷新与面板会话切换后的 run 选择恢复、tablist 方向键、420×900 窄屏无横向溢出。Desktop 重启后 dsh 会恢复上次的 run 标签页；若所属会话未打开，dsh 显示 “The owning DSH session must be open” 并一直“加载中…”，打开该会话即恢复，这不是插件状态。
+
+### 8.16 真实 ripgrep 的解析与排查
+
+profile 安装只有插件本身，没有 `@deepseek-ai/dsh-tool-fs-search`；`@vscode/ripgrep` 的 JS 包位于 `app.asar` 内，无法从 profile 的 `require` 基座解析。插件在 `@vscode/ripgrep` 解析失败后，直接查找：
+
+```
+%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\app.asar.unpacked\dsh\node_modules\
+  @vscode\ripgrep-win32-x64\bin\rg.exe
+```
+
+（其它平台按 `ripgrep-<platform>-<arch>/bin/rg` 拼装，roots 来自 `process.resourcesPath` 与可执行文件旁的 `resources/`）。判断某次 `files.grep` 是否真的走了 rg：在脚本里用只有 Rust regex 不支持的写法（如 lookahead `(?=…)`）。走 rg 时 run 以 `DriverError: files.grep: rg: regex parse error` 失败；进程内 JS 回退则会正常命中。注意 `rg` 默认跳过隐藏文件/目录：探针不要放在 `.tmp-*` 这类点目录里，否则即使 rg 正常工作也会 0 命中。
 
 ## 9. 不编辑 vendor
 

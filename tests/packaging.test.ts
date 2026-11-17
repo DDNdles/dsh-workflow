@@ -160,6 +160,13 @@ describe('build outputs', () => {
       expect(read(relative), `${relative} must not reference a source map`).not.toContain('sourceMappingURL');
     }
   });
+
+  test('vendor declaration files carry no sourceMappingURL comment', () => {
+    const declarations = walk(path.join(root, 'vendor')).filter((file) => file.endsWith('.d.ts'));
+    expect(declarations.length).toBeGreaterThan(0);
+    const offenders = declarations.filter((file) => fs.readFileSync(file, 'utf8').includes('sourceMappingURL'));
+    expect(offenders, 'tsc emits declaration maps that are not shipped; the trailing comment must be stripped').toEqual([]);
+  });
 });
 
 describe('contract gate scripts', () => {

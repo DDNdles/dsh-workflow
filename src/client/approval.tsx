@@ -232,12 +232,12 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
       <textarea className="dwf-textarea" value={feedback} onChange={event => setFeedback(event.target.value)} placeholder={t('approval.refinePlaceholder')} aria-label={t('approval.refinePrompt')} />
     </label>}
 
-    {error && <div className="dwf-message" data-kind="error" data-testid="approval-error">{error}</div>}
+    {error && <div className="dwf-message" data-kind="error" data-testid="approval-error" role="alert">{error}</div>}
 
     {detail
       ? <div className="dwf-actions dwf-approval-actions">
         {adjustableNow && <button className="dwf-btn dwf-btn-primary" type="button" disabled={busy || disabled || pendingAdjustment === undefined} onClick={() => void decide('adjust')}><SlidersHorizontal size={14} />{t('approval.adjust.apply')}</button>}
-        {adjusted && <span className="dwf-row-meta" data-testid="approval-adjusted">{t('approval.adjust.applied')}</span>}
+        {adjusted && <span className="dwf-row-meta" data-testid="approval-adjusted" role="status" aria-live="polite">{t('approval.adjust.applied')}</span>}
         <span className="dwf-row-meta">{t('approval.nativeHint')}</span>
       </div>
       : <div className="dwf-actions dwf-approval-actions">
@@ -298,7 +298,7 @@ export function ApprovalDetail(props: any) {
     })
     : undefined;
 
-  if (state.error) return <div className="dwf-message" data-kind="error" data-testid="approval-detail-error">{state.error}</div>;
+  if (state.error) return <div className="dwf-message" data-kind="error" data-testid="approval-detail-error" role="alert">{state.error}</div>;
   if (!state.approval) {
     return command ? <div className="dwf-approval-command" data-testid="approval-command"><pre className="dwf-pre">{command}</pre></div> : null;
   }

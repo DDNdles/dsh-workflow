@@ -38,10 +38,10 @@
 ### 0.3 测试计数口径
 
 - `node scripts/verify.mjs` 跑 **21 个测试文件**，其中包含 `tests/parity.test.ts`。
-- 这 21 个文件的合计是 **486 passed + 0 skipped = 486 项**；**486 已经包含 parity 的 24 项**，不能再把 24 加上去。
+- 这 21 个文件的合计是 **499 passed + 0 skipped = 499 项**；**499 已经包含 parity 的 24 项**，不能再把 24 加上去。
 - `node scripts/check-parity.mjs` 会单独再跑一次 `tests/parity.test.ts`（24 项），这是重复运行，不是额外测试。
-- 全仓唯一测试总数是 **486 项（486 passed，0 skipped）**；上游 vendor 套件是另一套，**2,148 项（2,147 passed + 1 failed）**，不与 486 相加。
-- 计数从初版的 467 + 1 skipped → 474 + 0（2026-11-17 真实验证轮：1 个 skip 换成真实 `ApprovalService` 用例；新增插件 Save 走真实 `ApprovalService`、2 个 drafts 越界回归、2 个审批并发/调整回归、1 个 Desktop `workflowStallAfterMs` 回归）→ **486 + 0**（同日 Desktop GUI 轮：3 条 client 用例（聊天富审批详情、`isMarkdownArtifact`/内联 Markdown、`ArtifactContentView`）、1 条 rpc `approvalPreview`、1 条 acceptance live parent、3 条 driver（rc.3 拍平 activation spec、stat 未知 id 兜底、`messageBoundary` 结算后写入）、1 条 locale 键用例扩展，共 +12）。
+- 全仓唯一测试总数是 **499 项（499 passed，0 skipped）**；上游 vendor 套件是另一套，**2,148 项（2,147 passed + 1 failed）**，不与 499 相加。
+- 计数从初版的 467 + 1 skipped → 474 + 0（2026-11-17 真实验证轮：1 个 skip 换成真实 `ApprovalService` 用例；新增插件 Save 走真实 `ApprovalService`、2 个 drafts 越界回归、2 个审批并发/调整回归、1 个 Desktop `workflowStallAfterMs` 回归）→ **486 + 0**（同日 Desktop GUI 轮：3 条 client 用例（聊天富审批详情、`isMarkdownArtifact`/内联 Markdown、`ArtifactContentView`）、1 条 rpc `approvalPreview`、1 条 acceptance live parent、3 条 driver（rc.3 拍平 activation spec、stat 未知 id 兜底、`messageBoundary` 结算后写入）、1 条 locale 键用例扩展，共 +12）→ **499 + 0**（同日 Web/ACP 轮：5 条 journal 备份/恢复/CLI、1 条跨会话选择持久化、4 条标签键盘/活区断言、2 条 runtime ripgrep 解析、1 条 `.d.ts` sourceMappingURL 断言，共 +13）。
 
 ### 0.4 文件计数口径
 
@@ -85,7 +85,7 @@
 
 | 命令 | 退出码 | 关键结果 |
 | --- | --- | --- |
-| `node scripts/verify.mjs` | 0 | build / typecheck / typecheck:tests / test / check:parity 全链通过；21 个测试文件，**486 passed + 0 skipped**（16:48 复核；02:2x 时为 474）；parity 24 passed；快照 `9a05cb0f5128` / 5689 bytes；末行 `verify: all checks passed` |
+| `node scripts/verify.mjs` | 0 | build / typecheck / typecheck:tests / test / check:parity 全链通过；21 个测试文件，**499 passed + 0 skipped**（20:07 复核；16:48 时为 486）；parity 24 passed；快照 `9a05cb0f5128` / 5689 bytes；末行 `verify: all checks passed` |
 | `node scripts/check-parity.mjs` | 0 | `tests/parity.test.ts` 24 passed；`契约快照通过：specs/parity.json (9a05cb0f5128, 5689 bytes)`（02:2x 时为 `4d53880a6e8a` / 5666 bytes） |
 | `node scripts/install-profile.mjs --context` | 0 | build + `npm pack` 产出 `dsh-workflow-0.1.0.tgz`；`tests/install-context.test.ts` 10 passed；`上下文安装校验通过` |
 | `node scripts/test-upstream.mjs` | **1** | 上游 56 个测试文件：55 passed / 1 failed；2,148 项：2,147 passed / 1 failed。失败是 `convergence.test.ts` 的一条 10,000ms 时间断言（本次 14,600ms） |
@@ -107,7 +107,7 @@
 
 **能不能据此发布？**
 
-不能仅凭本报告宣布可发布。本报告能证明“本地构建、类型检查、486 项仓库测试、契约快照、最小 dsh 上下文安装校验、真实 dsh 0.2.2-rc.3 headless 运行时激活、真实 `ApprovalService` 审批、scratch profile 的 tarball 安装、真实 Desktop 的 Create 审批（含富详情与调整）→留白→真实 provider 子代理执行→Amend→GUI 停止/恢复→产物内联/源码/时间线，以及 Desktop profile 的 tarball 重装”通过；仍不能证明跨会话 UI 恢复、真实 `@vscode/ripgrep`、多进程 journal 协调、GUI 读屏/窄屏键盘可用。发布前至少要先处理 §5.3 剩余的 P0 项（`.d.ts` sourceMappingURL）。是否发布由维护者决定，本报告不代替发布评审。
+不能仅凭本报告宣布可发布。本报告能证明“本地构建、类型检查、499 项仓库测试、契约快照、最小 dsh 上下文安装校验、真实 dsh 0.2.2-rc.3 headless 运行时激活、真实 `ApprovalService` 审批、scratch profile（`dwf-web` 与 `dwf-acp`）的 tarball 安装、真实 Desktop 的 Create 审批（含富详情与调整）→留白→真实 provider 子代理执行→Amend→GUI 停止/恢复→产物内联/源码/时间线、真实 Web GUI 的多版本产物切换/跨会话选择恢复/标签键盘与 420×900 窄屏、ACP stdio 的 skill→CreateWorkflow→`session/request_permission`→运行完成、真实 `@vscode/ripgrep`（lookahead 由 rg 报 `regex parse error`）、真实 journal 的备份与恢复演练，以及 Desktop profile 的 tarball 重装”通过；仍不能证明多进程 journal 协调、Desktop Electron 下真实读屏软件（Narrator）的逐项朗读、acp 传输的拒绝/取消分支与 HTTP 变体。`.d.ts` 的 sourceMappingURL 已在构建中清除并由测试断言（§5.2）。是否发布由维护者决定，本报告不代替发布评审。
 
 **必须同时看到的边界**
 
@@ -311,7 +311,7 @@
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
-| `node scripts/verify.mjs` | 0 | 21 个文件 **486 passed、0 skipped**；parity 24 passed；快照 `9a05cb0f5128` / 5689 bytes；`verify: all checks passed`（16:48 复核；本表其余命令仍是 12:2x 轮记录） |
+| `node scripts/verify.mjs` | 0 | 21 个文件 **499 passed、0 skipped**；parity 24 passed；快照 `9a05cb0f5128` / 5689 bytes；`verify: all checks passed`（20:07 复核；本表其余命令仍是 12:2x 轮记录） |
 | `node scripts/install-profile.mjs --context` | 0 | `dsh-workflow-0.1.0.tgz`；`tests/install-context.test.ts` 10 passed |
 | `node scripts/test-upstream.mjs` | 1 | 2,147 passed / 1 failed（`convergence.test.ts` 14,600ms > 10,000ms） |
 | `dsh plugin --profile dwfverify add <tarball>`（DSH_HOME 为临时目录） | 0 | pnpm 安装 0.1.0；profile 的 dependencies 与 bundles 都含 `dsh-workflow` |
@@ -373,25 +373,43 @@ GUI 里实际看到的（截图证据在本次会话记录里）：
 2. **`sessionPersistence.stat` 对未知 id 抛错**：新 actor 的确定性 id 在宿主里还没有会话，rc.3 的 `stat` 会抛 `Cannot read properties of undefined (reading 'id')`；driver 把这次抛错当成“没有旧会话”并走 `startActivation`。
 3. **`AmendWorkflow` 的 `missing_boundaries`**：引擎结算用 `putNode` 整条替换节点，driver 原先在结算前写 `messageBoundary`，会被覆盖；现在 `finishAsk` 在 `askTurnEnded`/`askSubmitAttempted` 之后写。
 
-仍未在 GUI 里验证：跨会话 UI 恢复、窄屏键盘与读屏、多版本产物切换。
+仍未在 Desktop Electron 窗口里操作的只有真实读屏软件（Narrator）的逐项朗读；跨会话恢复、窄屏键盘与读屏语义已由 §4.9 的 Web GUI 覆盖。Desktop 重启后，dsh 自己恢复的“工作流运行”标签页会显示宿主文案 “The owning DSH session must be open” 并持续 “加载中…”——这是 dsh 侧对未打开会话的标签页行为，插件无法关闭该 loading；同一 run 在所属会话打开后正常加载。
+
+### 4.9 Web GUI + ACP + ripgrep + journal 轮（2026-11-17 19:2x–20:1x）
+
+用 `--from-default-profile` 建了两个 scratch profile（`dwf-web`、`dwf-acp`），各装同一 `npm pack` 产物（`dsh-workflow-0.1.0-gui10.tgz`）。Web 由 `dsh --profile dwf-web --host 127.0.0.1 --port 38471 --no-open` 提供，UI 用 ZCode 内置浏览器按 DOM/ARIA 快照驱动；ACP 由 `scripts/verify-acp.mjs` 以 stdio JSON-RPC 驱动。
+
+| 环节 | 结果（证据） |
+| --- | --- |
+| 多版本产物切换 | Web 会话 `/workflow` 发布同名 `vernote` 两次：run `dwfrun-a33dde9c-35c2-4f88-a749-fe50336b765f` 完成，结果 `{"done":true}`。工作流中心 → 运行详情 → 产物 (1)：`版本` select 的选项为 `v2`（默认）与 `v1`，正文显示 `第二版内容 VER-TWO`；选择 `v1` 后同一卡片正文变为 `第一版内容 VER-ONE`，无重新加载。 |
+| 跨会话 / 刷新恢复 | 选择 run 后 `localStorage` 写入 `dsh-workflow:last-run:session-6b823869…=dwfrun-a33dde9c…` 与 `dsh-workflow:last-session`；`location.reload()` 后重新打开工作流中心，选中 run 仍是 `同名产物多版本切换验证`（h2 与 `aria-current` 一致）；把面板会话切到另一会话再切回，选中 run 恢复。`center-tab` 也持久化。 |
+| 标签键盘与读屏语义 | 运行详情 tablist 中选中 `产物 (1)` 后按 `ArrowLeft`：`aria-selected` 与焦点一起移到 `事件`；`ArrowRight` 回到 `产物 (1)`。AX 树含 `tablist` / `tab` / `tabpanel`、button 名称（`减少并发`/`增加并发`/`应用调整`/`允许一次`），以及 `role="status" aria-live="polite"` 的 `运行状态：已完成` 与 `深度求索中`。 |
+| 窄屏 | `setViewportSize({width:420,height:900})`：`documentElement.scrollWidth = 420`（无横向溢出），`.dwf-head` 计算样式 `flex-wrap: wrap`，标题/运行列表/详情仍在；方向键切换仍可用。 |
+| 聊天富审批详情（Web 客户端） | 原生审批卡里渲染插件 `conversation.approval.detail`：`workflow create`、阶段 `publish`、0 个代理、并发 stepper 14、`子代理模型` 输入、完整源码、“应用调整”（无调整项时禁用）与原生提示；原生 `允许一次` 获批后 run 启动。 |
+| ACP 传输完整审批会话 | `node scripts/verify-acp.mjs`：`initialize`（protocol 1）→ `session/new` → `session/prompt`；模型先调用 `skill`，再调用 `CreateWorkflow`；客户端收到 `session/request_permission`（options `allow_once` / `reject_once`）并选 `allow-once`；`session/prompt` 返回 `stopReason: end_turn`。journal 新 run `dwfrun-cc99f047-e924-4358-b402-de424147f686` 状态 `completed`，结果 `{"ok":true,"answer":2}`，事件 `run-started → run-launched → phase-entered → run-settled`。 |
+| 真实 `@vscode/ripgrep` | 修复前 profile 安装里没有 `dsh-tool-fs-search`，解析链落空。新增 `runtimeRipgrepRoots`/`findRuntimeRipgrep`：从 `process.resourcesPath` 的 `app.asar.unpacked/dsh/node_modules/@vscode/ripgrep-<platform>-<arch>/bin/rg(.exe)` 直接取二进制。正例 run `dwfrun-dd33adc3-75f7-4f92-ae4d-9951a24b203f`：`files.grep("DWFRGPROBE_", "rg-probe/*.txt")` → `{"count":2,"paths":["./rg-probe/probe.txt","./rg-probe/probe.txt"]}`。反证 run `dwfrun-02130ca9-8b57-4893-975a-69d96cd528ed`：`files.grep("(?=DWFRGPROBE_ALPHA)", …)` → errored，failure `{"code":"DriverError","message":"files.grep: rg: regex parse error:"}`；进程内 JS 正则支持 lookahead，这个失败只可能来自 ripgrep 的 Rust regex。 |
+| journal 备份 / 恢复 | `node scripts/journal.mjs verify`：真实 journal `schemaVersion 1`、12 个 run、94,208 bytes、`journal_mode=wal`；`backup --to …` 用 `VACUUM INTO` 产出 208,896 bytes 的单文件（`journal_mode=delete`，无 `-wal`/`-shm`）；恢复到临时目录后再次 `verify` 通过、12 个 run 可读。演练没有替换正在使用的 journal。 |
+| `.d.ts` sourceMappingURL | `node scripts/build.mjs` 现在同时删除 map 与声明文件末尾的 `//# sourceMappingURL=…`；`assertNoSourceMapComments` 覆盖 `.d.ts`；packaging 与 install-context 各新增断言（tarball 内所有 `.d.ts`/js/css 无该注释）。 |
+
+宿主侧残留：Desktop 重启后由 dsh 恢复的 run 标签页显示 “The owning DSH session must be open” 且持续 “加载中…”（dsh 对未打开会话的行为）；`tests/world.test.ts` 里“默认解析落空”的用例仍成立，因为普通 Node 测试进程没有 `process.resourcesPath`，只有 dsh 运行时才会命中 unpacked rg。
 
 ## 5. 仍未覆盖、已知差异、后续建议
 
 ### 5.1 未覆盖 / 未验收
 
-1. **真实 `@deepseek-ai/dsh-user-approval` 的完整 headless/acp 端到端**：真实 `ApprovalService` 的 waterfall/audit 与插件的 Save 审批已在 `tests/acceptance.test.ts` 验收；但那只覆盖“审批服务 + 插件工具”这一层，没有覆盖 acp 传输、turn-enclosed 的端到端会话。该包仍不在仓库依赖中，只从 `.research/dsh` 检出加载；源码缺席时用例显式 skip。
-2. **Desktop/Electron 真机**：完整 GUI 链路已在真实 Electron 窗口里验收（§4.7 + §4.8），包括插件启用、Create 审批（原生卡里带插件富详情、并发调整暂存后生效）、真实 provider 子代理执行、`FillWorkflowHole`、`AmendWorkflow`（缓存接续）、GUI 停止/恢复、Markdown 产物内联、运行详情/时间线/产物/源码/已保存。Desktop profile 已从旧 `file:` 安装改为 tarball 安装，`verify-profile --profile desktop` 通过。仍未验收：跨会话 UI 恢复、GUI 读屏、窄屏键盘、多版本产物切换。
-3. **真实 profile 卸载**：`--profile <name>` 安装已在一个 scratch profile 上执行（真实 dsh CLI + pnpm + `--dump-config`，随后删除）；`--uninstall` 仍未执行。
+1. **ACP 传输的拒绝 / 取消分支与 HTTP 变体**：真实 ACP stdio 会话已端到端验收（§4.9）：`initialize` → `session/new` → skill → `CreateWorkflow` → `session/request_permission` → `allow-once` → `end_turn`，run `dwfrun-cc99f047…` 完成 `{"ok":true,"answer":2}`。仍未覆盖：在 permission 上选 `reject_once`/`cancelled` 后的工具与 run 结算、`session/cancel` 中断审批、Streamable HTTP MCP、图片 prompt、跨进程 `session/resume`。真实 `@deepseek-ai/dsh-user-approval` 仍只从 `.research/dsh` 检出加载，不在仓库依赖中。
+2. **Desktop/Electron 真机**：完整 GUI 链路已在真实 Electron 窗口里验收（§4.7 + §4.8），包括插件启用、Create 审批（原生卡里带插件富详情、并发调整暂存后生效）、真实 provider 子代理执行、`FillWorkflowHole`、`AmendWorkflow`（缓存接续）、GUI 停止/恢复、Markdown 产物内联、运行详情/时间线/产物/源码/已保存。Desktop profile 已从旧 `file:` 安装改为 tarball 安装（当前 `gui10`），`verify-profile --profile desktop` 通过。多版本产物切换、跨会话/刷新恢复、窄屏键盘与 aria-live 已在真实 dsh Web GUI 验收（§4.9）；Desktop 侧用 AX 树核对了富审批详情的 role/name，残余是**真实读屏软件（Narrator）逐项朗读未操作**。Desktop 重启后 dsh 恢复的 run 标签页会停在 “The owning DSH session must be open” + “加载中…”（宿主行为，非插件）。
+3. **真实 profile 卸载**：`--profile <name>` 安装已在 scratch profile 上执行（真实 dsh CLI + pnpm + `--dump-config`）；`--uninstall` 仍未执行。
 4. **artifact 二进制 multipart 附件、snapshot 分页/增量 get**：dsh Connection 的附件编码与分页 API 未在本仓库可读，当前以 base64 + 整包 snapshot 可用。
 5. **多进程/多实例共享 journal 的协调**：当前假设一个 Desktop profile 一个 Host 进程；跨实例锁与 ownership 需要宿主提供租约。
 6. **en/zh 之外的 6 种 locale**：本插件只注册 en/zh；计划/文档称 dsh 支持 8 种，但本报告未复核 dsh 源码，也没有产品决策记录。
-7. **真实 `@vscode/ripgrep` 二进制**：只读了实现与测试（无 rg 回退、脚本化 rg、2001 命中），未在真实宿主里跑 rg。
-8. **journal 备份/恢复演练**：文档给了步骤，未实际执行恢复。
+7. **真实 `@vscode/ripgrep`**：已在 dsh 运行时验收（§4.9）。修复前 profile 安装解析不到 `dsh-tool-fs-search`，现在回退到 `app.asar.unpacked/.../rg.exe`；正例 2 命中，lookahead 反证得到 rg 的 `regex parse error`。仍未覆盖：`RIPGREP_CONFIG_PATH` 注入场景（代码强制 `--no-config`）、Windows 以外的平台包路径（逻辑按 `process.platform/arch` 拼装并有单测）。
+8. **journal 备份/恢复演练**：已执行（§4.9；真实 journal 12 run → `VACUUM INTO` 单文件 → 临时目录恢复 → `verify` 通过）。未演练：在 Desktop 运行时替换真实 journal；`scripts/journal.mjs restore` 已对占用文件显式报 `restore_busy`。
 9. **上游 2,148 项全绿**：仍有 1 项 convergence 时间断言失败（本轮 14,600ms > 10,000ms），见 §4.3。
 
 ### 5.2 已知差异（代码级）
 
-下表是独立复核与 GUI 验收提出的问题。每行都写“触发条件/可达性”和“确认方式”；“本次复读代码”指本报告撰写时重新读了对应实现，“沿用独立复核”指只核对了本地代码与任务数据里的官方行号、没有在本会话逐行复跑官方源码。**标注“已修复（验证轮）”的四项**在 2026-11-17 的真实验证轮修复，并各加了能在旧代码上失败的回归测试；其余仍未修复。
+下表是独立复核与 GUI 验收提出的问题。每行都写“触发条件/可达性”和“确认方式”；“本次复读代码”指本报告撰写时重新读了对应实现，“沿用独立复核”指只核对了本地代码与任务数据里的官方行号、没有在本会话逐行复跑官方源码。标注**已修复**的条目分别在验证轮、Desktop GUI 轮与 Web/ACP 轮修复，并各加了能在旧代码上失败的回归测试；其余仍未修复。
 
 严重度口径：**高** = 在攻击者预置条件下可写工作区外文件；**中** = 需要特定输入、并发或宿主行为（含跨会话 live run 的 retune、无 callId 的并发审批），或发布包元数据/契约与声明不一致；**低** = 只影响提示、排序、文档或测试空跑。
 
@@ -405,7 +423,10 @@ GUI 里实际看到的（截图证据在本次会话记录里）：
 | 低 → **已修复（GUI 轮）** | **产物卡片没有内联展开 Markdown 正文**：产物页只显示标题、“文档”类型与“下载产物”链接。**修复**：`ArtifactContentView` 把 `kind:'markdown'` 与 `text/markdown` 的 file-kind 都走内联 `MarkdownText`，正文包在 `.dwf-artifact-body` 里。 | markdown 产物（含 file-kind 的 `text/markdown`）。 | `src/client/artifacts.tsx`（`isMarkdownArtifact`/`artifactTextContent`/`ArtifactContentView`）；新增 `tests/client.test.ts` 回归；§4.8 实测 |
 | 高 → **已修复（GUI 轮）** | **rc.3 的 activation spec 拍平后子代理启动即失败**：dsh 0.2.2-rc.3 的 `ctx.subagents.startActivation` 读 `spec.parent.id`/`spec.cwd`/`spec.agentOptions`/`spec.maxDepth`（顶层），rc.1 读 `spec.request.*`。driver 只发嵌套形态时，真实 Desktop 的每个 `agent().ask()` 都立刻以 `DriverError: Cannot read properties of undefined (reading 'id')` 失败（`spentTokens: 0`）。**修复**：同时发送顶层字段与嵌套 `request`，各版本忽略对方的多余键；`exec.agent` 若是不带 `session.header` 的工具 facade，host 用 `ctx.agents.get(agent.id)` 取回真实 live agent；`sessionPersistence.stat` 对未知 id 的抛错按“没有旧会话”处理。 | 任何真实 dsh 0.2.2-rc.3 上的子代理 ask。 | `src/driver/dsh.ts`（双形态 spec、stat 兜底）、`src/host/index.ts`（live parent）；新增 `tests/driver.test.ts` 两条、`tests/acceptance.test.ts` 一条回归；§4.8 实测 |
 | 中 → **已修复（GUI 轮）** | **`AmendWorkflow` 对已完成 run 报 `missing_boundaries`**：driver 在引擎结算前写 `messageBoundary`，而引擎结算用 `putNode` 整条替换节点，边界被覆盖。**修复**：`finishAsk` 在 `askTurnEnded`/`askSubmitAttempted` 之后写边界。 | 对任何含已完成 ask 的 run 调 `AmendWorkflow`。 | `src/driver/dsh.ts`（`finishAsk`）；新增 `tests/driver.test.ts` “writes the transcript boundary after the engine settles the ask”（旧代码在断言顺序上失败）；§4.8 实测 |
-| 中 | **`dist`/`vendor` 的 `.d.ts` 仍带 `sourceMappingURL`**：构建断言只扫 js/mjs/cjs/css；发布清单包含这两棵树，其中 129 个 `.d.ts` 带注释，而对应的 `.d.ts.map` 已被删除。 | 每次 build/pack 都会发生；只影响发布包里的声明文件注释，不影响运行时代码。 | `scripts/build.mjs:40-49`；本次实测命令见下；`{total:129,hit:129}` |
+| 中 → **已修复（Web/ACP 轮）** | **`dist`/`vendor` 的 `.d.ts` 仍带 `sourceMappingURL`**：构建断言只扫 js/mjs/cjs/css；发布清单包含这两棵树，其中 129 个 `.d.ts` 带注释，而对应的 `.d.ts.map` 已被删除。**修复**：`removeSourceMaps` 同时剥掉声明末尾的 `//# sourceMappingURL=…`，`assertNoSourceMapComments` 覆盖 `.d.ts`；tarball 断言扫描全部 `.d.ts`/js/css。 | 每次 build/pack 都会发生；只影响发布包里的声明文件注释，不影响运行时代码。 | `scripts/build.mjs`；`tests/packaging.test.ts` 新增“vendor declaration files carry no sourceMappingURL”；`tests/install-context.test.ts` 扫描整个 tarball |
+| 中 → **已修复（Web/ACP 轮）** | **profile 安装解析不到自带 ripgrep**：`@vscode/ripgrep` 只存在于 `dsh-tool-fs-search` 的依赖树里，而 profile 不安装该包；解析落空后 `files.grep` 静默走进程内遍历，真实宿主从未用上 rg。**修复**：新增 `runtimeRipgrepRoots`/`findRuntimeRipgrep`，从 `process.resourcesPath`（Electron）与可执行文件旁的 `app.asar.unpacked/dsh/node_modules/@vscode/ripgrep-<platform>-<arch>/bin/rg(.exe)` 直接取二进制。 | 任何真实 dsh 运行时里的 `files.grep`；普通 Node 测试进程没有 `resourcesPath`，仍走回退。 | `src/driver/world.ts`（`resolveBundledRipgrepPath`、`runtimeRipgrepRoots`、`findRuntimeRipgrep`）；新增 `tests/world.test.ts` 两条回归；§4.9 用 lookahead 反证 |
+| 低 → **已修复（Web/ACP 轮）** | **UI 选择不会跨刷新/跨会话恢复**：`rememberRun` 只写模块内 Map，运行标签页在 reload 后丢失身份；工作流中心切回会话时总落到列表第一项。**修复**：`lastRunFor` 先读内存再读 `localStorage`；中心用“带会话标签的 selection”，切换会话时先解析该会话记住的 run；`center-tab` 也持久化。 | Web/Desktop 渲染器 reload、面板会话切换。 | `src/client/index.tsx`（`LAST_RUN_PREFIX`、`lastRunFor`、`selection`）；新增 `tests/client.test.ts` 持久化用例；§4.9 reload/切换实测 |
+| 低 → **已修复（Web/ACP 轮）** | **标签页没有方向键导航，状态变化不进入活区**：tablist 只有 `role=tab` 与 roving tabIndex，无 Arrow/Home/End；运行状态更新只改可见文本，读屏不会播报。**修复**：新增 `a11y.ts`（`tabListTarget`/`activateTabKey`/`focusTab`），中心与运行详情 tablist 共用；运行详情与中心加 `role="status" aria-live="polite"` 的 sr-only 状态区，审批错误 `role="alert"`、暂存结果 `aria-live`；≤520px 增加布局规则与 `.dwf-sr-only`。 | 键盘用户与读屏用户；窄屏（≤520/760px）。 | `src/client/a11y.ts`、`src/client/index.tsx`、`src/client/run-detail.tsx`、`src/client/approval.tsx`；新增 4 条 client 断言；§4.9 实测 ArrowLeft 产物→事件、420×900 无横向溢出 |
 | 中 | **Fill 的 `path` 字节语义与官方不同**：本地走 `readWorkflowScriptFile`，会剥 `/* zcode-workflow` 块并强制工作区 realpath；官方 `resolveFillBody` 是 `readFile(...,'utf8')` 原样读取、空文件报 `workflow_fill_file_unreadable`、不做工作区包含检查。 | 只在 Fill 使用 `path` 来源时触发；`script` 内联来源不受影响。 | `src/host/service.ts:942`、`src/host/drafts.ts:137-150`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/fill-workflow-hole-resolve.ts:280-305`；本次复读本地代码，官方源码沿用独立复核引用 |
 | 中 | **Amend 同字节检查无条件执行**：官方只在没有给 `max_concurrency`、也没有给 `subagent_model` 时才做 `script_unchanged` 预检；本地 `{run_id,path,max_concurrency}` 在前驱字节未变时会被误拒。 | Amend 使用 `path` 且字节未变，同时带了 `max_concurrency` 或 `subagent_model`。 | `src/host/service.ts:1126-1131`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/amend-workflow-source.ts:248-270`；本次复读本地代码，官方源码沿用独立复核引用 |
 | 中 | **Amend 省略 `path` 时无条件沿用旧 `scriptPath`**：没有先读旧文件比较字节；用户改过旧草稿时，新 run 会执行旧脚本却把 `GetWorkflowRun.scriptPath` 指向已改动的文件。 | Amend 不带 `script`/`path`，且旧 `scriptPath` 指向的文件已被用户改动。 | `src/host/service.ts:1136-1140,1160-1161`；官方 `amend-workflow-source.ts:165-187`；本次复读本地代码，官方源码沿用独立复核引用 |
@@ -468,7 +489,7 @@ node -e "const fs=require('fs'),path=require('path');let total=0,hit=0;function 
 ### 5.4 常见追问（正文回答）
 
 - **官方对照的精确基线是什么？** ZCode 3.18.2，提交 `fec9759`（`README.md:3`）；dsh 运行版本 rc.3，`.research/dsh` 是 rc.1 快照。peer/devDeps 的 rc.1 是兼容窗口下界/测试固定版本，不是官方行为基线。
-- **486 和 24 能相加吗？** 不能。21 个测试文件包含 `tests/parity.test.ts`；486 已包含 parity 的 24 项。全仓唯一总数是 486（486 passed、0 skipped）；上游 2,148 是另一套。
+- **499 和 24 能相加吗？** 不能。21 个测试文件包含 `tests/parity.test.ts`；499 已包含 parity 的 24 项。全仓唯一总数是 499（499 passed、0 skipped）；上游 2,148 是另一套。
 - **为什么 10 个工具里 6 个是“部分”？** 因为差异是真实的官方语义差异，不是测试没跑：Create 有 path 提示/schema/path realpath 三项，Amend 有三项，Fill 有 path 字节语义，List 有排序/updatedAt，Save 有 schema 收窄，Eval 有 timeout/空串。逐条见 §5.2。
 - **这 6 个“部分”对用户的实际影响是什么？** Create：path 来源编译失败时模型看不到文件名；不能传官方 `saved.path`；工作区外 path 被拒。Amend：带设置的同字节 path 会被误拒；旧草稿被改过时 `scriptPath` 可能指向错文件；跨会话 live retune 可无审批。Fill：带 sentinel 的 fill 文件会被剥块；工作区外 path 被拒。List：排序/updatedAt 与官方不同。Save：模型不能传 `path/overwrite/shadowing`，由服务端 `plan()` 派生。Eval：越界 timeout 被静默夹取；空 code 会执行。
 - **这个插件现在能发布/给用户用吗？** 本报告不能作为发布放行依据。P0 只剩 `.d.ts` sourceMappingURL 一项；Desktop/Electron GUI 与真实 provider 的完整工作流仍未验收，都是发布前应先处理的项；是否发布由维护者决定。

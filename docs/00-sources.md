@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | 源类型检查 | `npx tsc --noEmit` | 退出 0 |
 | 源+测试类型检查 | `npx tsc -p tsconfig.test.json --noEmit` | 退出 0 |
-| 总验收 | `node scripts/verify.mjs` | 复核基线为 20 个测试文件 / 377 项；集成阶段新增断言后 21 个文件 / 465 项（464 passed + 1 skipped）；2026-11-17 真实验证轮与 Desktop GUI 轮后最终 **21 个测试文件 / 486 passed + 0 skipped**，build → 两次 tsc → `vitest run` → `check-parity` 无失败，最后一行 `verify: all checks passed` |
+| 总验收 | `node scripts/verify.mjs` | 复核基线为 20 个测试文件 / 377 项；集成阶段新增断言后 21 个文件 / 465 项（464 passed + 1 skipped）；2026-11-17 真实验证轮、Desktop GUI 轮与 Web/ACP 轮后最终 **21 个测试文件 / 499 passed + 0 skipped**，build → 两次 tsc → `vitest run` → `check-parity` 无失败，最后一行 `verify: all checks passed` |
 | 契约快照 | `node scripts/check-parity.mjs` | 复核基线 17 项、`741508d800a6`（3931 bytes）；集成阶段新增 approval/UI snapshot/hole 断言后 24 项通过，快照 `4d53880a6e8a`（5666 bytes）；GUI 轮新增 `approvalPreview` 端点后最终快照 `9a05cb0f5128`（5689 bytes） |
 | 安装上下文 | `node scripts/install-profile.mjs --context` | build → pack → `tests/install-context.test.ts` 通过，退出 0；复核基线 8 项，集成阶段新增断言后当前 10 项 |
 | 上游历史基线 | 2026-11-16 的完整上游套件记录 | 重定向 `TEMP` 后 **2146 passed / 2 failed**；两项 `convergence` 10s 断言在 20668ms / 29488ms 失败（历史注记，2026-11-17 未重跑） |
@@ -155,7 +155,7 @@ npx vitest run --config vitest.upstream.config.ts vendor/zcode/dynamic-workflow-
 
 ### 6.3 结论
 
-上游测试通过不能替代 dsh Host 集成测试。当前仓库的本地测试复核基线是 **20 个文件 / 377 项**（2026-11-17 本轮实测，`npx vitest run --config vitest.config.ts`）；集成阶段新增断言后，`node scripts/verify.mjs` 的最终输出为 **21 个文件 / 465 项（464 passed + 1 skipped）**。新增测试覆盖工具契约、审批策略、快照投影、驱动、世界面、客户端、打包与 apply-ready 验收。
+上游测试通过不能替代 dsh Host 集成测试。当前仓库的本地测试复核基线是 **20 个文件 / 377 项**（2026-11-17 本轮实测，`npx vitest run --config vitest.config.ts`）；集成阶段新增断言后，`node scripts/verify.mjs` 的最终输出为 **21 个文件 / 499 项（499 passed + 0 skipped）**。新增测试覆盖工具契约、审批策略、快照投影、驱动、世界面、客户端、打包与 apply-ready 验收；Web/ACP 轮新增 journal 备份恢复、跨会话选择持久化、标签键盘/活区、runtime ripgrep 解析与 `.d.ts` sourceMappingURL 断言。
 
 ## 7. 复查与重新提取
 
