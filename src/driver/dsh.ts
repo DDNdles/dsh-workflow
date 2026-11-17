@@ -131,6 +131,20 @@ export const TRANSIENT_CONTINUE_PROMPT =
 /** 连续多久没有一次成功的模型请求就发 runStalled（与上游 20 分钟一致）。 */
 export const WORKFLOW_STALL_NOTIFY_AFTER_MS = 20 * 60_000;
 
+/**
+ * 读宿主的可调停滞窗口。dsh 的插件作用域对未 inject 的属性会抛
+ * `cannot get property "…" without inject`（Desktop 没有提供这个键），所以不能只靠
+ * `typeof ctx.x` 判断；抛错、缺失、非正数都回默认值。
+ */
+function readStallAfterMs(ctx: Dsh): number {
+  try {
+    const value = (ctx as unknown as { workflowStallAfterMs?: unknown }).workflowStallAfterMs;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : WORKFLOW_STALL_NOTIFY_AFTER_MS;
+  } catch {
+    return WORKFLOW_STALL_NOTIFY_AFTER_MS;
+  }
+}
+
 /** ACTIVATION_LIMIT_REACHED 的指数退避：250ms 起、8s 封顶。 */
 export const ACTIVATION_BACKOFF_BASE_MS = 250;
 export const ACTIVATION_BACKOFF_MAX_MS = 8_000;
@@ -321,7 +335,9 @@ export class DshDriver implements WorkflowDriver {
   ) {
     this.routes = routes;
     // 宿主可用 ctx.workflowStallAfterMs 调整停滞通知窗口（运维/测试）；默认与上游一致的 20 分钟。
-    this.stallAfterMs = typeof this.ctx?.workflowStallAfterMs === 'number' ? this.ctx.workflowStallAfterMs : WORKFLOW_STALL_NOTIFY_AFTER_MS;
+    // 真实 dsh 的插件作用域对未 inject 的属性会**抛错**而不是返回 undefined（Desktop 就没有提供
+    // 这个键），所以这里必须兜住——否则 CreateWorkflow 在审批通过后直接失败。
+    this.stallAfterMs = readStallAfterMs(this.ctx);
     this.removeCreatedListener = this.ctx.on('agent/created', ({ agent }: Dsh) => this.installAsk(agent));
   }
 

@@ -6,6 +6,7 @@ import { AutoDriver } from '../vendor/zcode/dynamic-workflow-runtime/tests/auto-
 import {
   DshDriver,
   NativeActorBackend,
+  WORKFLOW_STALL_NOTIFY_AFTER_MS,
   activationBackoffMs,
   transientBackoffMs,
 } from '../src/driver/dsh.js';
@@ -49,6 +50,8 @@ function setup(options: {
   activationCapacity?: number;
   /** 每次 activation 在跑 turn 前先占住席位若干毫秒，保证并发起步的 actor 会真的撞上容量。 */
   activationDelayMs?: number;
+  /** 模拟真实 dsh 插件作用域：读未 inject 的 `workflowStallAfterMs` 会抛错。 */
+  throwingStallAccess?: boolean;
 } = {}) {
   const createdListeners: ((event: any) => unknown)[] = [];
   const agents = new Map<string, any>();
@@ -72,7 +75,6 @@ function setup(options: {
     session: { header: { id: 'parent-session', delegationDepth: 0 } },
   };
   const ctx: any = {
-    workflowStallAfterMs: options.stallAfterMs,
     on: vi.fn((name: string, listener: (event: any) => unknown) => {
       if (name === 'agent/created') createdListeners.push(listener);
       return () => { const at = createdListeners.indexOf(listener); if (at >= 0) createdListeners.splice(at, 1); };
@@ -141,6 +143,14 @@ function setup(options: {
     getNode: vi.fn((run: string, site: string, ordinal: number) => ({ runId: run, siteId: site, ordinal, kind: 'ask', inputHash: 'hash', status: 'running' })),
     putNode: vi.fn(),
   };
+  if (options.throwingStallAccess === true) {
+    Object.defineProperty(ctx, 'workflowStallAfterMs', {
+      get() { throw new Error('cannot get property "workflowStallAfterMs" without inject'); },
+      configurable: true,
+    });
+  } else {
+    ctx.workflowStallAfterMs = options.stallAfterMs;
+  }
   const sink: any = {
     askWaiting: vi.fn(), askExecuting: vi.fn(), askProgress: vi.fn(), askStats: vi.fn(),
     askMutating: vi.fn(), askFailed: vi.fn(), askSubmitAttempted: vi.fn(), askTurnEnded: vi.fn(),
@@ -702,6 +712,12 @@ describe('DSH workflow model failure policy', () => {
       ask: { siteId: 'ask-one', ordinal: 1 },
     });
     expect(host.sink.askFailed).not.toHaveBeenCalled();
+    host.driver.dispose();
+  });
+
+  it('falls back to the default stall window when the host scope throws on the property', () => {
+    const host = setup({ throwingStallAccess: true });
+    expect((host.driver as any).stallAfterMs).toBe(WORKFLOW_STALL_NOTIFY_AFTER_MS);
     host.driver.dispose();
   });
 

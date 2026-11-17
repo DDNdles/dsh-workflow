@@ -38,10 +38,10 @@
 ### 0.3 测试计数口径
 
 - `node scripts/verify.mjs` 跑 **21 个测试文件**，其中包含 `tests/parity.test.ts`。
-- 这 21 个文件的合计是 **473 passed + 0 skipped = 473 项**；**473 已经包含 parity 的 24 项**，不能再把 24 加上去。
+- 这 21 个文件的合计是 **474 passed + 0 skipped = 474 项**；**474 已经包含 parity 的 24 项**，不能再把 24 加上去。
 - `node scripts/check-parity.mjs` 会单独再跑一次 `tests/parity.test.ts`（24 项），这是重复运行，不是额外测试。
-- 全仓唯一测试总数是 **473 项（473 passed，0 skipped）**；上游 vendor 套件是另一套，**2,148 项（2,147 passed + 1 failed）**，不与 473 相加。
-- 计数从初版的 467 + 1 skipped 变成 473 + 0，来源是 2026-11-17 的真实验证轮：原来的 1 个 skip 换成了真实 `ApprovalService` 用例（+1 passed、-1 skipped），并新增 1 个“插件 Save 审批走真实 ApprovalService”用例、2 个 drafts 越界回归、2 个审批并发/调整回归（+5 passed）。
+- 全仓唯一测试总数是 **474 项（474 passed，0 skipped）**；上游 vendor 套件是另一套，**2,148 项（2,147 passed + 1 failed）**，不与 474 相加。
+- 计数从初版的 467 + 1 skipped 变成 474 + 0，来源是 2026-11-17 的真实验证轮：原来的 1 个 skip 换成了真实 `ApprovalService` 用例（+1 passed、-1 skipped），并新增 1 个“插件 Save 审批走真实 ApprovalService”用例、2 个 drafts 越界回归、2 个审批并发/调整回归、1 个 Desktop `workflowStallAfterMs` 回归（+6 passed）。
 
 ### 0.4 文件计数口径
 
@@ -85,7 +85,7 @@
 
 | 命令 | 退出码 | 关键结果 |
 | --- | --- | --- |
-| `node scripts/verify.mjs` | 0 | build / typecheck / typecheck:tests / test / check:parity 全链通过；21 个测试文件，473 passed + 0 skipped（473）；parity 24 passed；快照 `4d53880a6e8a` / 5666 bytes；末行 `verify: all checks passed` |
+| `node scripts/verify.mjs` | 0 | build / typecheck / typecheck:tests / test / check:parity 全链通过；21 个测试文件，474 passed + 0 skipped（474）；parity 24 passed；快照 `4d53880a6e8a` / 5666 bytes；末行 `verify: all checks passed` |
 | `node scripts/check-parity.mjs` | 0 | `tests/parity.test.ts` 24 passed；`契约快照通过：specs/parity.json (4d53880a6e8a, 5666 bytes)` |
 | `node scripts/install-profile.mjs --context` | 0 | build + `npm pack` 产出 `dsh-workflow-0.1.0.tgz`；`tests/install-context.test.ts` 10 passed；`上下文安装校验通过` |
 | `node scripts/test-upstream.mjs` | **1** | 上游 56 个测试文件：55 passed / 1 failed；2,148 项：2,147 passed / 1 failed。失败是 `convergence.test.ts` 的一条 10,000ms 时间断言（本次 14,600ms） |
@@ -107,12 +107,12 @@
 
 **能不能据此发布？**
 
-不能仅凭本报告宣布可发布。本报告能证明“本地构建、类型检查、473 项仓库测试、契约快照、最小 dsh 上下文安装校验、真实 dsh 0.2.2-rc.3 headless 运行时激活、真实 `ApprovalService` 审批、scratch profile 的 tarball 安装”通过；仍不能证明 Desktop/Electron GUI、真实 provider 的完整工作流、真实 `@vscode/ripgrep`、多进程 journal 协调可用。发布前至少要先处理 §5.3 剩余的 P0 项（`.d.ts` sourceMappingURL），并完成 §5.1 的 Desktop 验收。是否发布由维护者决定，本报告不代替发布评审。
+不能仅凭本报告宣布可发布。本报告能证明“本地构建、类型检查、474 项仓库测试、契约快照、最小 dsh 上下文安装校验、真实 dsh 0.2.2-rc.3 headless 运行时激活、真实 `ApprovalService` 审批、scratch profile 的 tarball 安装、真实 Desktop 的 Create→审批→运行→产物/源码/时间线 GUI 链路”通过；仍不能证明真实 provider 的多子代理完整工作流、真实 `@vscode/ripgrep`、多进程 journal 协调、GUI 读屏/窄屏可用。发布前至少要先处理 §5.3 剩余的 P0 项（`.d.ts` sourceMappingURL）。是否发布由维护者决定，本报告不代替发布评审。
 
 **必须同时看到的边界**
 
 - 真实 `@deepseek-ai/dsh-user-approval` 的 `ctx.approval` waterfall/audit **已在本机验收**：从检出的 dsh 源码按 file URL 加载真实包，`ApprovalService` 在真实 Cordis Context 里完成 `approval/asked → approval/decided`；插件的 Save 审批也走同一条真实 waterfall（§4.6）。该包仍不在仓库依赖里，源码缺席时用例显式 skip。
-- Desktop/Electron 真机、真实 provider 的 Create→hole→fill→amend→resume、GUI 视觉与读屏**未验收**。真实 dsh headless 运行时已验收（§4.6），但那不是 Electron GUI。
+- Desktop/Electron 的**基础 GUI 链路已验收**（§4.7）：插件在“已安装插件”里启用、`CreateWorkflow` 审批、运行完成、运行详情/时间线/产物/源码/已保存均实际渲染；真实 provider 的多子代理 Create→hole→fill→amend→resume、审批卡调整控件、窄屏键盘与读屏**仍未验收**。Desktop profile 仍是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本）。
 - 真实 profile 的 `--profile <name>` 安装**已在一个 scratch profile 上执行**（真实 dsh CLI + pnpm，`--dump-config` 通过），随后删除；用户现有 profile 未被修改。`--uninstall` 仍未执行。
 - Desktop profile 的现状是**开发态 `file:` 安装**：`dist` 与工作区硬链接，`package.json` 与 locale 是旧副本；CLI 拒绝管理 desktop profile（`error: profile "desktop" is managed exclusively by the Electron application`），需在 Desktop 命令运行时重装 tarball。详见 §4.6。
 - 仍存在若干已知差异，见 §5.2；草稿写盘包含检查、UI approve 悬挂、hostPending FIFO 三项已在本轮修复并加了回归测试；`.d.ts` sourceMappingURL 仍是发布前应先处理的项。
@@ -146,7 +146,7 @@
 | 打包/安装 | peer 矩阵、`engines.dsh`、发布文件清单、构建后无 `.map` 与 `sourceMappingURL`、安装/验证脚本 | 部分（`dist`/`vendor` 的 129 个 `.d.ts` 仍带 `sourceMappingURL`；构建断言只覆盖 js/mjs/cjs/css） | tarball 本地验证；真实 dsh 0.2.2-rc.3 scratch profile 安装 + `--dump-config` 通过；Desktop profile 仍是旧 `file:` 安装 | `package.json`、`scripts/build.mjs:40-49`、`tests/packaging.test.ts`、`tests/install-context.test.ts` |
 | 官方 display/TUI 逐字复刻 | 本仓库分析文档判断 dsh 没有官方 display/TUI 通道（该前提未在本会话独立复核 dsh 源码） | 不适用（前提来自本仓库分析，不是本次验证结论） | 不适用 | `docs/01-dsh-analysis.md`、`docs/02-zcode-analysis.md`；客户端以 slots + `WorkflowRpcService` 渲染本地等价物 |
 | 真实 dsh-user-approval 端到端 | waterfall + audit | 已覆盖（真实包 file URL 加载；源码缺席时显式 skip） | **已验收**：waterfall 产生 `approval/asked → approval/decided`，插件 Save 审批走同一条链路 | `tests/acceptance.test.ts:231-272`、`tests/helpers/context.ts:513-535` |
-| Desktop/Electron 真机 | GUI、读屏、真实 provider 执行 | 未覆盖 | 未验收；profile 仍是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本） | 本轮未启动 Electron；`verify-profile --profile desktop` 如实失败（§4.6） |
+| Desktop/Electron 真机 | GUI、读屏、真实 provider 执行 | 部分覆盖（基础链路已验收；富审批卡与真实多子代理流程未验收） | **部分验收**：插件启用、Create 审批、运行完成、运行详情/时间线/产物/源码/已保存实际渲染；GUI 视觉/读屏/窄屏未验收。profile 仍是旧 `file:` 安装 | §4.7；`verify-profile --profile desktop` 如实失败（§4.6） |
 | 8 种 locale | 计划/文档称 dsh 支持 8 种 locale（未在本会话复核 dsh 源码）；本插件只注册 en/zh | 未覆盖（只做 en/zh；没有产品决策记录） | 不适用 | `locale/en.json`、`locale/zh.json` |
 
 矩阵附注：
@@ -260,12 +260,12 @@
 - 关键输出：
   - `=== build ===` → `Built host and DSH client module without source maps`
   - `=== typecheck ===`、`=== typecheck:tests ===` → 无输出（通过）
-  - `=== test ===` → `Test Files 21 passed (21)`；`Tests 473 passed (473)`；耗时 42.46s（2026-11-17 真实验证轮）
+  - `=== test ===` → `Test Files 21 passed (21)`；`Tests 474 passed (474)`；耗时 42.46s（2026-11-17 真实验证轮）
   - `=== check:parity ===` → `Test Files 1 passed (1)`；`Tests 24 passed (24)`
   - `契约快照通过：specs/parity.json (4d53880a6e8a, 5666 bytes)`
   - 末行：`verify: all checks passed`
 
-计数说明：21 个文件包含 `tests/parity.test.ts`，473 已包含 parity 的 24 项；`check:parity` 的 24 项是重复运行，不能相加。全仓唯一测试总数是 473 passed、0 skipped。
+计数说明：21 个文件包含 `tests/parity.test.ts`，474 已包含 parity 的 24 项；`check:parity` 的 24 项是重复运行，不能相加。全仓唯一测试总数是 474 passed、0 skipped。
 
 初版唯一的 skip 是 `tests/acceptance.test.ts:234` 的 `真实 ctx.approval 未验收…`。本轮把 `loadRealApproval` 增加了 `.research/dsh/.../dsh-user-approval` 的 file URL 兜底，skip 已消失：`tests/acceptance.test.ts` 现在是 **9 passed、0 skipped**，其中两条走真实 `ApprovalService`。
 
@@ -311,7 +311,7 @@
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
-| `node scripts/verify.mjs` | 0 | 21 个文件 473 passed、0 skipped；parity 24 passed；快照 `4d53880a6e8a`；`verify: all checks passed` |
+| `node scripts/verify.mjs` | 0 | 21 个文件 474 passed、0 skipped；parity 24 passed；快照 `4d53880a6e8a`；`verify: all checks passed` |
 | `node scripts/install-profile.mjs --context` | 0 | `dsh-workflow-0.1.0.tgz`；`tests/install-context.test.ts` 10 passed |
 | `node scripts/test-upstream.mjs` | 1 | 2,147 passed / 1 failed（`convergence.test.ts` 14,600ms > 10,000ms） |
 | `dsh plugin --profile dwfverify add <tarball>`（DSH_HOME 为临时目录） | 0 | pnpm 安装 0.1.0；profile 的 dependencies 与 bundles 都含 `dsh-workflow` |
@@ -324,12 +324,42 @@
 
 Desktop profile 的硬链接与旧副本是**部署状态**问题，不是源码回归：`node scripts/verify-profile.mjs --profile desktop` 的失败是如实报告。修复方式是在 Desktop 的 Bundled command runtime 里重装 tarball（`docs/04-operations.md` 的手工步骤），本轮没有改用户的 Desktop profile。
 
+### 4.7 Desktop GUI 验收（2026-11-17 13:06–13:22，真实 Electron 窗口）
+
+在真实 DeepSeek Harness Desktop（Electron，dsh 0.2.2-rc.3）里用屏幕读取与真实点击完成了一轮 GUI 链路验证。**这一步发现并修复了一个只有真实宿主才会暴露的阻断缺陷**：
+
+1. 在会话里让模型调用 `CreateWorkflow`，审批卡出现并点“允许一次”后，工具返回
+   `Error: cannot get property "workflowStallAfterMs" without inject`，运行没有启动。
+2. 根因：`DshDriver` 构造时直接读 `this.ctx?.workflowStallAfterMs`；dsh 的插件作用域对未
+   `inject` 的属性会**抛错**，不是返回 `undefined`。测试用的假 ctx 一直提供了这个键，所以
+   本地 474 项测试全绿也没抓住。
+3. 修复：`src/driver/dsh.ts` 新增 `readStallAfterMs()`，try/catch 后回默认 20 分钟；新增
+   回归测试 `falls back to the default stall window when the host scope throws on the property`
+   （假 ctx 用 getter 抛错模拟真实作用域，旧代码会在 setup 阶段直接炸）。
+4. 重新 build（Desktop profile 的 `dist` 与工作区是硬链接，构建原地更新）并重启 Desktop 后，
+   同一脚本跑通：`Workflow dwfrun-21a2a039-c3c7-4ff8-b324-2545d2e6a80a completed. Completed in 1s,
+   across 1 phases. 1 step`。
+
+GUI 里实际看到的（截图证据在本次会话记录里）：
+
+| 界面 | 结果 |
+| --- | --- |
+| 插件 → 已安装插件 | 列表出现“工作流”（描述“具备类型化任务、持久化恢复、时间线和产物的多智能体工作流。”），开关为**开** |
+| 工作流中心 → 运行 | 运行列表出现“GUI 验证”，状态“已完成”；详情含 run id、`0 tokens · 已结算 1/1 步`、草稿路径 `.dsh/workflow-drafts/GUI-验证-a0410f83.ts`、创建时间；结果区显示 `{ "ok": true }` |
+| 运行详情标签页 | 时间线、演员、步骤、事件、产物 (1)、源码均可切换；源码页逐字显示提交的脚本 |
+| 产物 | 显示“GUI 验证 / 文档”卡片和“下载产物”链接（blob URL）；正文没有在卡片里内联展开（见 §5.2 的 UI 差异） |
+| 时间线 | 对只有 `phase()`、没有 `agent()` 的脚本显示“该运行没有阶段图。”；这是当前投影的行为，不是崩溃 |
+| 已保存 | 空态“没有已保存的工作流。”+“新建工作流”按钮 |
+| 审批 | `CreateWorkflow` 弹出 dsh 原生审批卡（“等待审批 / workflow create / 拒绝 / 允许一次”）；允许后运行启动。插件自己的富审批卡只在工作流中心有订阅者时投影，聊天里默认走 dsh 原生卡 |
+
+仍未在 GUI 里验证：真实 provider 的多子代理 Create→hole→fill→amend→resume、审批卡里的“始终允许/调整并发/模型”控件、窄屏键盘与读屏、产物正文的内联渲染与多版本切换。这些列在 §5.1。
+
 ## 5. 仍未覆盖、已知差异、后续建议
 
 ### 5.1 未覆盖 / 未验收
 
 1. **真实 `@deepseek-ai/dsh-user-approval` 的完整 headless/acp 端到端**：真实 `ApprovalService` 的 waterfall/audit 与插件的 Save 审批已在 `tests/acceptance.test.ts` 验收；但那只覆盖“审批服务 + 插件工具”这一层，没有覆盖 acp 传输、turn-enclosed 的端到端会话。该包仍不在仓库依赖中，只从 `.research/dsh` 检出加载；源码缺席时用例显式 skip。
-2. **Desktop/Electron 真机**：无法在本会话启动 Electron，也没有对真实 provider 跑一轮 Create→hole→fill→amend→resume；GUI 视觉、读屏、窄屏键盘操作未验收。另：Desktop profile 目前是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本），`verify-profile --profile desktop` 如实失败。
+2. **Desktop/Electron 真机**：基础 GUI 链路已在真实 Electron 窗口里验收（§4.7），包括插件启用、Create 审批、运行完成、运行详情/时间线/产物/源码/已保存。仍未验收：真实 provider 的多子代理 Create→hole→fill→amend→resume、富审批卡的调整控件、GUI 视觉/读屏/窄屏键盘。另：Desktop profile 目前是旧 `file:` 安装（`dist` 硬链接、`package.json`/locale 旧副本），`verify-profile --profile desktop` 如实失败。
 3. **真实 profile 卸载**：`--profile <name>` 安装已在一个 scratch profile 上执行（真实 dsh CLI + pnpm + `--dump-config`，随后删除）；`--uninstall` 仍未执行。
 4. **artifact 二进制 multipart 附件、snapshot 分页/增量 get**：dsh Connection 的附件编码与分页 API 未在本仓库可读，当前以 base64 + 整包 snapshot 可用。
 5. **多进程/多实例共享 journal 的协调**：当前假设一个 Desktop profile 一个 Host 进程；跨实例锁与 ownership 需要宿主提供租约。
@@ -340,7 +370,7 @@ Desktop profile 的硬链接与旧副本是**部署状态**问题，不是源码
 
 ### 5.2 已知差异（代码级）
 
-下表是独立复核提出的问题。每行都写“触发条件/可达性”和“确认方式”；“本次复读代码”指本报告撰写时重新读了对应实现，“沿用独立复核”指只核对了本地代码与任务数据里的官方行号、没有在本会话逐行复跑官方源码。**标注“已修复（验证轮）”的三项**在 2026-11-17 的真实验证轮修复，并各加了能在旧代码上失败的回归测试；其余仍未修复。
+下表是独立复核与 GUI 验收提出的问题。每行都写“触发条件/可达性”和“确认方式”；“本次复读代码”指本报告撰写时重新读了对应实现，“沿用独立复核”指只核对了本地代码与任务数据里的官方行号、没有在本会话逐行复跑官方源码。**标注“已修复（验证轮）”的四项**在 2026-11-17 的真实验证轮修复，并各加了能在旧代码上失败的回归测试；其余仍未修复。
 
 严重度口径：**高** = 在攻击者预置条件下可写工作区外文件；**中** = 需要特定输入、并发或宿主行为（含跨会话 live run 的 retune、无 callId 的并发审批），或发布包元数据/契约与声明不一致；**低** = 只影响提示、排序、文档或测试空跑。
 
@@ -349,6 +379,9 @@ Desktop profile 的硬链接与旧副本是**部署状态**问题，不是源码
 | 高 → **已修复（验证轮）** | **草稿/fill 文件写盘没有 realpath 包含检查**：预置的 `.dsh/workflow-drafts` 软链/junction 可以把 `writeWorkflowDraft` / `writeFillDraft` / `rewriteDraftScript` 的写入带到工作区外。初版只修了 `saved.ts` 的保存路径，`drafts.ts` 未修。影响：以插件进程权限在工作区外创建（`writeWorkflowDraft` 用 `flag:'wx'`）或覆盖（`writeFillDraft` / `rewriteDraftScript` 用 `.tmp` + rename）文件，具体取决于目标路径与进程权限。**修复**：`draftDirectory` 先 `assertDirectoryWithin` 再 mkdir、写盘前复核目录 realpath；`rewriteDraftScript` 接受根并在写前复核父目录与目标。 | 需要攻击者能预先放置 junction/软链（本地写权限，或恶意仓库检出且 VCS/OS 保留了链接）；正常空目录不触发。 | `src/host/drafts.ts:33-44,90-115`、`src/host/saved.ts:68-86`；新增 `tests/saved.test.ts` 两条 junction 回归（在旧代码上失败） |
 | 中 → **已修复（验证轮）** | **UI approve 的 adjustment 失败会悬挂工具调用**：`approve` 先 `approvals.delete(id)`，再 `await applyAdjustment(...)`；模型不可解析时 `resolveRoute` 抛错，approve RPC 报错，但 `authorize` 的 promise 既不 resolve 也不 reject，UI 也无法用同一 id 重试。**修复**：非 host 的允许分支先算 adjustment，失败时保留 approval 记录并把错误抛回 RPC；调整期间被取消则返回 `{decided:false}`。 | UI-origin 审批 + `adjustment` 里的 `subagent_model` 无法解析。host-origin 路径在 `authorize` 内 await `applyHostAdjustment`，抛错会让工具调用 reject，不是悬挂。 | `src/host/service.ts:778-820`；新增 `tests/approval.test.ts` “keeps a UI approval available…”（在旧代码上失败） |
 | 中 → **已修复（验证轮）** | **无 callId 的 hostPending FIFO 不轮转**：并发两个同工具、无 callId 的 `authorize` 都取 `queue[0]`，第二个会覆盖同一个 `payload.id`，第一个 present promise 永远不结算。**修复**：`presentApprovalRequest` 改为 `shift()` 取走队首，两个请求拿到两条不同的 approval。 | 两个并发同工具 `authorize` 且 dsh 未提供 `callId`、面板已订阅。宿主是否总带 `callId` 本报告未验证；单请求不触发。 | `src/host/service.ts:734-748`；新增 `tests/approval.test.ts` “gives two concurrent no-callId requests…”（在旧代码上失败） |
+| 高 → **已修复（GUI 验收）** | **真实 Desktop 里 `CreateWorkflow` 审批通过后失败**：`DshDriver` 构造时直接读 `ctx.workflowStallAfterMs`；dsh 插件作用域对未 `inject` 的属性会抛 `cannot get property "workflowStallAfterMs" without inject`，Desktop 没有提供这个键，所以运行根本启动不了。测试假 ctx 一直提供该键，474 项测试全绿也抓不到。**修复**：`readStallAfterMs()` try/catch 后回默认 20 分钟。 | 任何真实 Desktop 会话里的 Create/Amend/Resume（只要构造 DshDriver）。 | `src/driver/dsh.ts:131-145,323-327`；新增 `tests/driver.test.ts` “falls back to the default stall window…”（旧代码在 setup 阶段直接抛错）；§4.7 |
+| 低（UI 差异） | **聊天里的审批卡是 dsh 原生卡，不是插件的富审批卡**：`index.ts` 的 `approval/request` 监听只在工作流中心有订阅者时投影插件载荷；聊天时没有订阅者，dsh 原生卡只显示“workflow create”。 | 从聊天触发 Create/Amend/Save/Eval 时；工作流中心打开时才会走富卡。 | `src/host/index.ts:227-231`、`src/client/approval.tsx`；§4.7 实测 |
+| 低（UI 差异） | **产物卡片没有内联展开 Markdown 正文**：产物页显示标题、“文档”类型与“下载产物”链接；`ArtifactView` 有 `MarkdownText` 分支，但本次运行里正文没有在卡片内可见。 | markdown 产物；下载链接本身可用。 | `src/client/artifacts.tsx:548-552`；§4.7 实测 |
 | 中 | **`dist`/`vendor` 的 `.d.ts` 仍带 `sourceMappingURL`**：构建断言只扫 js/mjs/cjs/css；发布清单包含这两棵树，其中 129 个 `.d.ts` 带注释，而对应的 `.d.ts.map` 已被删除。 | 每次 build/pack 都会发生；只影响发布包里的声明文件注释，不影响运行时代码。 | `scripts/build.mjs:40-49`；本次实测命令见下；`{total:129,hit:129}` |
 | 中 | **Fill 的 `path` 字节语义与官方不同**：本地走 `readWorkflowScriptFile`，会剥 `/* zcode-workflow` 块并强制工作区 realpath；官方 `resolveFillBody` 是 `readFile(...,'utf8')` 原样读取、空文件报 `workflow_fill_file_unreadable`、不做工作区包含检查。 | 只在 Fill 使用 `path` 来源时触发；`script` 内联来源不受影响。 | `src/host/service.ts:942`、`src/host/drafts.ts:137-150`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/fill-workflow-hole-resolve.ts:280-305`；本次复读本地代码，官方源码沿用独立复核引用 |
 | 中 | **Amend 同字节检查无条件执行**：官方只在没有给 `max_concurrency`、也没有给 `subagent_model` 时才做 `script_unchanged` 预检；本地 `{run_id,path,max_concurrency}` 在前驱字节未变时会被误拒。 | Amend 使用 `path` 且字节未变，同时带了 `max_concurrency` 或 `subagent_model`。 | `src/host/service.ts:1126-1131`；官方 `.research/ZCode/apps/zcode-cli/packages/core/src/tool/handlers/amend-workflow-source.ts:248-270`；本次复读本地代码，官方源码沿用独立复核引用 |
@@ -381,7 +414,8 @@ node -e "const fs=require('fs'),path=require('path');let total=0,hit=0;function 
 1. ~~给 `drafts.ts` 的目录创建与写入补 `realpath` / `assertContained`~~ **已完成（验证轮）**：`draftDirectory`、`rewriteDraftScript` 已复核；新增两条 junction 回归测试。
 2. ~~`approve` 在 `approvals.delete(id)` 之前完成 adjustment 计算，或 catch 异常后把 approval 放回 Map~~ **已完成（验证轮）**：失败时保留记录并把错误抛回 RPC；新增非法 `subagent_model` 的 approve 回归测试。
 3. ~~`presentApprovalRequest` 改为 `shift` 取队列~~ **已完成（验证轮）**：新增两个并发无 callId 审批的回归测试，断言各自 resolve 且 Map 不互相覆盖。
-4. 把 `.d.ts` 纳入 `assertNoSourceMapComments`，或构建后剥掉 vendor `.d.ts` 末尾的 `sourceMappingURL`；在 `packaging`/`install-context` 测试里扫描 tarball 所有文本文件。
+4. ~~修复真实 Desktop 的 `workflowStallAfterMs` 抛错~~ **已完成（GUI 验收）**：`readStallAfterMs()` 兜住未 inject 属性的抛错并回默认值；新增 driver 回归测试。
+5. 把 `.d.ts` 纳入 `assertNoSourceMapComments`，或构建后剥掉 vendor `.d.ts` 末尾的 `sourceMappingURL`；在 `packaging`/`install-context` 测试里扫描 tarball 所有文本文件。
 
 **P1（官方语义对齐）**
 
@@ -408,7 +442,7 @@ node -e "const fs=require('fs'),path=require('path');let total=0,hit=0;function 
 ### 5.4 常见追问（正文回答）
 
 - **官方对照的精确基线是什么？** ZCode 3.18.2，提交 `fec9759`（`README.md:3`）；dsh 运行版本 rc.3，`.research/dsh` 是 rc.1 快照。peer/devDeps 的 rc.1 是兼容窗口下界/测试固定版本，不是官方行为基线。
-- **473 和 24 能相加吗？** 不能。21 个测试文件包含 `tests/parity.test.ts`；473 已包含 parity 的 24 项。全仓唯一总数是 473（473 passed、0 skipped）；上游 2,148 是另一套。
+- **474 和 24 能相加吗？** 不能。21 个测试文件包含 `tests/parity.test.ts`；474 已包含 parity 的 24 项。全仓唯一总数是 474（474 passed、0 skipped）；上游 2,148 是另一套。
 - **为什么 10 个工具里 6 个是“部分”？** 因为差异是真实的官方语义差异，不是测试没跑：Create 有 path 提示/schema/path realpath 三项，Amend 有三项，Fill 有 path 字节语义，List 有排序/updatedAt，Save 有 schema 收窄，Eval 有 timeout/空串。逐条见 §5.2。
 - **这 6 个“部分”对用户的实际影响是什么？** Create：path 来源编译失败时模型看不到文件名；不能传官方 `saved.path`；工作区外 path 被拒。Amend：带设置的同字节 path 会被误拒；旧草稿被改过时 `scriptPath` 可能指向错文件；跨会话 live retune 可无审批。Fill：带 sentinel 的 fill 文件会被剥块；工作区外 path 被拒。List：排序/updatedAt 与官方不同。Save：模型不能传 `path/overwrite/shadowing`，由服务端 `plan()` 派生。Eval：越界 timeout 被静默夹取；空 code 会执行。
 - **这个插件现在能发布/给用户用吗？** 本报告不能作为发布放行依据。P0 只剩 `.d.ts` sourceMappingURL 一项；Desktop/Electron GUI 与真实 provider 的完整工作流仍未验收，都是发布前应先处理的项；是否发布由维护者决定。

@@ -14,5 +14,5 @@ vendor/**/node_modules/
 .tmp-upstream/
 .tmp-install/
 coverage/
-.dsh/workflow-drafts/
+.dsh/
 .zcode/
