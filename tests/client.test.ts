@@ -855,6 +855,51 @@ describe('run detail', () => {
     const html = renderDetail({ access: { stop: false } });
     expect(html).toMatch(/aria-label="run\.stop" disabled=""/);
   });
+
+  it('never stays on the loading line when the snapshot request failed', () => {
+    const html = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-1', status: 'stopped' },
+      snapshot: undefined,
+      t,
+      rpc: async () => ({}),
+      loadError: 'Workflow request failed',
+      loadErrorCode: 'workflow/error',
+    }));
+    expect(html).toContain('data-testid="run-load-state"');
+    expect(html).toContain('errors.title');
+    expect(html).toContain('Workflow request failed');
+    expect(html).not.toContain('loading');
+    expect(html).toContain('refresh');
+  });
+
+  it('offers to open the owning conversation when the run belongs to a closed one', () => {
+    const html = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-1', status: 'stopped' },
+      snapshot: undefined,
+      t,
+      rpc: async () => ({}),
+      loadError: 'The owning DSH session must be open',
+      loadErrorCode: 'workflow/session-closed',
+      ownerSessionId: 'session-c2da7f40',
+      onOpenSession: () => {},
+    }));
+    expect(html).toContain('errors.sessionClosedTitle');
+    expect(html).toContain('errors.sessionClosedBody');
+    expect(html).toContain('errors.openSession');
+    expect(html).toContain('data-testid="run-load-state"');
+    expect(html).not.toContain('loading');
+  });
+
+  it('still shows the plain loading line before the first answer arrives', () => {
+    const html = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-1', status: 'running' },
+      snapshot: undefined,
+      t,
+      rpc: async () => ({}),
+    }));
+    expect(html).toContain('loading');
+    expect(html).not.toContain('data-testid="run-load-state"');
+  });
 });
 
 describe('saved panel pieces', () => {

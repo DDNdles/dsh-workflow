@@ -3,7 +3,8 @@ import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkflowRpcService } from '../src/host/rpc.js';
-import { dispatch, type WorkflowHostService } from '../src/host/dispatch.js';
+import { dispatch, mapWorkflowError, type WorkflowHostService } from '../src/host/dispatch.js';
+import { SessionClosedError } from '../src/host/service.js';
 
 const contexts: Context[] = [];
 afterEach(async () => {
@@ -82,6 +83,7 @@ describe('Desktop workflow Remote transport', () => {
 function fakeService(overrides: Partial<WorkflowHostService> = {}) {
   const service = {
     parent: vi.fn((sessionId: string) => ({ id: sessionId })),
+    readParent: vi.fn((sessionId: string) => ({ id: sessionId })),
     cwd: vi.fn(async () => 'C:/project'),
     create: vi.fn(async () => ({ ok: true })),
     amend: vi.fn(async () => ({ ok: true })),
@@ -266,5 +268,36 @@ describe('workflow RPC dispatch', () => {
       });
       expect(response, endpoint).toMatchObject({ ok: false, error: { code: 'workflow/unauthorized' } });
     }
+  });
+
+  it('reads through a closed conversation but refuses to write to it', async () => {
+    const signal = new AbortController().signal;
+    // Desktop restores the run tab before the owning conversation is open: `parent` throws,
+    // `readParent` degrades to the owner id so the journal read face still answers.
+    const service = fakeService({
+      parent: vi.fn(() => { throw new SessionClosedError('parent'); }),
+      readParent: vi.fn((sessionId: string) => sessionId),
+    } as any);
+
+    await expect(dispatch(allowAccess, service, 'list', { sessionId: 'parent' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true, value: { runs: [] } });
+    expect(service.readParent).toHaveBeenCalledWith('parent');
+    expect(service.list).toHaveBeenCalledWith('parent', { projection: 'ui' });
+    await expect(dispatch(allowAccess, service, 'get', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true });
+    expect(service.uiSnapshot).toHaveBeenCalledWith('parent', 'run-1');
+
+    await expect(dispatch(allowAccess, service, 'resume', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: false, error: { code: 'workflow/session-closed' } });
+    expect(service.resume).not.toHaveBeenCalled();
+  });
+
+  it('maps the closed-session error by its code and by its legacy message', () => {
+    expect(mapWorkflowError(new SessionClosedError('s1'))).toMatchObject({ code: 'workflow/session-closed' });
+    expect(mapWorkflowError(new Error('The owning DSH session must be open')))
+      .toMatchObject({ code: 'workflow/session-closed' });
+    // Still unauthorized: a plain ownership failure is not a closed conversation.
+    expect(mapWorkflowError(new Error('Workflow run is not owned by this session')))
+      .toMatchObject({ code: 'workflow/unauthorized' });
   });
 });

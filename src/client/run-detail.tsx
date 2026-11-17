@@ -29,6 +29,15 @@ export interface RunDetailProps {
   access?: RunAccess;
   /** Initial tab; tests and deep links open `source`/`artifacts` directly. */
   initialSection?: RunSection;
+  /**
+   * Snapshot load failure. `session-closed` means the run's owning conversation is not
+   * open (common right after a Desktop restart restores the run tab), so the body shows
+   * an actionable state instead of a permanent "Loading…".
+   */
+  loadError?: string;
+  loadErrorCode?: string;
+  /** The session that owns this run, offered in the "open conversation" action. */
+  ownerSessionId?: string;
 }
 
 const SECTIONS = ['timeline', 'actors', 'steps', 'events', 'artifacts', 'source'] as const;
@@ -103,7 +112,7 @@ function deriveArtifacts(snapshot: any): any[] {
  * Run detail: terminal state, usage, tabs (timeline / actors / steps / events /
  * artifacts / source), questions, holes. All failures stay in the component.
  */
-export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenSession, onOpenArtifact, access = {}, initialSection = 'timeline' }: RunDetailProps) {
+export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenSession, onOpenArtifact, access = {}, initialSection = 'timeline', loadError, loadErrorCode, ownerSessionId }: RunDetailProps) {
   const [section, setSection] = useState<RunSection>(initialSection);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,7 +128,23 @@ export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenS
     [snapshot?.holes],
   );
 
-  if (!snapshot) return <div className="dwf-empty"><div><strong>{t('loading')}</strong>{run?.runId}</div></div>;
+  if (!snapshot) {
+    const closed = loadErrorCode === 'workflow/session-closed';
+    if (!loadError) return <div className="dwf-empty" data-testid="run-loading"><div><strong>{t('loading')}</strong>{run?.runId}</div></div>;
+    return <div className="dwf-empty" data-testid="run-load-state">
+      <div>
+        <strong>{closed ? t('errors.sessionClosedTitle') : t('errors.title')}</strong>
+        <div>{closed ? t('errors.sessionClosedBody') : loadError}</div>
+        <div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
+          {closed && ownerSessionId && onOpenSession
+            ? <button className="dwf-btn dwf-btn-primary" type="button" onClick={() => onOpenSession(ownerSessionId)}>{t('errors.openSession')}</button>
+            : null}
+          <button className="dwf-btn" type="button" onClick={() => void onChanged?.()}>{t('refresh')}</button>
+        </div>
+        <div className="dwf-row-meta" style={{ marginTop: 8 }}>{run?.runId}</div>
+      </div>
+    </div>;
+  }
 
   const nodes: any[] = snapshot.nodes ?? [];
   const usage = snapshot.usage ?? {
@@ -191,7 +216,10 @@ export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenS
   };
 
   return <div className="dwf-run-detail" data-run-id={run.runId}>
-    <div className="dwf-sr-only" role="status" aria-live="polite" data-testid="run-status-live">{t('a11y.runStatus', { status: statusLabel(run.status, t) })}</div>
+    {/* The live region must stay a container: Chromium drops the node that carries
+        `aria-live` when it collapses into a single text leaf, and the screen reader
+        then sees LiveSetting=0. A nested <span> keeps the group and its text apart. */}
+    <div className="dwf-sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="run-status-live"><span>{t('a11y.runStatus', { status: statusLabel(run.status, t) })}</span></div>
     <div className="dwf-titleline">
       <h2 title={run.name ?? run.label ?? run.runId}>{run.name ?? run.label ?? t('run.title')}</h2>
       <span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span>

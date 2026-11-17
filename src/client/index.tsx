@@ -145,15 +145,22 @@ function useWorkflowList(ctx: any, sessionId: string) {
 }
 
 function useRunSnapshot(ctx: any, sessionId: string, runId: string, cursor: number) {
-  const [state, setState] = useState<{ value?: any; error: string; loading: boolean }>({ error: '', loading: false });
+  const [state, setState] = useState<{ value?: any; error: string; code: string; loading: boolean }>({ error: '', code: '', loading: false });
   useEffect(() => {
-    if (!sessionId || !runId) { setState({ error: '', loading: false }); return; }
+    if (!sessionId || !runId) { setState({ error: '', code: '', loading: false }); return; }
     const controller = new AbortController();
     setState(current => ({ ...current, loading: current.value === undefined }));
     void rpc(ctx, sessionId, 'get', { runId }, controller.signal).then((value: any) => {
-      if (!controller.signal.aborted) setState({ value, error: '', loading: false });
+      if (!controller.signal.aborted) setState({ value, error: '', code: '', loading: false });
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setState(current => ({ value: current.value, error: cause instanceof Error ? cause.message : String(cause), loading: false }));
+      if (controller.signal.aborted) return;
+      const code = cause instanceof RemoteCallError ? cause.code : '';
+      setState(current => ({
+        value: current.value,
+        error: cause instanceof Error ? cause.message : String(cause),
+        code,
+        loading: false,
+      }));
     });
     return () => controller.abort();
   }, [ctx, sessionId, runId, cursor]);
@@ -382,7 +389,7 @@ function WorkflowCenter(props: any) {
       <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" aria-label={t('session.select')} value={sessionId} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
       <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
     </header>
-    <div className="dwf-sr-only" role="status" aria-live="polite" data-testid="center-live">{selectedRun ? t('a11y.runStatus', { status: statusLabel(selectedRun.status, t) }) : ''}</div>
+    <div className="dwf-sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="center-live"><span>{selectedRun ? t('a11y.runStatus', { status: statusLabel(selectedRun.status, t) }) : ''}</span></div>
     <nav className="dwf-tabs" role="tablist" aria-label={t('views')} onKeyDown={event => activateTabKey(event, ['runs', 'saved'], tab, setTab)}>
       <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" tabIndex={tab === 'runs' ? 0 : -1} onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
       <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" tabIndex={tab === 'saved' ? 0 : -1} onClick={() => setTab('saved')}>{t('view.saved')}</button>
@@ -399,7 +406,7 @@ function WorkflowCenter(props: any) {
           {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
           {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
           {selectedRun
-            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} />
+            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
             : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
           {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
         </section>
@@ -434,7 +441,7 @@ function WorkflowRunTab(props: any) {
     {panelError && <div className="dwf-message" data-kind="error">{panelError}</div>}
     {(list?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
     {run
-      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} />
+      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
     {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
   </div>;
@@ -474,7 +481,7 @@ function disposeSubscription() {
 const css = `
 .dwf{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:inherit;font-size:13px;line-height:1.45;overflow:hidden}
 .dwf button,.dwf input,.dwf select,.dwf textarea{font:inherit;color:inherit}.dwf button{cursor:pointer}.dwf button:disabled{cursor:default;opacity:.48}
-.dwf-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.dwf-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .dwf button:focus-visible,.dwf input:focus-visible,.dwf select:focus-visible,.dwf textarea:focus-visible,.dwf [tabindex]:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .dwf-head{display:flex;align-items:center;gap:12px;padding:18px 22px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-brand{display:flex;align-items:center;gap:10px;min-width:0}.dwf-brand-icon{width:32px;height:32px;display:grid;place-items:center;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:7px;flex:none}.dwf-brand h1{font-size:17px;line-height:22px;margin:0;font-weight:650}.dwf-subtitle{font-size:12px;color:var(--dsw-alias-label-secondary)}.dwf-spacer{flex:1}.dwf-session{max-width:260px;min-width:120px}.dwf-input,.dwf-select,.dwf-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);padding:7px 9px;outline:none}.dwf-input:focus,.dwf-select:focus,.dwf-textarea:focus{border-color:var(--dsw-alias-brand-primary)}.dwf-select{max-width:100%}.dwf-tabs{display:flex;gap:4px;padding:10px 22px 0;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}.dwf-tab{background:transparent;border:0;border-bottom:2px solid transparent;padding:8px 10px;color:var(--dsw-alias-label-secondary)}.dwf-tab[aria-selected=true]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary)}
 .dwf-body{display:grid;grid-template-columns:minmax(190px,26%) minmax(0,1fr);min-height:0;flex:1}.dwf-list{border-right:1px solid var(--dsw-alias-border-l1);overflow:auto;padding:12px}.dwf-detail{overflow:auto;min-width:0;padding:18px 22px 32px}.dwf-section-title{font-size:11px;color:var(--dsw-alias-label-secondary);text-transform:uppercase;padding:6px 8px;font-weight:650}.dwf-row{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;padding:9px 9px;border:1px solid transparent;border-radius:6px;background:transparent}.dwf-row:hover{background:var(--dsw-alias-bg-layer-1)}.dwf-row[aria-current=true]{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}.dwf-row-main{min-width:0;flex:1}.dwf-row-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}.dwf-row-meta{display:block;color:var(--dsw-alias-label-secondary);font-size:11px;margin-top:2px;overflow-wrap:anywhere}.dwf-status{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:11px}.dwf-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.dwf-status[data-state=running] .dwf-dot,.dwf-dot[data-state=running]{background:var(--dsw-alias-brand-primary)}.dwf-status[data-state=completed] .dwf-dot,.dwf-status[data-state=done] .dwf-dot,.dwf-dot[data-state=completed],.dwf-dot[data-state=done]{background:var(--dsw-alias-state-success-primary)}.dwf-status[data-state=errored] .dwf-dot,.dwf-status[data-state=failed] .dwf-dot,.dwf-dot[data-state=errored],.dwf-dot[data-state=failed]{background:var(--dsw-alias-state-error-primary)}.dwf-status[data-state=waiting] .dwf-dot,.dwf-status[data-state=stopped] .dwf-dot,.dwf-dot[data-state=waiting],.dwf-dot[data-state=stopped]{background:var(--dsw-alias-state-warn-primary)}

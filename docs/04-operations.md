@@ -302,7 +302,7 @@ node scripts/verify-acp.mjs --profile dwf-acp --timeout 240000
 # 输出形如 http://127.0.0.1:38471/?token=…
 ```
 
-浏览器打开该带 token 的 URL。工作流中心在左侧固定面板“工作流”；`/workflow` 从会话输入框发送（组合键 Enter 只换行时点“发送消息”）。验收点：聊天原生审批卡内的插件富详情、同名产物 `v2`/`v1` 切换、刷新与面板会话切换后的 run 选择恢复、tablist 方向键、420×900 窄屏无横向溢出。Desktop 重启后 dsh 会恢复上次的 run 标签页；若所属会话未打开，dsh 显示 “The owning DSH session must be open” 并一直“加载中…”，打开该会话即恢复，这不是插件状态。
+浏览器打开该带 token 的 URL。工作流中心在左侧固定面板“工作流”；`/workflow` 从会话输入框发送（组合键 Enter 只换行时点“发送消息”）。验收点：聊天原生审批卡内的插件富详情、同名产物 `v2`/`v1` 切换、刷新与面板会话切换后的 run 选择恢复、tablist 方向键、420×900 窄屏无横向溢出。Desktop 重启后 dsh 会恢复上次的 run 标签页；所属会话未打开时，插件按会话 id 直读 journal 并正常渲染详情（早期版本会显示裸英文 `The owning DSH session must be open` 并卡在“加载中…”，那是插件自身缺陷，已修）。
 
 ### 8.16 真实 ripgrep 的解析与排查
 

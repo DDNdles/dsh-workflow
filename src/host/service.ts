@@ -33,6 +33,18 @@ import type {
 } from './service-api.js';
 import { boundCausalityGraph } from '../../vendor/zcode/presentation/core/tool/handlers/create-workflow-graph-bounds.js';
 
+/**
+ * 会话不在内存里（未打开、已关闭，或 Desktop 重启后标签页先于会话恢复）。读面能容忍，
+ * 写面必须等会话打开，所以单独一个错误类型让 dispatch 映射成 `workflow/session-closed`。
+ */
+export class SessionClosedError extends Error {
+  readonly code = 'workflow/session-closed';
+  constructor(readonly sessionId: string) {
+    super('The owning DSH session must be open');
+    this.name = 'SessionClosedError';
+  }
+}
+
 type Host = any;
 const SNIPPET_DEFAULT_TIMEOUT_MS = 60_000;
 const SNIPPET_MIN_TIMEOUT_MS = 1_000;
@@ -366,13 +378,33 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   parent(id: string) {
     const agent = this.ctx.agents.get(id);
-    if (!agent) throw new Error('The owning DSH session must be open');
+    if (!agent) throw new SessionClosedError(id);
     return agent;
+  }
+
+  /**
+   * 只读端点（`list` / `get` / `reports` / `artifact` / `saved`）的父会话解析：会话未打开时
+   * 用 owner id 字符串代替 agent，journal 读面与 cwd 判定都能在冷态工作。Desktop 重启后
+   * dsh 会恢复上次的 run 标签页，而所属会话往往还没打开——此时列表与快照仍应可读，
+   * 而不是把整条 RPC 打成 "The owning DSH session must be open"。
+   */
+  readParent(id: string): Host | string {
+    const agent = this.ctx.agents.get(id);
+    return agent ?? id;
   }
 
   /** 会话身份（`parent.id`；测试可传字符串）。 */
   sessionIdOf(parent: unknown): string {
     return typeof parent === 'string' ? parent : ((parent as Host)?.id ?? '');
+  }
+
+  /**
+   * 会话是否已不在内存里。`readParent` 的字符串回退只可能来自这个分支，所以这里同时是
+   * 「读面是否在冷态工作」的判据：冷态下没有会话 cwd 可查，项目校验必须让位。
+   */
+  isSessionClosed(parent: unknown): boolean {
+    if (typeof parent !== 'string') return false;
+    return this.ctx?.agents?.get?.(parent) === undefined;
   }
 
   /** 工作目录的同步读（已提交的值，无文件系统 I/O）。 */
@@ -387,18 +419,26 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   }
 
   async cwd(parent: Host): Promise<string> {
-    const ensure = this.ctx?.workingDirectory?.ensure;
-    if (typeof ensure === 'function') return ensure.call(this.ctx.workingDirectory, parent);
+    // 冷态会话没有可 ensure 的 agent；`ensure` 会拒绝对字符串父会话工作。
+    if (typeof parent !== 'string') {
+      const ensure = this.ctx?.workingDirectory?.ensure;
+      if (typeof ensure === 'function') return ensure.call(this.ctx.workingDirectory, parent);
+    }
     return this.cwdOf(parent);
   }
 
   /**
    * 按 run id + 项目 cwd 取前驱（跨会话可见，但跨项目不可见）。
    * Amend/Fill/Answer/Resume 都走这一条，不再要求 run 属于当前会话。
+   *
+   * 会话已关闭时没有会话 cwd 可比（`cwdOf` 只能回退到进程目录），此时以 run 自己记录的
+   * cwd 为准：Desktop 重启后恢复的 run 标签页正是这种冷态，误判成「另一个项目」会让
+   * 快照永远读不出来。写入端点仍走 `parent()`，冷态下直接拒绝。
    */
   runForProject(parent: unknown, runId: string): RunRecord {
     const run = this.journal.getRun(runId);
     if (!run) throw new Error(`Workflow run ${runId} was not found`);
+    if (this.isSessionClosed(parent)) return run;
     if (run.cwd !== undefined && run.cwd !== this.cwdOf(parent)) throw new Error('Workflow run belongs to another project');
     return run;
   }
@@ -1594,7 +1634,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const agent = typeof parent === 'string' ? undefined : parent;
     this.reconcile(parent);
     const owner = typeof parent === 'string' ? parent : parent.id;
-    const cwd = this.cwdOf(parent);
+    // 冷态会话没有会话 cwd（只能回退到进程目录），按 cwd 过滤会把列表清空；此时不按项目过滤。
+    const cwd = this.isSessionClosed(parent) ? undefined : this.cwdOf(parent);
     const projection = query.projection ?? 'ui';
     const requested = query.limit;
     const limit = typeof requested === 'number' && Number.isFinite(requested)

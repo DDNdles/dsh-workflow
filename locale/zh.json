@@ -169,5 +169,5 @@
     "turn": "轮次",
     "noContent": "（无文本）"
   },
-  "errors": { "title": "请求失败", "default": "工作流请求失败。", "remote": "工作流宿主拒绝了请求。", "loading": "无法加载工作流数据。", "action": "操作失败。" }
+  "errors": { "title": "请求失败", "default": "工作流请求失败。", "remote": "工作流宿主拒绝了请求。", "loading": "无法加载工作流数据。", "action": "操作失败。", "sessionClosedTitle": "会话未打开", "sessionClosedBody": "这个运行属于一个尚未打开的会话。打开该会话即可加载；运行历史不会丢失。", "openSession": "打开会话" }
 }

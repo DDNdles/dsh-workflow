@@ -169,5 +169,5 @@
     "turn": "Turn",
     "noContent": "(no text)"
   },
-  "errors": { "title": "Request failed", "default": "Workflow request failed.", "remote": "The workflow host rejected the request.", "loading": "The workflow data could not be loaded.", "action": "The action failed." }
+  "errors": { "title": "Request failed", "default": "Workflow request failed.", "remote": "The workflow host rejected the request.", "loading": "The workflow data could not be loaded.", "action": "The action failed.", "sessionClosedTitle": "Conversation not open", "sessionClosedBody": "This run belongs to a conversation that is not open. Open it to load the run; its history is kept.", "openSession": "Open conversation" }
 }

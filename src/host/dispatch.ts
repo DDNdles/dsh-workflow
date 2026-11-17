@@ -8,7 +8,13 @@ import type { SaveWorkflowInput, WorkflowApprovalBridge, WorkflowServiceApi } fr
 
 export type { ApprovalPort, HostApprovalOutcome } from './service-api.js';
 
-export type WorkflowRpcErrorCode = 'workflow/not-found' | 'workflow/conflict' | 'workflow/unauthorized' | 'workflow/error';
+export type WorkflowRpcErrorCode =
+  | 'workflow/not-found'
+  | 'workflow/conflict'
+  | 'workflow/unauthorized'
+  /** 会话不在内存里（未打开或被关闭）：只读面可以照常回答，写入必须等会话打开。 */
+  | 'workflow/session-closed'
+  | 'workflow/error';
 
 export interface WorkflowRpcFailure {
   code: string;
@@ -38,6 +44,7 @@ export interface WorkflowHostService extends WorkflowServiceApi, WorkflowApprova
   /** 已订阅 WorkflowCenter 的 peer（id → peerId）；非空时面板就是审批应答者。 */
   readonly panels?: Map<string, string>;
   parent(sessionId: string): any;
+  readParent(sessionId: string): any;
   cwd(parent: any): Promise<string>;
   close(): void;
   approve(parent: any, id: string, decision: string, feedback?: string, adjustment?: unknown): unknown;
@@ -57,6 +64,16 @@ const MUTATING_ENDPOINTS = new Set([
 
 function failure(code: string, message: string, details: Record<string, unknown> = {}): WorkflowRpcResult {
   return { ok: false, error: { code, message, details } };
+}
+
+/**
+ * 会话不在内存里。`SessionClosedError` 自带 code；旧路径只抛出文案，所以按文案再认一次。
+ * 必须排在通用 unauthorized 之前——两者都含 "session ... open"。
+ */
+function isSessionClosed(error: unknown, message: string): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'workflow/session-closed') return true;
+  return /owning DSH session must be open/i.test(message);
 }
 
 function remoteAccessOf(ctx: any): { decide?: (request: unknown) => { kind: string; reason?: string } } | undefined {
@@ -93,6 +110,9 @@ export function mapWorkflowError(error: unknown): WorkflowRpcFailure {
   if (code && (code.startsWith('workflow/') || code === 'remote-access/denied')) {
     return { code, message, details: {} };
   }
+  if (isSessionClosed(error, message)) {
+    return { code: 'workflow/session-closed', message, details: {} };
+  }
   if (/not owned|not owner|owner|authenticated|session must be open|permission|not allowed/i.test(message)) {
     return { code: 'workflow/unauthorized', message, details: {} };
   }
@@ -113,6 +133,14 @@ function requireSessionId(payload: Record<string, any>): string {
 
 function requireParent(service: WorkflowHostService, payload: Record<string, any>): any {
   return service.parent(requireSessionId(payload));
+}
+
+/**
+ * 只读端点的父会话：会话未打开时退化成 owner id 字符串，让 journal 读面照常工作。
+ * 写入端点仍走 `requireParent`，会话没打开就返回 `workflow/session-closed`。
+ */
+function readParent(service: WorkflowHostService, payload: Record<string, any>): any {
+  return service.readParent(requireSessionId(payload));
 }
 
 /**
@@ -152,14 +180,14 @@ export async function dispatch(
     let value: unknown;
     switch (endpoint) {
       case 'list':
-        value = await service.list(requireParent(service, input), {
+        value = await service.list(readParent(service, input), {
           ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
           ...(Array.isArray(input.statuses) ? { statuses: input.statuses } : {}),
           projection: 'ui',
         });
         break;
       case 'get':
-        value = await service.uiSnapshot(requireParent(service, input), String(input.runId));
+        value = await service.uiSnapshot(readParent(service, input), String(input.runId));
         break;
       case 'wait':
         value = await service.wait(Number(input.cursor ?? 0), signal);
@@ -234,12 +262,12 @@ export async function dispatch(
         break;
       }
       case 'saved': {
-        const parent = requireParent(service, input);
+        const parent = readParent(service, input);
         value = await service.saved.list(await service.cwd(parent));
         break;
       }
       case 'savedGet': {
-        const parent = requireParent(service, input);
+        const parent = readParent(service, input);
         value = await service.saved.get(await service.cwd(parent), String(input.name), input.scope);
         break;
       }
@@ -261,7 +289,7 @@ export async function dispatch(
         value = await service.transcript(requireSessionId(input), String(input.runId), String(input.actorId));
         break;
       case 'reports':
-        value = await service.reportItems(requireParent(service, input), String(input.runId), String(input.artifactId));
+        value = await service.reportItems(readParent(service, input), String(input.runId), String(input.artifactId));
         break;
       case 'approvalPreview':
         value = service.approvalPreview(requireSessionId(input), String(input.callId ?? '')) ?? null;

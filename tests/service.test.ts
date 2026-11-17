@@ -488,6 +488,16 @@ describe('read and control surfaces', () => {
     expect(() => service.runForProject(parent(), 'elsewhere')).toThrow('another project');
   });
 
+  it('reads a run whose session is not open instead of calling it another project', async () => {
+    const service = newService();
+    service.journal.createRun(runRecord({ runId: 'cold', cwd: path.join(root, 'other') }));
+    // A closed conversation degrades to its id string and `cwdOf` can only fall back to the
+    // process directory, so the project check must yield to the run's own cwd.
+    expect(service.isSessionClosed('session-closed')).toBe(true);
+    expect(service.isSessionClosed(parent())).toBe(false);
+    expect(service.runForProject('session-closed', 'cold').runId).toBe('cold');
+  });
+
   it('builds an amend cache with the completed prefix and a quiesced in-flight ask', () => {
     const service = newService();
     service.journal.createRun(runRecord({ runId: 'cache-run' }));
