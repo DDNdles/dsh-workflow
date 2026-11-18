@@ -950,6 +950,9 @@ export class DshDriver implements WorkflowDriver {
   private releaseActor(actor: ActorState) {
     if (actor.released) return;
     actor.released = true;
+    try { actor.submitDispose?.(); }
+    catch { /* child context teardown handles cleanup */ }
+    actor.submitDispose = undefined;
     const activation = actor.activation;
     if (activation === undefined) {
       // 冷恢复的常驻子会话没有 activation 句柄：用同一释放面撤下它，避免占用容量席位。

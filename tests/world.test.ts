@@ -263,6 +263,33 @@ describe('files.grep', () => {
     await expect(resolveBundledRipgrepPath(path.join(bare, 'package.json'))).resolves.toBeUndefined();
   });
 
+  it('falls back to in-process grep when spawning ripgrep fails with ENOENT', async () => {
+    const dir = await tempDir();
+    await fs.writeFile(path.join(dir, 'sample.txt'), 'needle line\n');
+    const ctx: any = {
+      subprocess: {
+        resolveExecutable: vi.fn(async () => 'rg'),
+        spawn: vi.fn(() => {
+          const err = Object.assign(new Error('spawn rg ENOENT'), { code: 'ENOENT' });
+          return {
+            stdout: Readable.from([]),
+            stderr: Readable.from([]),
+            done: Promise.reject(err),
+            terminate: vi.fn(),
+            waitForExit: vi.fn(async () => true),
+          };
+        }),
+      },
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+      sandbox: { confine: async (argv: string[]) => ({ argv }) },
+      fs: fakeFs(),
+    };
+    const instance = new World(ctx, { session: { header: { id: 'session' } } }, dir, path.join(dir, 'artifacts'), new AbortController().signal);
+    await expect(instance.read('grep', ['needle'])).resolves.toEqual([
+      { path: 'sample.txt', line: 1, text: 'needle line' },
+    ]);
+  });
+
   it('finds the unpacked ripgrep binary of the shipped runtime', async () => {
     const root = await tempDir();
     const packageName = `@vscode/ripgrep-${process.platform}-${process.arch}`;

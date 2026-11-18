@@ -399,6 +399,29 @@ function fsCodeOf(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+function isMissingExecutableError(error: unknown): boolean {
+  const code = fsCodeOf(error);
+  if (code === 'ENOENT') return true;
+  return error instanceof Error && /\bENOENT\b/i.test(error.message);
+}
+
+function armAbortTimeout(parentSignal: AbortSignal, timeoutMs: number, message: string) {
+  const controller = new AbortController();
+  const deadline = performance.now() + timeoutMs;
+  let timer: NodeJS.Timeout | undefined;
+  const arm = () => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) controller.abort(new Error(message));
+    else timer = setTimeout(arm, Math.min(remaining, 2_147_483_647));
+  };
+  arm();
+  return {
+    signal: AbortSignal.any([parentSignal, controller.signal]),
+    timedOut: () => controller.signal.aborted,
+    dispose: () => { if (timer !== undefined) clearTimeout(timer); },
+  };
+}
+
 export class DshProgramExecutor implements ProgramExecutor {
   constructor(readonly ctx: any, readonly parent: any, readonly cwd: string) {}
   async value(program: string, bindings: any[], signal: AbortSignal, timeoutMs: number | null = null) {
@@ -511,16 +534,8 @@ export class World {
       tail = output.tail;
       if (typeof tail !== 'number' || !Number.isInteger(tail) || tail < 1 || tail > tailCap) throw new WorkflowError('DriverError', `world.run: opts.output.tail must be an integer from 1 to ${tailCap}.`);
     }
-    const timeoutController = new AbortController();
-    const deadline = performance.now() + timeout;
-    let timeoutTimer: NodeJS.Timeout;
-    const armTimeout = () => {
-      const remaining = deadline - performance.now();
-      if (remaining <= 0) timeoutController.abort(new Error('Workflow command timed out'));
-      else timeoutTimer = setTimeout(armTimeout, Math.min(remaining, 2_147_483_647));
-    };
-    armTimeout();
-    const signal = AbortSignal.any([this.signal, timeoutController.signal]);
+    const watch = armAbortTimeout(this.signal, timeout, 'Workflow command timed out');
+    const signal = watch.signal;
     let overflow = '';
     try {
       signal.throwIfAborted();
@@ -578,21 +593,21 @@ export class World {
       } catch (error) {
         handle.terminate();
         await handle.waitForExit().catch(() => undefined);
-        if (timeoutController.signal.aborted) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
+        if (watch.timedOut()) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
         this.signal.throwIfAborted();
         if (overflow) throw new WorkflowError('WorldReadCapExceeded', `world.run '${command}': ${overflow} exceeded its output cap. Pass opts.output: { tail: n } to keep the last n bytes, or "discard" if only the exit code matters.`);
         throw error;
       }
-      if (timeoutController.signal.aborted) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
+      if (watch.timedOut()) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
       this.signal.throwIfAborted();
       if (outcome.signal !== null || outcome.exitCode === null) throw new WorkflowError('DriverError', `world.run '${command}' did not run to completion (${outcome.signal ?? 'unknown signal'}).`);
       if (overflow) throw new WorkflowError('WorldReadCapExceeded', `world.run '${command}': ${overflow} exceeded its output cap. Pass opts.output: { tail: n } to keep the last n bytes, or "discard" if only the exit code matters.`);
       return { exitCode: outcome.exitCode, stdout, stderr };
     } catch (error) {
-      if (timeoutController.signal.aborted && !(error instanceof WorkflowError)) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
+      if (watch.timedOut() && !(error instanceof WorkflowError)) throw new WorkflowError('DriverError', `world.run '${command}' timed out after ${timeout}ms. Raise opts.timeoutMs or narrow the work.`);
       this.signal.throwIfAborted();
       throw error;
-    } finally { clearTimeout(timeoutTimer!); }
+    } finally { watch.dispose(); }
   }
 
   async git(args: string[]) {
@@ -654,9 +669,9 @@ export class World {
     // 与 world.run 同一个缺省墙钟：搜索卡住时不该无限期占着站点（官方那一侧由工具超时
     // 策略负责，这里没有那层，所以给一个同量级的上界）。
     const timeoutMs = WORLD_READ_CAPS.runDefaultTimeoutMs;
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => timeoutController.abort(new Error('files.grep timed out')), timeoutMs);
-    const signal = AbortSignal.any([this.signal, timeoutController.signal]);
+    const watch = armAbortTimeout(this.signal, timeoutMs, 'files.grep timed out');
+    const signal = watch.signal;
+    let fallbackToProcess = false;
     try {
       const handle = this.ctx.subprocess.spawn({
         argv: await this.resolveConfined(rgPath, argv, signal),
@@ -667,13 +682,19 @@ export class World {
       });
       return await this.collectRipgrep(handle, cap);
     } catch (error) {
-      if (timeoutController.signal.aborted) {
+      if (watch.timedOut()) {
         throw new WorkflowError('DriverError', `files.grep timed out after ${timeoutMs}ms. Narrow the pattern or add a glob.`);
       }
-      throw error;
+      if (!this.signal.aborted && isMissingExecutableError(error)) {
+        fallbackToProcess = true;
+      } else {
+        throw error;
+      }
     } finally {
-      clearTimeout(timer);
+      watch.dispose();
     }
+    if (fallbackToProcess) return this.grepInProcess(pattern, glob);
+    return [];
   }
 
   /** 流式消费一次 ripgrep 运行：解析 JSON 行、执行上限、校验路径、归一退出码。 */

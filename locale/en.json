@@ -36,8 +36,11 @@
   },
   "run": {
     "title": "Workflow run",
-    "stop": "Stop",
+    "stop": "Stop run",
+    "stopDisabled": "This run can no longer be stopped",
     "resume": "Resume",
+    "save": "Save",
+    "inspector": "Inspector views",
     "parallelism": "Parallelism",
     "tokens": "tokens",
     "tools": "tool calls",
@@ -46,13 +49,41 @@
     "views": "Run views",
     "usage": "{tokens} tokens · {steps}/{observed} steps settled",
     "result": "Result",
+    "resultTitle": "Result",
     "resultHint": "The run completed without a serialized result.",
+    "resultCompletedHint": "This instance completed; its result is delivered to the conversation as a background message.",
     "resultStopped": "Run stopped",
     "resultErrored": "Run errored",
     "noResult": "No result.",
     "noError": "The run failed without a message.",
-    "resumedFrom": "Resumed from",
+    "noScript": "Source script is unavailable for this run.",
+    "loading": "Loading run details…",
+    "sessionClosed": "Conversation {session} is closed; open it to inspect this run.",
+    "openConversation": "Open conversation",
+    "waitingHoles": "{count} hole(s) waiting",
+    "waitingQuestions": "{count} question(s)",
+    "savedAs": "Saved · {name}",
+    "concurrency": "Max concurrency {cap}",
+    "possiblyInterrupted": "Possibly interrupted",
+    "viewHorizontal": "Graph view",
+    "viewSpine": "List view",
+    "resumedFrom": "Adjusted from run",
     "supersededBy": "Superseded by",
+    "summary": {
+      "subagentModel": "Subagent {model}",
+      "agents": "{count} subagents",
+      "steps": "{settled}/{observed} steps",
+      "tokens": "{tokens} tokens",
+      "artifacts": "{count} artifacts"
+    },
+    "section": {
+      "timeline": "Overview",
+      "actors": "Actors",
+      "steps": "Steps",
+      "events": "Events",
+      "artifacts": "Artifacts",
+      "source": "Source"
+    },
     "stopReason": { "user": "Stopped by the user", "model": "Stopped by the model", "provider": "Stopped by the provider", "interrupted": "Interrupted when the host stopped", "superseded": "Superseded by a newer run" }
   },
   "timeline": {
@@ -61,8 +92,38 @@
     "rounds": "{count} rounds",
     "fillHead": "Filled hole {name}",
     "foldedStation": "Go to {name}",
+    "ledgeLabel": "Jump to {count} hidden phase(s)",
+    "waitingFor": "waiting {duration}",
+    "empty": "This run has no phase graph.",
     "unavailable": "This run has no phase graph.",
     "hole": { "waiting": "waiting for fill", "open": "hole", "filled": "filled" }
+  },
+  "spine": {
+    "tasks": "{count} tasks",
+    "tools": "{count} tool calls"
+  },
+  "roster": {
+    "more": "{count} more",
+    "failed": "{count} failed",
+    "unlisted": "{count} unlisted ({settled} settled)"
+  },
+  "card": {
+    "kind": {
+      "running": "Workflow running",
+      "pending": "Workflow pending",
+      "completed": "Workflow completed",
+      "stopped": "Workflow stopped",
+      "errored": "Workflow failed",
+      "superseded": "Workflow superseded"
+    },
+    "phases": "{count} phases",
+    "agents": "{count} subagents"
+  },
+  "common": {
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "close": "Close",
+    "back": "Back"
   },
   "source": { "title": "Workflow source", "show": "Show source", "hide": "Hide source", "unavailable": "Workflow source is unavailable." },
   "actors": { "title": "Actors", "transcript": "Transcript", "open": "Open session", "empty": "No actors have run yet." },
@@ -131,6 +192,7 @@
     "argInvalidDefault": "Default does not match the type",
     "script": "TypeScript workflow",
     "save": "Save workflow",
+    "overwrite": "Overwrite existing",
     "run": "Run saved workflow",
     "delete": "Delete",
     "cancel": "Cancel",

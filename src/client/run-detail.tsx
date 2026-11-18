@@ -1,10 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, FileText, GitBranch, Play, RefreshCw, Square } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronRight,
+  Code2,
+  ExternalLink,
+  FileText,
+  List,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Square,
+  X,
+} from 'lucide-react';
 import { ActorTranscript } from './transcript.js';
 import { ArtifactView, MarkdownText } from './artifacts.js';
+import {
+  WorkflowArtifactIndex,
+  WorkflowArtifactRow,
+  WorkflowArtifactTile,
+  WorkflowArtifactTilePreview,
+  artifactDisplayTitle,
+  extractArtifactMetaFromSnapshot,
+  resolvePrimaryArtifact,
+  type ArtifactSummaryItem,
+} from './artifacts-ui.js';
 import { HoleList } from './holes.js';
 import { QuestionList } from './questions.js';
-import { WorkflowTimeline, statusLabel } from './timeline.js';
+import { WorkflowRunPhaseList } from './spine.js';
+import { WorkflowTimeline, formatDuration, statusLabel } from './timeline.js';
+import { WorkflowWhaleAvatar } from './whale-avatar.js';
 import { activateTabKey } from './a11y.js';
 
 type Translator = (key: string, params?: Record<string, unknown>) => string;
@@ -15,6 +40,7 @@ export interface RunAccess {
   resume?: boolean;
   answer?: boolean;
   fill?: boolean;
+  save?: boolean;
 }
 
 export interface RunDetailProps {
@@ -27,23 +53,15 @@ export interface RunDetailProps {
   onOpenSession?: (sessionId: string) => void;
   onOpenArtifact?: (artifactId: string, version: number) => void;
   access?: RunAccess;
-  /** Initial tab; tests and deep links open `source`/`artifacts` directly. */
   initialSection?: RunSection;
-  /**
-   * Snapshot load failure. `session-closed` means the run's owning conversation is not
-   * open (common right after a Desktop restart restores the run tab), so the body shows
-   * an actionable state instead of a permanent "Loading…".
-   */
   loadError?: string;
   loadErrorCode?: string;
-  /** The session that owns this run, offered in the "open conversation" action. */
   ownerSessionId?: string;
 }
 
 const SECTIONS = ['timeline', 'actors', 'steps', 'events', 'artifacts', 'source'] as const;
-export type RunSection = typeof SECTIONS[number];
+export type RunSection = (typeof SECTIONS)[number];
 
-/** Node phase/outcome -> the five run-status words the UI already translates. */
 export function nodeStatusLabel(node: any): string {
   if (!node) return 'pending';
   if (node.phase === 'settled') {
@@ -69,322 +87,922 @@ function formatJson(value: unknown): string {
   }
 }
 
-/** String results are text/markdown; objects become a key/value table. */
 function ResultBody({ value, t }: { value: unknown; t: Translator }) {
   if (value === undefined) return <div className="dwf-message">{t('run.noResult')}</div>;
-  if (typeof value === 'string') return value.trim() ? <MarkdownText text={value} /> : <div className="dwf-message">{t('run.noResult')}</div>;
+  if (typeof value === 'string') {
+    return value.trim() ? <MarkdownText text={value} /> : <div className="dwf-message">{t('run.noResult')}</div>;
+  }
   if (Array.isArray(value)) return <pre className="dwf-pre">{formatJson(value)}</pre>;
   if (typeof value === 'object' && value !== null) {
     const rows = Object.entries(value as Record<string, unknown>);
-    return <table className="dwf-kvtable"><tbody>{rows.map(([key, cell]) => <tr key={key}>
-      <th>{key}</th>
-      <td>{typeof cell === 'object' && cell !== null ? <pre className="dwf-pre">{formatJson(cell)}</pre> : String(cell)}</td>
-    </tr>)}</tbody></table>;
+    return (
+      <table className="dwf-kvtable">
+        <tbody>
+          {rows.map(([key, cell]) => (
+            <tr key={key}>
+              <th>{key}</th>
+              <td>
+                {typeof cell === 'string' || typeof cell === 'number' || typeof cell === 'boolean'
+                  ? String(cell)
+                  : formatJson(cell)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   }
-  return <pre className="dwf-pre">{String(value)}</pre>;
+  return <div className="dwf-message">{String(value)}</div>;
 }
 
-function deriveArtifacts(snapshot: any): any[] {
-  if (Array.isArray(snapshot?.artifacts) && snapshot.artifacts.length > 0) return snapshot.artifacts;
-  const byId = new Map<string, any>();
+function deriveArtifacts(snapshot: any): ArtifactSummaryItem[] {
+  const metaMap = extractArtifactMetaFromSnapshot(snapshot);
+  const byId = new Map<string, ArtifactSummaryItem>();
+
+  for (const item of snapshot?.artifacts ?? []) {
+    if (!item?.id) continue;
+    const meta = metaMap.get(item.id);
+    byId.set(item.id, {
+      ...item,
+      ...(item.description ? {} : meta?.description ? { description: meta.description } : {}),
+      ...(item.spec !== undefined ? {} : meta?.spec !== undefined ? { spec: meta.spec } : {}),
+    });
+  }
+
   for (const node of snapshot?.nodes ?? []) {
-    const result = node?.result;
-    if (!result?.id || !Number.isFinite(result.version)) continue;
-    const previous = byId.get(result.id);
-    if (!previous || result.version > previous.version) {
-      byId.set(result.id, {
-        id: result.id,
-        kind: result.kind ?? 'file',
-        title: result.title,
-        version: result.version,
-        contentType: result.contentType,
-        bytes: result.bytes,
-        sourcePath: result.sourcePath,
-        itemCount: result.itemCount,
-        primary: result.primary === true,
+    const res = node?.result;
+    if (!res || typeof res.id !== 'string' || typeof res.kind !== 'string') continue;
+    if (!byId.has(res.id)) {
+      const meta = metaMap.get(res.id);
+      byId.set(res.id, {
+        id: res.id,
+        kind: res.kind,
+        ...(res.title ? { title: res.title } : {}),
+        ...(res.description || meta?.description ? { description: res.description ?? meta?.description } : {}),
+        ...(res.version ? { version: res.version } : { version: 1 }),
+        ...(res.contentType ? { contentType: res.contentType } : {}),
+        ...(res.bytes !== undefined ? { bytes: res.bytes } : {}),
+        ...(res.sourcePath ? { sourcePath: res.sourcePath } : {}),
+        ...(res.itemCount !== undefined ? { itemCount: res.itemCount } : {}),
+        ...(res.primary === true ? { primary: true } : {}),
+        ...(res.spec !== undefined ? { spec: res.spec } : meta?.spec !== undefined ? { spec: meta.spec } : {}),
       });
     }
   }
-  return [...byId.values()];
+
+  return [...byId.values()].sort((a, b) => Number(b.primary === true) - Number(a.primary === true));
 }
 
-/**
- * Run detail: terminal state, usage, tabs (timeline / actors / steps / events /
- * artifacts / source), questions, holes. All failures stay in the component.
- */
-export function RunDetail({ run, snapshot, t, rpc, onChanged, onOpenRun, onOpenSession, onOpenArtifact, access = {}, initialSection = 'timeline', loadError, loadErrorCode, ownerSessionId }: RunDetailProps) {
+function statusDotTone(status: string): string {
+  if (status === 'completed' || status === 'done') return 'is-done';
+  if (status === 'running') return 'is-running';
+  if (status === 'errored' || status === 'failed') return 'is-failed';
+  if (status === 'waiting') return 'is-waiting';
+  return 'is-pending';
+}
+
+function suggestSaveName(label: string): string {
+  const cleaned = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, '-')
+    .replace(/^[.-]+|[.-]+$/g, '')
+    .slice(0, 48);
+  return /^[A-Za-z0-9_.-]+$/.test(cleaned) ? cleaned : 'workflow';
+}
+
+function LiveActorTranscript({
+  runId,
+  actorId,
+  rpc,
+  t,
+}: {
+  runId: string;
+  actorId: string;
+  rpc: Rpc;
+  t: Translator;
+}) {
+  const [state, setState] = useState<{ loading: boolean; error: string; transcript?: any }>({
+    loading: true,
+    error: '',
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ loading: true, error: '' });
+    void rpc('transcript', { runId, actorId }, controller.signal)
+      .then((data: any) => {
+        if (!controller.signal.aborted) {
+          setState({ loading: false, error: '', transcript: data });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setState({
+            loading: false,
+            error: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [rpc, runId, actorId]);
+
+  return (
+    <ActorTranscript
+      error={state.error}
+      loading={state.loading}
+      t={t}
+      transcript={state.transcript}
+    />
+  );
+}
+
+export function RunDetail({
+  run,
+  snapshot,
+  t,
+  rpc,
+  onChanged,
+  onOpenRun,
+  onOpenSession,
+  onOpenArtifact,
+  access,
+  initialSection = 'timeline',
+  loadError,
+  loadErrorCode,
+  ownerSessionId,
+}: RunDetailProps) {
   const [section, setSection] = useState<RunSection>(initialSection);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [transcript, setTranscript] = useState<{ actorId: string; loading: boolean; error: string; data?: any } | undefined>(undefined);
-  const [artifactFocus, setArtifactFocus] = useState<string | undefined>(undefined);
+  const [inspectorOpen, setInspectorOpen] = useState(initialSection !== 'timeline');
+  const [timelineMode, setTimelineMode] = useState<'spine' | 'horizontal'>('spine');
+  const [artifactsExpanded, setArtifactsExpanded] = useState(true);
+  const [selectedArtifactId, setSelectedArtifactId] = useState<string>('');
+  const [selectedActor, setSelectedActor] = useState<{ id: string; label: string } | null>(null);
+  const [snippets, setSnippets] = useState<Record<string, string>>({});
+  const [actionError, setActionError] = useState('');
+  const [busyAction, setBusyAction] = useState('');
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [saveScope, setSaveScope] = useState<'project' | 'global'>('project');
+  const [saveDescription, setSaveDescription] = useState('');
+  const [savedLabel, setSavedLabel] = useState('');
 
-  useEffect(() => { setSection(initialSection); setError(''); setTranscript(undefined); setArtifactFocus(undefined); }, [run?.runId, initialSection]);
+  useEffect(() => {
+    setSection(initialSection);
+    if (initialSection !== 'timeline') setInspectorOpen(true);
+  }, [initialSection, run?.runId]);
 
-  const holeLabels = useMemo(
-    () => new Map<string, { name?: string; type?: string }>(
-      (snapshot?.holes ?? []).map((hole: any) => [String(hole.siteId), { name: hole.name, type: hole.type }] as [string, { name?: string; type?: string }]),
-    ),
-    [snapshot?.holes],
+  const artifacts = useMemo(() => deriveArtifacts(snapshot), [snapshot]);
+  const activeArtifact = useMemo(
+    () => artifacts.find((item) => item.id === selectedArtifactId) ?? artifacts[0],
+    [artifacts, selectedArtifactId],
   );
 
-  if (!snapshot) {
-    const closed = loadErrorCode === 'workflow/session-closed';
-    if (!loadError) return <div className="dwf-empty" data-testid="run-loading"><div><strong>{t('loading')}</strong>{run?.runId}</div></div>;
-    return <div className="dwf-empty" data-testid="run-load-state">
-      <div>
-        <strong>{closed ? t('errors.sessionClosedTitle') : t('errors.title')}</strong>
-        <div>{closed ? t('errors.sessionClosedBody') : loadError}</div>
-        <div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
-          {closed && ownerSessionId && onOpenSession
-            ? <button className="dwf-btn dwf-btn-primary" type="button" onClick={() => onOpenSession(ownerSessionId)}>{t('errors.openSession')}</button>
-            : null}
-          <button className="dwf-btn" type="button" onClick={() => void onChanged?.()}>{t('refresh')}</button>
-        </div>
-        <div className="dwf-row-meta" style={{ marginTop: 8 }}>{run?.runId}</div>
-      </div>
-    </div>;
-  }
+  const runId = run?.runId ?? snapshot?.runId ?? '';
+  const title = run?.label ?? snapshot?.label ?? runId;
+  const runStatus = snapshot?.status ?? run?.status ?? 'pending';
+  const stopReason = snapshot?.stopReason ?? run?.stopReason;
+  const resumedFrom = snapshot?.resumedFrom ?? run?.resumedFrom;
+  const supersededBy = snapshot?.supersededBy ?? run?.supersededBy;
+  const subagentModel = snapshot?.subagentModel ?? run?.subagentModel;
+  const spentTokens = snapshot?.usage?.spentTokens ?? run?.spentTokens ?? 0;
+  const nodesObserved = snapshot?.usage?.nodesObserved ?? snapshot?.nodes?.length ?? 0;
+  const nodesSettled =
+    snapshot?.usage !== undefined
+      ? Number(snapshot.usage.nodesCompleted ?? 0) + Number(snapshot.usage.nodesFailed ?? 0)
+      : (snapshot?.nodes ?? []).filter((n: any) => n.status === 'completed' || n.status === 'failed').length;
+  const actors: any[] = snapshot?.actors ?? [];
+  const waitingHolesCount = (snapshot?.holes ?? []).filter((h: any) => h.state === 'waiting').length;
+  const waitingQuestionsCount = (snapshot?.questions ?? []).filter(
+    (q: any) => q && q.live !== false && (q.status === undefined || q.status === 'waiting'),
+  ).length;
 
-  const nodes: any[] = snapshot.nodes ?? [];
-  const usage = snapshot.usage ?? {
-    spentTokens: run?.spentTokens ?? 0,
-    nodesObserved: nodes.length,
-    nodesSettled: nodes.filter(node => node.phase === 'settled' || node.status === 'completed' || node.status === 'failed').length,
-    nodesRunning: nodes.filter(node => nodeStatusLabel(node) === 'running').length,
-    nodesFailed: nodes.filter(node => nodeStatusLabel(node) === 'errored').length,
-  };
-  const settledSteps = usage.nodesSettled ?? usage.nodesCompleted ?? 0;
-  const artifacts = deriveArtifacts(snapshot);
-  const result = snapshot.result ?? run?.result;
-  const failure = snapshot.error ?? run?.failure;
-  const stopReason = run?.stopReason ?? snapshot.stopReason;
-  const createdAt = snapshot.meta?.createdAt ?? run?.createdAt;
-  const stopped = run?.status === 'stopped';
-  const resumable = stopped && stopReason !== 'superseded';
-  const questions = Array.isArray(snapshot.questions) ? snapshot.questions : snapshot.pendingQuestions ?? [];
-  // Each planned question carries its own `live`; the list-level flag stays true so one
-  // stale row does not lock the inputs of the rows that are still answerable.
-  const holes = snapshot.holes ?? [];
+  const canStop = (runStatus === 'running' || runStatus === 'pending') && access?.stop !== false;
+  const canResume =
+    runStatus === 'stopped' &&
+    !supersededBy &&
+    stopReason !== 'superseded' &&
+    access?.resume !== false;
+  const canSave = access?.save !== false && Boolean(snapshot?.scriptText);
 
-  const act = async (endpoint: string, payload: Record<string, unknown> = {}) => {
-    setBusy(true);
-    setError('');
+  const graph = snapshot?.meta?.graph;
+  const resultError = snapshot?.error ?? run?.error;
+
+  const runAction = async (kind: 'stop' | 'resume') => {
+    if (!runId || busyAction) return;
+    setBusyAction(kind);
+    setActionError('');
     try {
-      await rpc(endpoint, { runId: run.runId, ...payload });
+      await rpc(kind, { runId });
       await onChanged?.();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setActionError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setBusy(false);
+      setBusyAction('');
     }
   };
 
-  const openTranscript = async (actor: any) => {
-    const actorId = actor.sessionId;
-    if (!actorId) return;
-    setTranscript({ actorId, loading: true, error: '' });
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!snapshot?.scriptText || busyAction) return;
+    const targetName = saveName.trim() || suggestSaveName(title);
+    const description = saveDescription.trim() || title || targetName;
+    setBusyAction('save');
+    setActionError('');
     try {
-      const data = await rpc('transcript', { runId: run.runId, actorId });
-      setTranscript({ actorId, loading: false, error: '', data });
+      await rpc('save', {
+        name: targetName,
+        scope: saveScope,
+        description,
+        script: snapshot.scriptText,
+      });
+      setSavedLabel(targetName);
+      setSaveOpen(false);
+      await onChanged?.();
     } catch (cause) {
-      setTranscript({ actorId, loading: false, error: cause instanceof Error ? cause.message : String(cause) });
+      setActionError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction('');
     }
   };
 
-  const openArtifact = (artifactId: string, version: number) => {
-    if (onOpenArtifact) { onOpenArtifact(artifactId, version); return; }
+  const handleOpenArtifact = (artifactId: string, version: number) => {
+    setSelectedArtifactId(artifactId);
     setSection('artifacts');
-    setArtifactFocus(`${artifactId}:${version}`);
-    if (typeof document !== 'undefined') document.getElementById(`dwf-artifact-${artifactId}-${version}`)?.scrollIntoView?.({ block: 'start' });
+    onOpenArtifact?.(artifactId, version);
   };
 
-  const groups: [string, any[]][] = [];
-  const groupIndex = new Map<string, any[]>();
-  for (const node of nodes) {
-    const name = node.phaseName ?? t('steps.unphased');
-    const list = groupIndex.get(name);
-    if (list) list.push(node);
-    else { const created = [node]; groupIndex.set(name, created); groups.push([name, created]); }
+  if (loadError && !snapshot) {
+    const isClosed = loadErrorCode === 'workflow/session-closed';
+    return (
+      <div className="dwf-run-detail dwf-load-state" data-testid="run-load-state">
+        <div className="dwf-run-load-title">
+          {isClosed ? t('errors.sessionClosedTitle') : t('errors.title')}
+        </div>
+        <div className="dwf-error-banner">
+          <span>
+            {isClosed ? t('errors.sessionClosedBody') : loadError}
+          </span>
+        </div>
+        <div className="dwf-inline-actions">
+          {ownerSessionId && onOpenSession ? (
+            <button
+              className="dwf-outline-btn"
+              onClick={() => onOpenSession(ownerSessionId)}
+              type="button"
+            >
+              <ExternalLink size={13} />
+              <span>{t('errors.openSession')}</span>
+            </button>
+          ) : null}
+          {(!isClosed || onChanged) ? (
+            <button className="dwf-outline-btn" onClick={() => void onChanged?.()} type="button">
+              <RefreshCw size={13} />
+              <span>{t('refresh')}</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
   }
 
-  const stopReasonLabel = (reason: string | undefined): string | undefined => {
-    if (!reason) return undefined;
-    const key = `run.stopReason.${reason}`;
-    const label = t(key);
-    return label === key ? reason : label;
-  };
+  if (!snapshot) {
+    return (
+      <div className="dwf-run-detail dwf-loading" data-testid="run-loading">
+        <div className="dwf-message">{t('run.loading')}</div>
+      </div>
+    );
+  }
 
-  return <div className="dwf-run-detail" data-run-id={run.runId}>
-    {/* The live region must stay a container: Chromium drops the node that carries
-        `aria-live` when it collapses into a single text leaf, and the screen reader
-        then sees LiveSetting=0. A nested <span> keeps the group and its text apart. */}
-    <div className="dwf-sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="run-status-live"><span>{t('a11y.runStatus', { status: statusLabel(run.status, t) })}</span></div>
-    <div className="dwf-titleline">
-      <h2 title={run.name ?? run.label ?? run.runId}>{run.name ?? run.label ?? t('run.title')}</h2>
-      <span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span>
-      <div className="dwf-spacer" />
-      {run.status === 'running' && <button className="dwf-btn dwf-btn-danger" type="button" aria-label={t('run.stop')} disabled={busy || access.stop === false} onClick={() => void act('stop')}><Square size={13} />{t('run.stop')}</button>}
-      {resumable && <button className="dwf-btn dwf-btn-primary" type="button" aria-label={t('run.resume')} disabled={busy || access.resume === false} onClick={() => void act('resume')}><Play size={13} />{t('run.resume')}</button>}
-      <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void onChanged?.()}><RefreshCw size={14} /></button>
-    </div>
+  const primaryArtifact = resolvePrimaryArtifact(artifacts);
+  const restArtifacts = primaryArtifact
+    ? artifacts.filter((item) => item.id !== primaryArtifact.id)
+    : [];
 
-    <div className="dwf-kv">
-      <span>{run.runId}</span>
-      <span>{t('run.usage', { tokens: usage.spentTokens ?? 0, steps: settledSteps, observed: usage.nodesObserved ?? nodes.length })}</span>
-      {snapshot.maxConcurrency !== undefined && <span>{t('run.parallelism')}: {snapshot.maxConcurrency}</span>}
-      {snapshot.subagentModel && <span>{t('approval.adjust.model')}: {snapshot.subagentModel}</span>}
-      {snapshot.scriptPath && <span>{t('saved.path')}: <code>{snapshot.scriptPath}</code></span>}
-      <span>{t('run.created')}: {createdAt ? new Date(createdAt).toLocaleString() : '—'}</span>
-    </div>
+  return (
+    <div className="dwf-run-detail" data-run-id={runId} data-run-status={runStatus}>
+      {/* ZCode-style Run Status Header */}
+      <header className="dwf-run-header" data-testid="workflow-run-header">
+        <div className="dwf-run-head-top">
+          <div className="dwf-run-title" title={title}>
+            {title}
+          </div>
+          <div className="dwf-run-actions">
+            {canSave ? (
+              <button
+                aria-expanded={saveOpen}
+                className={`dwf-outline-btn ${saveOpen ? 'is-active' : ''}`.trim()}
+                data-testid="workflow-run-save-btn"
+                onClick={() => {
+                  if (!saveName) setSaveName(suggestSaveName(title));
+                  if (!saveDescription) setSaveDescription(title);
+                  setSaveOpen((prev) => !prev);
+                }}
+                type="button"
+              >
+                <Save aria-hidden="true" size={13} />
+                <span>{t('run.save')}</span>
+              </button>
+            ) : null}
 
-    {(run.resumedFrom || run.supersededBy) && <div className="dwf-kv dwf-lineage">
-      {run.resumedFrom && <span>{t('run.resumedFrom')}: {onOpenRun ? <button type="button" className="dwf-link" onClick={() => onOpenRun(run.resumedFrom)}>{run.resumedFrom}</button> : run.resumedFrom}</span>}
-      {run.supersededBy && <span>{t('run.supersededBy')}: {onOpenRun ? <button type="button" className="dwf-link" onClick={() => onOpenRun(run.supersededBy)}>{run.supersededBy}</button> : run.supersededBy}</span>}
-    </div>}
+            {canResume ? (
+              <button
+                aria-label={t('run.resume')}
+                className="dwf-outline-btn"
+                data-testid="workflow-run-resume"
+                disabled={busyAction !== ''}
+                onClick={() => void runAction('resume')}
+                type="button"
+              >
+                <RotateCcw aria-hidden="true" size={13} />
+                <span>{t('run.resume')}</span>
+              </button>
+            ) : null}
 
-    {run.status === 'completed' && <div className="dwf-terminal" data-testid="run-result">
-      <div className="dwf-section-title">{t('run.result')}</div>
-      {result === undefined
-        ? <div className="dwf-message">{t('run.resultHint')}</div>
-        : typeof result === 'string'
-          ? <MarkdownText text={result.slice(0, 4000)} />
-          : <pre className="dwf-pre dwf-result-preview">{formatJson(result).slice(0, 4000)}</pre>}
-    </div>}
+            <button
+              aria-label={t('run.stop')}
+              disabled={!canStop || busyAction !== ''}
+              className="dwf-outline-btn"
+              data-testid="workflow-run-stop"
+              onClick={() => void runAction('stop')}
+              title={canStop ? t('run.stop') : t('run.stopDisabled')}
+              type="button"
+            >
+              <Square aria-hidden="true" className="dwf-stop-square" size={11} />
+              <span>{t('run.stop')}</span>
+            </button>
 
-    {(run.status === 'errored' || run.status === 'stopped') && <div className="dwf-terminal" data-kind="error" data-testid="run-error">
-      <div className="dwf-section-title">{run.status === 'stopped' ? t('run.resultStopped') : t('run.resultErrored')}{stopReasonLabel(stopReason) ? ` · ${stopReasonLabel(stopReason)}` : ''}</div>
-      {(failure || run.status === 'errored') && <div className="dwf-message" data-kind="error">
-        {failure?.message ?? t('run.noError')}
-        {failure?.code && <code className="dwf-error-code">{failure.code}</code>}
-      </div>}
-    </div>}
+            <button
+              aria-expanded={inspectorOpen}
+              className={`dwf-icon-btn ${inspectorOpen ? 'is-active' : ''}`.trim()}
+              data-testid="workflow-run-inspector-toggle"
+              onClick={() => setInspectorOpen((prev) => !prev)}
+              title={t('run.inspector')}
+              type="button"
+            >
+              <Code2 size={14} />
+            </button>
+          </div>
+        </div>
 
-    {error && <div className="dwf-message" data-kind="error" data-testid="run-detail-error" role="alert">{error}</div>}
-
-    <div className="dwf-run-tabs">
-      <nav className="dwf-tabs" role="tablist" aria-label={t('run.views')} onKeyDown={event => activateTabKey(event, [...SECTIONS], section, setSection)}>
-        {SECTIONS.map(key => <button
-          key={key}
-          className="dwf-tab"
-          type="button"
-          role="tab"
-          id={`dwf-run-tab-${key}`}
-          aria-selected={section === key}
-          aria-controls="dwf-run-panel"
-          tabIndex={section === key ? 0 : -1}
-          onClick={() => setSection(key)}
-        >{t(`view.${key}`)}{key === 'artifacts' && artifacts.length > 0 ? ` (${artifacts.length})` : ''}</button>)}
-      </nav>
-    </div>
-
-    <section role="tabpanel" id="dwf-run-panel" aria-labelledby={`dwf-run-tab-${section}`} className="dwf-block">
-      {section === 'timeline' && ((snapshot.meta?.graph?.steps?.length ?? 0) > 0
-        ? <WorkflowTimeline graph={snapshot.meta?.graph} snapshot={snapshot} t={t} holeLabels={holeLabels} />
-        : <div className="dwf-message">{t('timeline.unavailable')}</div>)}
-      {section === 'actors' && <div>
-        {(snapshot.actors ?? []).length ? (snapshot.actors ?? []).map((actor: any) => <div className="dwf-row" key={actor.sessionId ?? `${actor.siteId}@${actor.ordinal}`}>
-          <GitBranch size={15} />
-          <span className="dwf-row-main">
-            <span className="dwf-row-title">{actor.name || actor.persona?.name || actor.sessionId || `${actor.siteId}@${actor.ordinal}`}</span>
-            <span className="dwf-row-meta">{actor.siteId}@{actor.ordinal}{actor.sessionId ? ` · ${actor.sessionId}` : ''}{actor.resolvedModel ? ` · ${actor.resolvedModel}` : ''}</span>
+        {/* Status row */}
+        <div
+          aria-live="polite"
+          className="dwf-run-status-row"
+          data-testid="run-status-live"
+          role="status"
+        >
+          <span className="dwf-sr-only">
+            {t('a11y.runStatus', { status: statusLabel(runStatus, t) })}
           </span>
-          <button className="dwf-btn" type="button" disabled={!actor.sessionId} onClick={() => void openTranscript(actor)}>{t('actors.transcript')}</button>
-          {actor.sessionId && onOpenSession && <button className="dwf-icon-btn" type="button" aria-label={t('actors.open')} title={t('actors.open')} onClick={() => onOpenSession(actor.sessionId)}><ExternalLink size={14} /></button>}
-        </div>) : <div className="dwf-message">{t('actors.empty')}</div>}
-        {transcript && <div className="dwf-transcript-block">
-          <h3>{t('actors.transcript')}</h3>
-          <ActorTranscript transcript={transcript.data} loading={transcript.loading} error={transcript.error} t={t} />
-        </div>}
-      </div>}
-      {section === 'steps' && <div>
-        {nodes.length === 0 && <div className="dwf-message">{t('steps.empty')}</div>}
-        {groups.map(([phaseName, phaseNodes]) => <section className="dwf-phase" key={phaseName}>
-          <h3 className="dwf-phase-title">{phaseName}</h3>
-          {phaseNodes.map((node: any) => {
-            const status = nodeStatusLabel(node);
-            const open = status === 'running' || status === 'errored';
-            const nodeFailure = failureOf(node);
-            const artifact = node.result?.id && Number.isFinite(node.result.version) ? node.result : undefined;
-            return <details className="dwf-card dwf-step" key={`${node.kind}-${node.siteId}-${node.ordinal}`} open={open} data-status={status}>
-              <summary className="dwf-split">
-                <span>{node.name ?? node.label ?? node.kind ?? node.siteId}</span>
-                <span className="dwf-status" data-state={status}><i className="dwf-dot" />{statusLabel(status, t)}</span>
-              </summary>
-              <div className="dwf-kv">
-                <span>{node.siteId} #{node.ordinal}</span>
-                {node.phaseName && <span>{node.phaseName}</span>}
-                {node.stats?.tokens !== undefined && <span>{node.stats.tokens} {t('run.tokens')}</span>}
-                {node.stats?.toolCalls !== undefined && <span>{node.stats.toolCalls} {t('run.tools')}</span>}
+          <span className={`dwf-status-dot ${statusDotTone(runStatus)}`} />
+          <span className={`dwf-status-word ${statusDotTone(runStatus)}`}>
+            {statusLabel(runStatus, t)}
+          </span>
+          {stopReason ? (
+            <span className="dwf-status-reason">
+              · {t(`run.stopReason.${stopReason}`)}
+            </span>
+          ) : null}
+          {waitingHolesCount > 0 ? (
+            <span className="dwf-chip is-warn">{t('run.waitingHoles', { count: waitingHolesCount })}</span>
+          ) : null}
+          {waitingQuestionsCount > 0 ? (
+            <span className="dwf-chip is-accent">
+              {t('run.waitingQuestions', { count: waitingQuestionsCount })}
+            </span>
+          ) : null}
+          {savedLabel ? (
+            <span className="dwf-chip is-ok">{t('run.savedAs', { name: savedLabel })}</span>
+          ) : null}
+          {snapshot?.maxConcurrency !== undefined ? (
+            <span className="dwf-chip is-muted">
+              {t('run.concurrency', { cap: snapshot.maxConcurrency })}
+            </span>
+          ) : null}
+          {snapshot?.possiblyInterrupted ? (
+            <span className="dwf-chip is-warn">{t('run.possiblyInterrupted')}</span>
+          ) : null}
+        </div>
+
+        {/* Lineage rows */}
+        {resumedFrom ? (
+          <div className="dwf-run-lineage">
+            <span>{t('run.resumedFrom')}</span>
+            {onOpenRun ? (
+              <button
+                className="dwf-run-lineage-link dwf-mono"
+                onClick={() => onOpenRun(resumedFrom)}
+                type="button"
+              >
+                <span>{resumedFrom}</span>
+                <ArrowUpRight aria-hidden="true" size={12} />
+              </button>
+            ) : (
+              <span className="dwf-mono">{resumedFrom}</span>
+            )}
+          </div>
+        ) : null}
+
+        {supersededBy ? (
+          <div className="dwf-run-lineage">
+            <span>{t('run.supersededBy')}</span>
+            {onOpenRun ? (
+              <button
+                className="dwf-run-lineage-link dwf-mono"
+                onClick={() => onOpenRun(supersededBy)}
+                type="button"
+              >
+                <span>{supersededBy}</span>
+                <ArrowUpRight aria-hidden="true" size={12} />
+              </button>
+            ) : (
+              <span className="dwf-mono">{supersededBy}</span>
+            )}
+          </div>
+        ) : null}
+
+        {/* Summary row */}
+        <div className="dwf-run-summary" data-testid="workflow-run-summary">
+          <List aria-hidden="true" className="dwf-run-summary-ic" size={14} />
+          <div className="dwf-run-summary-items dwf-num">
+            {subagentModel ? (
+              <span className="dwf-summary-item">
+                {t('run.summary.subagentModel', { model: subagentModel })}
+              </span>
+            ) : null}
+            {actors.length > 0 ? (
+              <span className="dwf-summary-item">
+                {t('run.summary.agents', { count: actors.length })}
+              </span>
+            ) : null}
+            {nodesObserved > 0 ? (
+              <span className="dwf-summary-item">
+                {t('run.summary.steps', { settled: nodesSettled, observed: nodesObserved })}
+              </span>
+            ) : null}
+            <span className="dwf-summary-item">
+              {t('run.summary.tokens', { tokens: Number(spentTokens).toLocaleString() })}
+            </span>
+            {artifacts.length > 0 ? (
+              <span className="dwf-summary-item">
+                {t('run.summary.artifacts', { count: artifacts.length })}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Inline save drawer */}
+        {saveOpen ? (
+          <form className="dwf-save-inline" onSubmit={(e) => void handleSave(e)}>
+            <input
+              aria-label={t('saved.name')}
+              className="dwf-input"
+              onChange={(e) => setSaveName(e.target.value)}
+              placeholder={t('saved.name')}
+              type="text"
+              value={saveName}
+            />
+            <select
+              aria-label={t('saved.scope')}
+              className="dwf-select"
+              onChange={(e) => setSaveScope(e.target.value === 'global' ? 'global' : 'project')}
+              style={{ width: 'auto', minWidth: 88 }}
+              value={saveScope}
+            >
+              <option value="project">{t('saved.group.project')}</option>
+              <option value="global">{t('saved.group.global')}</option>
+            </select>
+            <input
+              aria-label={t('saved.description')}
+              className="dwf-input"
+              onChange={(e) => setSaveDescription(e.target.value)}
+              placeholder={t('saved.description')}
+              type="text"
+              value={saveDescription}
+            />
+            <button className="dwf-outline-btn" disabled={busyAction === 'save'} type="submit">
+              {t('saved.save')}
+            </button>
+            <button
+              className="dwf-outline-btn is-ghost"
+              onClick={() => setSaveOpen(false)}
+              type="button"
+            >
+              {t('common.cancel')}
+            </button>
+          </form>
+        ) : null}
+
+        {actionError ? <div className="dwf-error-banner">{actionError}</div> : null}
+
+        {/* Optional inspector tabs (hidden in default ZCode clean view unless toggled or deep-linked) */}
+        {inspectorOpen ? (
+          <div
+            className="dwf-inspector-bar"
+            onKeyDown={(e) => activateTabKey(e, SECTIONS, section, setSection)}
+            role="tablist"
+          >
+            {SECTIONS.map((sec) => (
+              <button
+                aria-selected={section === sec}
+                className={`dwf-inspector-tab ${section === sec ? 'is-active' : ''}`.trim()}
+                key={sec}
+                onClick={() => setSection(sec)}
+                role="tab"
+                type="button"
+              >
+                {t(`run.section.${sec}`)}
+              </button>
+            ))}
+            {section === 'timeline' ? (
+              <button
+                className="dwf-inspector-mode-btn"
+                onClick={() => setTimelineMode((m) => (m === 'spine' ? 'horizontal' : 'spine'))}
+                type="button"
+              >
+                {timelineMode === 'spine' ? t('run.viewHorizontal') : t('run.viewSpine')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+
+      {/* Main content area */}
+      <div className="dwf-run-body">
+        {section === 'timeline' ? (
+          <>
+            {/* Result section (always separated cleanly from header & spine) */}
+            {runStatus === 'completed' ? (
+              <section className="dwf-result-section" data-testid="workflow-run-result">
+                <div className="dwf-result-label">{t('run.resultTitle')}</div>
+                {snapshot?.result !== undefined && snapshot?.result !== '' ? (
+                  <div className="dwf-result-content">
+                    <ResultBody t={t} value={snapshot.result} />
+                  </div>
+                ) : (
+                  <p className="dwf-result-hint">{t('run.resultCompletedHint')}</p>
+                )}
+              </section>
+            ) : runStatus === 'errored' ? (
+              <section className="dwf-result-section is-error" data-testid="workflow-run-error">
+                <div className="dwf-result-label is-error">
+                  <span>{t('run.resultErrored')}</span>
+                  {resultError?.code ? (
+                    <span className="dwf-error-code dwf-mono">{resultError.code}</span>
+                  ) : null}
+                </div>
+                <p className="dwf-result-error-msg">
+                  {resultError?.message ?? resultError?.code ?? t('run.noError')}
+                </p>
+              </section>
+            ) : runStatus === 'stopped' ? (
+              <section className="dwf-result-section is-stopped" data-testid="workflow-run-stopped">
+                <div className="dwf-result-label">
+                  {t('run.resultStopped')}
+                  {stopReason ? ` · ${t(`run.stopReason.${stopReason}`)}` : ''}
+                </div>
+                {resultError?.message ? (
+                  <p className="dwf-result-error-msg">{resultError.message}</p>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* Phase Spine OR Horizontal Timeline view */}
+            {timelineMode === 'horizontal' && graph ? (
+              <div className="dwf-run-horizontal-tl">
+                <WorkflowTimeline
+                  graph={graph}
+                  onOpenPill={(pill) => {
+                    if (!pill.instance) return;
+                    const aid = `${pill.instance.siteId}@${pill.instance.ordinal}`;
+                    setSelectedActor({ id: aid, label: pill.lane?.name ?? aid });
+                  }}
+                  snapshot={snapshot}
+                  t={t}
+                />
+                {waitingQuestionsCount > 0 ? (
+                  <div className="dwf-spine-orphan-box" data-testid="run-questions">
+                    <QuestionList
+                      disabled={access?.answer === false}
+                      onAnswer={async (qid, answer) => {
+                        await rpc('answer', { qid, answer });
+                        await onChanged?.();
+                      }}
+                      questions={snapshot.questions}
+                      t={t}
+                    />
+                  </div>
+                ) : null}
+                {waitingHolesCount > 0 ? (
+                  <div className="dwf-spine-orphan-box" data-testid="run-holes">
+                    <HoleList
+                      disabled={access?.fill === false}
+                      holes={snapshot.holes}
+                      onFill={async (holeId, body) => {
+                        await rpc('fill', { runId, holeId, script: body });
+                        await onChanged?.();
+                      }}
+                      t={t}
+                    />
+                  </div>
+                ) : null}
               </div>
-              {nodeFailure && <div className="dwf-message" data-kind="error" data-testid="step-failure">
-                <strong>{nodeFailure.message ?? t('run.noError')}</strong>
-                {nodeFailure.code && <code className="dwf-error-code">{nodeFailure.code}</code>}
-              </div>}
-              {node.result !== undefined && <div className="dwf-step-result"><ResultBody value={node.result} t={t} /></div>}
-              {artifact && <button className="dwf-btn" type="button" onClick={() => openArtifact(artifact.id, artifact.version)}><FileText size={13} />{t('steps.openArtifact')}</button>}
-            </details>;
-          })}
-        </section>)}
-      </div>}
-      {section === 'events' && <div>
-        {(snapshot.events ?? []).length === 0 && <div className="dwf-message">{t('events.empty')}</div>}
-        {(snapshot.events ?? []).slice(-500).reverse().map((stored: any, index: number) => {
-          const payload = stored?.event ?? stored;
-          const type = payload?.type ?? t('events.unknown');
-          const sequence = stored?.sequence;
-          const time = stored?.timeCreated;
-          return <details className="dwf-card dwf-event" key={`${sequence ?? index}:${type}`}>
-            <summary className="dwf-split">
-              <span><code>#{sequence ?? '—'}</code> {type}</span>
-              <time>{typeof time === 'number' ? new Date(time).toLocaleTimeString() : ''}</time>
-            </summary>
-            <pre className="dwf-pre">{formatJson(payload)}</pre>
-          </details>;
-        })}
-      </div>}
-      {section === 'artifacts' && <div>
-        {artifacts.length === 0 && <div className="dwf-message">{t('artifacts.empty')}</div>}
-        {artifacts.map((artifact: any) => {
-          const node = nodes.find((candidate: any) => candidate.result?.id === artifact.id && candidate.result?.version === artifact.version);
-          return <div id={`dwf-artifact-${artifact.id}-${artifact.version}`} key={`${artifact.id}:${artifact.version}`} data-focused={artifactFocus === `${artifact.id}:${artifact.version}` ? 'true' : undefined}>
-            <ArtifactView artifact={artifact} node={node} snapshot={snapshot} runId={run.runId} rpc={rpc} t={t} />
-          </div>;
-        })}
-      </div>}
-      {section === 'source' && <pre className="dwf-pre">{snapshot.scriptText ?? snapshot.script ?? (snapshot.scriptPath ? `${t('saved.path')}: ${snapshot.scriptPath}` : t('source.unavailable'))}</pre>}
-    </section>
+            ) : (
+              <div className="dwf-run-spine-wrap">
+                <WorkflowRunPhaseList
+                  {...(access ? { access } : {})}
+                  graph={graph}
+                  onChanged={onChanged}
+                  onSelectActor={(id, label) =>
+                    setSelectedActor((cur) => (cur?.id === id ? null : { id, label }))
+                  }
+                  rpc={rpc}
+                  runId={runId}
+                  selectedActorId={selectedActor?.id}
+                  snapshot={snapshot}
+                  t={t}
+                />
+              </div>
+            )}
 
-    {questions.length > 0 && <div className="dwf-block" data-testid="run-questions">
-      <h3>{t('questions.title')}</h3>
-      <QuestionList
-        questions={questions}
-        disabled={access.answer === false}
-        t={t}
-        onAnswer={async (qid, answer) => {
-          await rpc('answer', { runId: run.runId, qid, answer });
-          await onChanged?.();
-        }}
-      />
-    </div>}
+            {/* Inline Actor Transcript drawer when an actor whale pill is clicked */}
+            {selectedActor ? (
+              <section className="dwf-actor-drawer" data-testid="workflow-actor-drawer">
+                <div className="dwf-actor-drawer-head">
+                  <span className="dwf-actor-drawer-title">{selectedActor.label}</span>
+                  <button
+                    aria-label={t('common.close')}
+                    className="dwf-icon-btn"
+                    onClick={() => setSelectedActor(null)}
+                    type="button"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <LiveActorTranscript
+                  actorId={selectedActor.id}
+                  rpc={rpc}
+                  runId={runId}
+                  t={t}
+                />
+              </section>
+            ) : null}
 
-    {holes.length > 0 && <div className="dwf-block" data-testid="run-holes">
-      <h3>{t('holes.title')}</h3>
-      <HoleList
-        holes={holes}
-        disabled={access.fill === false}
-        t={t}
-        onFill={async (holeId, body) => {
-          const result = await rpc('fill', { runId: run.runId, holeId, script: body });
-          if (result && typeof result === 'object' && result.ok === false) {
-            const diagnostics = Array.isArray(result.diagnostics)
-              ? result.diagnostics.map((item: any) => `L${item.line}:C${item.column} ${item.message}`).join('\n')
-              : '';
-            throw new Error([result.response, diagnostics].filter(Boolean).join('\n') || t('errors.action'));
-          }
-          await onChanged?.();
-        }}
-      />
-    </div>}
-  </div>;
+            {/* Artifacts Section (ZCode bottom block) */}
+            {artifacts.length > 0 ? (
+              <section
+                className="dwf-artifacts-sec"
+                data-artifacts-open={artifactsExpanded ? 'true' : 'false'}
+                data-testid="workflow-run-artifacts-section"
+              >
+                <button
+                  aria-expanded={artifactsExpanded}
+                  className="dwf-artifacts-toggle"
+                  onClick={() => setArtifactsExpanded((prev) => !prev)}
+                  type="button"
+                >
+                  <span className="dwf-artifacts-title">{t('run.section.artifacts')}</span>
+                  <span className="dwf-artifacts-count dwf-num">{artifacts.length}</span>
+                  {!artifactsExpanded && primaryArtifact ? (
+                    <span className="dwf-artifacts-collapsed-name">
+                      · {artifactDisplayTitle(primaryArtifact)}
+                    </span>
+                  ) : null}
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={`dwf-artifacts-chev ${artifactsExpanded ? 'is-open' : ''}`}
+                    size={14}
+                  />
+                </button>
+
+                {artifactsExpanded ? (
+                  primaryArtifact ? (
+                    <div className="dwf-artifacts-primary-body">
+                      <WorkflowArtifactRow
+                        artifact={primaryArtifact}
+                        {...(snippets[primaryArtifact.id]
+                          ? { description: primaryArtifact.description ?? snippets[primaryArtifact.id] }
+                          : {})}
+                        onOpen={handleOpenArtifact}
+                        preview={
+                          <WorkflowArtifactTilePreview
+                            artifact={primaryArtifact}
+                            onSnippet={(id, snip) =>
+                              setSnippets((prev) => (prev[id] === snip ? prev : { ...prev, [id]: snip }))
+                            }
+                            rpc={rpc}
+                            runId={runId}
+                            snapshot={snapshot}
+                          />
+                        }
+                        t={t}
+                      />
+                      <WorkflowArtifactIndex
+                        artifacts={restArtifacts}
+                        onOpen={handleOpenArtifact}
+                        rule
+                        t={t}
+                      />
+                    </div>
+                  ) : (
+                    <div className="dwf-artifacts-gallery">
+                      {artifacts.map((artifact) => (
+                        <WorkflowArtifactTile
+                          artifact={artifact}
+                          key={artifact.id}
+                          onOpen={handleOpenArtifact}
+                          preview={
+                            <WorkflowArtifactTilePreview
+                              artifact={artifact}
+                              rpc={rpc}
+                              runId={runId}
+                              snapshot={snapshot}
+                            />
+                          }
+                          t={t}
+                        />
+                      ))}
+                    </div>
+                  )
+                ) : null}
+              </section>
+            ) : null}
+          </>
+        ) : section === 'artifacts' ? (
+          <div className="dwf-subview">
+            <div className="dwf-subview-bar">
+              <button
+                className="dwf-back-link"
+                onClick={() => setSection('timeline')}
+                type="button"
+              >
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              {artifacts.length > 1 ? (
+                <div className="dwf-artifact-tabs">
+                  {artifacts.map((item) => (
+                    <button
+                      className={`dwf-chip-tab ${activeArtifact?.id === item.id ? 'is-active' : ''}`.trim()}
+                      key={item.id}
+                      onClick={() => setSelectedArtifactId(item.id)}
+                      type="button"
+                    >
+                      {artifactDisplayTitle(item)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {activeArtifact ? (
+              <ArtifactView artifact={activeArtifact} rpc={rpc} runId={runId} snapshot={snapshot} t={t} />
+            ) : (
+              <div className="dwf-empty-subtle">{t('artifacts.empty')}</div>
+            )}
+          </div>
+        ) : section === 'actors' ? (
+          <div className="dwf-subview">
+            <div className="dwf-subview-bar">
+              <button className="dwf-back-link" onClick={() => setSection('timeline')} type="button">
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              <span className="dwf-subview-label">{t('run.section.actors')}</span>
+            </div>
+            {actors.length === 0 ? (
+              <div className="dwf-empty-subtle">{t('actors.empty')}</div>
+            ) : (
+              <div className="dwf-actor-list">
+                {actors.map((actor, idx) => {
+                  const aid = `${actor.siteId}@${actor.ordinal}`;
+                  const label = actor.name ?? aid;
+                  return (
+                    <button
+                      className={`dwf-actor-card ${selectedActor?.id === aid ? 'is-active' : ''}`.trim()}
+                      key={aid}
+                      onClick={() => setSelectedActor({ id: aid, label })}
+                      type="button"
+                    >
+                      <WorkflowWhaleAvatar avatarIndex={idx} name={label} size={18} />
+                      <span className="dwf-actor-card-name">{label}</span>
+                      {actor.resolvedModel ? (
+                        <span className="dwf-actor-card-model dwf-mono">{actor.resolvedModel}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {selectedActor ? (
+              <LiveActorTranscript
+                actorId={selectedActor.id}
+                rpc={rpc}
+                runId={runId}
+                t={t}
+              />
+            ) : null}
+          </div>
+        ) : section === 'steps' ? (
+          <div className="dwf-subview">
+            <div className="dwf-subview-bar">
+              <button className="dwf-back-link" onClick={() => setSection('timeline')} type="button">
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              <span className="dwf-subview-label">{t('run.section.steps')}</span>
+            </div>
+            {(snapshot.nodes ?? []).length === 0 ? (
+              <div className="dwf-empty-subtle">{t('steps.empty')}</div>
+            ) : (
+              <div className="dwf-steps-list">
+                {(() => {
+                  const groups = new Map<string, any[]>();
+                  for (const node of snapshot.nodes ?? []) {
+                    const phaseName = node.phaseName ?? t('steps.unphased');
+                    const list = groups.get(phaseName) ?? [];
+                    list.push(node);
+                    groups.set(phaseName, list);
+                  }
+                  return [...groups.entries()].map(([phaseName, items]) => (
+                    <div className="dwf-phase" key={phaseName}>
+                      <h4 className="dwf-phase-title">{phaseName}</h4>
+                      {items.map((node: any, idx: number) => {
+                        const st = nodeStatusLabel(node);
+                        const err = failureOf(node);
+                        const defaultOpen = st === 'running' || st === 'errored';
+                        return (
+                          <details
+                            className="dwf-step dwf-step-row"
+                            key={`${node.siteId}@${node.ordinal}-${idx}`}
+                            open={defaultOpen}
+                          >
+                            <summary className="dwf-step-row">
+                              <span className={`dwf-status-dot ${statusDotTone(st)}`} />
+                              <span className="dwf-step-name">{node.phaseName ?? node.kind ?? node.siteId}</span>
+                              <span className="dwf-step-site dwf-mono">
+                                {node.siteId}@{node.ordinal}
+                              </span>
+                              <span className="dwf-step-state">{statusLabel(st, t)}</span>
+                              {node.stats?.durationMs !== undefined ? (
+                                <span className="dwf-step-dur dwf-num">{formatDuration(node.stats.durationMs)}</span>
+                              ) : null}
+                            </summary>
+                            {err?.message ? <div className="dwf-step-err">{err.message}</div> : null}
+                            {node.result !== undefined ? <ResultBody t={t} value={node.result} /> : null}
+                          </details>
+                        );
+                      })}
+                    </div>
+                  ));
+                })()}
+              </div>
+            )}
+          </div>
+        ) : section === 'events' ? (
+          <div className="dwf-subview">
+            <div className="dwf-subview-bar">
+              <button className="dwf-back-link" onClick={() => setSection('timeline')} type="button">
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              <span className="dwf-subview-label">{t('run.section.events')}</span>
+            </div>
+            <div className="dwf-events-list">
+              {(snapshot.events ?? []).slice(-120).map((stored: any) => (
+                <div className="dwf-event-row" key={stored.sequence}>
+                  <span className="dwf-event-seq dwf-num">#{stored.sequence}</span>
+                  <span className="dwf-event-type dwf-mono">{stored.event?.type ?? 'event'}</span>
+                  {stored.event?.phaseName ? (
+                    <span className="dwf-event-meta">{stored.event.phaseName}</span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="dwf-subview">
+            <div className="dwf-subview-bar">
+              <button className="dwf-back-link" onClick={() => setSection('timeline')} type="button">
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              <span className="dwf-subview-label">{t('run.section.source')}</span>
+              {snapshot.scriptPath ? (
+                <span className="dwf-mono dwf-subview-path">{snapshot.scriptPath}</span>
+              ) : null}
+            </div>
+            {snapshot.scriptText ? (
+              <pre className="dwf-code-block">{snapshot.scriptText}</pre>
+            ) : (
+              <div className="dwf-empty-subtle">
+                <FileText size={14} />
+                <span>{t('run.noScript')}</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

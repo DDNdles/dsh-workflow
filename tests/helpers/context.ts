@@ -419,7 +419,8 @@ export async function buildTestContext(options: TestHostOptions = {}): Promise<T
     async resolveExecutable(command: string) { return command === 'node' ? process.execPath : command; },
     spawn(request: { argv: string[]; cwd: string; signal?: AbortSignal; graceMs?: number }) {
       const child = spawn(request.argv[0]!, request.argv.slice(1), { cwd: request.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      const done = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(resolve => {
+      const done = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+        child.on('error', reject);
         child.on('close', (exitCode, signal) => resolve({ exitCode, signal }));
       });
       const abort = () => { child.kill(); };

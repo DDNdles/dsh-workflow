@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/client/index.js';
 import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores, __resetLastRunTabs } from '../src/client/index.js';
 import { ApprovalCard, ApprovalDetail, approvalAdjustment } from '../src/client/approval.js';
-import { timelineRun, statusLabel } from '../src/client/timeline.js';
+import { WorkflowTimeline, timelineRun, statusLabel } from '../src/client/timeline.js';
+import { DEEPSEEK_WHALE_PATH, WHALE_COLORS, WorkflowWhaleAvatar, agentColor } from '../src/client/whale-avatar.js';
+import { WorkflowRunPhaseList } from '../src/client/spine.js';
+import { WorkflowArtifactIndex, WorkflowArtifactRow, WorkflowArtifactStrip, ArtifactSheetGlyph } from '../src/client/artifacts-ui.js';
 import { ArtifactContentView, ArtifactView, MarkdownText, applyArtifactItems, artifactTextContent, collectReportItems, isMarkdownArtifact, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
 import { nodeStatusLabel, RunDetail } from '../src/client/run-detail.js';
 import { HoleList } from '../src/client/holes.js';
@@ -928,5 +931,178 @@ describe('saved panel pieces', () => {
     expect(html).toContain('/p/.dsh/workflows/review.dwf.ts');
     expect(html).toContain('saved.deleteConfirmTitle');
     expect(html).toContain('saved.cancel');
+  });
+});
+
+describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key);
+
+  it('cycles across all 9 palette colors using the official DeepSeek whale SVG path and done badge', () => {
+    const seenColors = new Set<string>();
+    for (let i = 0; i < WHALE_COLORS.length; i += 1) {
+      const color = agentColor(i, `role-${i}`);
+      seenColors.add(color);
+      const html = renderToStaticMarkup(React.createElement(WorkflowWhaleAvatar, {
+        avatarIndex: i,
+        name: `Architect-${i}`,
+        status: i === 0 ? 'done' : 'running',
+        showCompletionMark: i === 0,
+      }));
+      expect(html).toContain('data-testid="workflow-whale-avatar"');
+      expect(html).toContain(DEEPSEEK_WHALE_PATH);
+      expect(html).toContain(`data-agent-color="${color}"`);
+      if (i === 0) expect(html).toContain('data-testid="workflow-whale-completion-mark"');
+      else expect(html).not.toContain('data-testid="workflow-whale-completion-mark"');
+    }
+    expect(seenColors.size).toBe(9);
+  });
+
+  it('renders horizontal timeline stations with whale agent pills and a roster overflow door above 6 actors', () => {
+    const graph = {
+      phases: [{ id: 'phase#1', name: 'Parallel Build' }],
+      participants: [
+        { id: 'p:ws', lane: 'workspace', phase: 'phase#1', steps: ['ws#1'] },
+        { id: 'p:worker', lane: 'agent#1', phase: 'phase#1', steps: ['a#1'], cardinality: 'many' },
+      ],
+      steps: [
+        { id: 'ws#1', kind: 'workspace', phase: 'phase#1', lane: 'workspace', label: 'Script' },
+        { id: 'a#1', kind: 'ask', phase: 'phase#1', lane: 'agent#1', label: 'Builder' },
+      ],
+      lanes: [
+        { id: 'workspace', kind: 'workspace', name: 'Script' },
+        { id: 'agent#1', kind: 'agent', name: 'Builder' },
+      ],
+      holes: [],
+      handoffs: [],
+      phaseEdges: [],
+    };
+    const nodes = [
+      { siteId: 'ws#1', ordinal: 1, phaseName: 'Parallel Build', status: 'completed', phase: 'settled', outcome: 'ok' },
+      ...Array.from({ length: 8 }, (_, idx) => ({
+        siteId: 'a#1',
+        ordinal: idx + 1,
+        phaseName: 'Parallel Build',
+        status: 'completed',
+        phase: 'settled',
+        outcome: 'ok',
+        actorSiteId: 'agent#1',
+        actorOrdinal: idx + 1,
+      })),
+    ];
+    const actors = Array.from({ length: 8 }, (_, idx) => ({
+      siteId: 'agent#1',
+      ordinal: idx + 1,
+      name: `Builder ${idx + 1}`,
+    }));
+    const html = renderToStaticMarkup(React.createElement(WorkflowTimeline, {
+      graph,
+      snapshot: { nodes, actors, events: [], questions: [], holes: [] },
+      t,
+    }));
+    expect(html).toContain('data-testid="workflow-timeline"');
+    expect(html).toContain('data-testid="workflow-timeline-station"');
+    expect(html).toContain('Parallel Build');
+    expect(html).toContain('data-lane="workspace"');
+    expect(html).toContain('Builder 1');
+    expect(html).toContain(DEEPSEEK_WHALE_PATH);
+    expect(html).toContain('data-testid="workflow-whale-completion-mark"');
+    expect(html).toContain('data-testid="workflow-more-row"');
+  });
+
+  it('renders the vertical spine with whale clusters, roster meters, and the ZCode artifact row/index/strip', () => {
+    const graph = {
+      phases: [
+        { id: 'p#1', name: 'Audit Gap' },
+        { id: 'p#2', name: 'Implement All' },
+      ],
+      participants: [
+        { id: 'p:auditor', lane: 'agent#1', phase: 'p#1', steps: ['a#1'] },
+        { id: 'p:worker', lane: 'agent#2', phase: 'p#2', steps: ['a#2'], cardinality: 'many' },
+      ],
+      steps: [
+        { id: 'a#1', kind: 'ask', phase: 'p#1', lane: 'agent#1', label: 'Auditor' },
+        { id: 'a#2', kind: 'ask', phase: 'p#2', lane: 'agent#2', label: 'Worker' },
+      ],
+      lanes: [
+        { id: 'agent#1', kind: 'agent', name: 'Auditor' },
+        { id: 'agent#2', kind: 'agent', name: 'Worker' },
+      ],
+      holes: [],
+      handoffs: [],
+      phaseEdges: [{ from: 'p#1', to: 'p#2' }],
+    };
+    const snapshot = {
+      status: 'completed',
+      subagentModel: 'group/deepseek-v4.1-flash',
+      usage: { spentTokens: 12345, nodesObserved: 9, nodesCompleted: 9, nodesFailed: 0, nodesRunning: 0 },
+      scriptText: 'phase("Audit Gap", async () => {});',
+      actors: [
+        { siteId: 'agent#1', ordinal: 1, name: 'Auditor' },
+        ...Array.from({ length: 8 }, (_, i) => ({ siteId: 'agent#2', ordinal: i + 1, name: `Worker ${i + 1}` })),
+      ],
+      nodes: [
+        { siteId: 'a#1', ordinal: 1, phaseName: 'Audit Gap', status: 'completed', phase: 'settled', outcome: 'ok', actorSiteId: 'agent#1', actorOrdinal: 1 },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          siteId: 'a#2', ordinal: i + 1, phaseName: 'Implement All', status: 'completed', phase: 'settled', outcome: 'ok', actorSiteId: 'agent#2', actorOrdinal: i + 1,
+        })),
+      ],
+      events: [],
+      questions: [],
+      holes: [],
+      artifacts: [
+        { id: 'report', kind: 'markdown', title: 'Delivery Report', description: 'Complete verification results.', bytes: 61500, version: 1, primary: true },
+        { id: 'progress', kind: 'board', title: 'Build Progress', itemCount: 17, version: 1 },
+      ],
+      meta: { graph },
+    };
+
+    const spineHtml = renderToStaticMarkup(React.createElement(WorkflowRunPhaseList, {
+      runId: 'dwfrun-1',
+      graph,
+      snapshot,
+      rpc: async () => ({}),
+      t,
+    }));
+    expect(spineHtml).toContain('data-testid="workflow-run-phase-list"');
+    expect(spineHtml).toContain('Audit Gap');
+    expect(spineHtml).toContain('Implement All');
+    expect(spineHtml).toContain('data-testid="workflow-roster-meter"');
+    expect(spineHtml).toContain(DEEPSEEK_WHALE_PATH);
+
+    const detailHtml = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-1', label: 'Official Alignment', status: 'completed', spentTokens: 12345 },
+      snapshot,
+      t,
+      rpc: async () => ({}),
+    }));
+    expect(detailHtml).toContain('data-testid="workflow-run-header"');
+    expect(detailHtml).toContain('data-testid="workflow-run-save-btn"');
+    expect(detailHtml).toContain('data-testid="workflow-run-stop"');
+    expect(detailHtml).toContain('run.summary.subagentModel');
+    expect(detailHtml).toContain('run.resultCompletedHint');
+    expect(detailHtml).toContain('data-testid="workflow-artifact-row"');
+    expect(detailHtml).toContain('Complete verification results.');
+    expect(detailHtml).toContain('data-testid="workflow-run-artifact-index"');
+    expect(detailHtml).toContain('Build Progress');
+
+    const stripHtml = renderToStaticMarkup(React.createElement(WorkflowArtifactStrip, {
+      artifacts: snapshot.artifacts,
+      t,
+    }));
+    expect(stripHtml).toContain('data-testid="workflow-artifact-strip"');
+    expect(stripHtml).toContain('Delivery Report');
+    expect(stripHtml).toContain('Build Progress');
+
+    const rowHtml = renderToStaticMarkup(React.createElement(WorkflowArtifactRow, {
+      artifact: snapshot.artifacts[0]!,
+      preview: React.createElement(ArtifactSheetGlyph, { badge: 'MD' }),
+      t,
+    }));
+    expect(rowHtml).toContain('Delivery Report');
+    const idxHtml = renderToStaticMarkup(React.createElement(WorkflowArtifactIndex, {
+      artifacts: [snapshot.artifacts[1]!],
+      t,
+    }));
+    expect(idxHtml).toContain('Build Progress');
   });
 });

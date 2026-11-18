@@ -36,8 +36,11 @@
   },
   "run": {
     "title": "工作流运行",
-    "stop": "停止",
+    "stop": "停止运行",
+    "stopDisabled": "此运行已结束，无法停止",
     "resume": "恢复",
+    "save": "保存",
+    "inspector": "源码与调试视图",
     "parallelism": "并发数",
     "tokens": "tokens",
     "tools": "次工具调用",
@@ -46,13 +49,41 @@
     "views": "运行视图",
     "usage": "{tokens} tokens · 已结算 {steps}/{observed} 步",
     "result": "结果",
+    "resultTitle": "结果",
     "resultHint": "运行已完成，但没有可序列化的结果。",
+    "resultCompletedHint": "本实例已完成，结果以后台结果消息的形式投递到会话里。",
     "resultStopped": "运行已停止",
     "resultErrored": "运行出错",
     "noResult": "没有结果。",
     "noError": "运行失败，但没有错误消息。",
-    "resumedFrom": "恢复自",
+    "noScript": "此运行没有可用的脚本源码。",
+    "loading": "正在加载运行详情…",
+    "sessionClosed": "会话 {session} 尚未打开；打开该会话后即可查看此运行。",
+    "openConversation": "打开会话",
+    "waitingHoles": "{count} 处留白待补全",
+    "waitingQuestions": "{count} 个提问待回复",
+    "savedAs": "已保存 · {name}",
+    "concurrency": "最大并发数 {cap}",
+    "possiblyInterrupted": "可能已中断",
+    "viewHorizontal": "横向时间线",
+    "viewSpine": "阶段清单",
+    "resumedFrom": "调整自 run",
     "supersededBy": "已被替代",
+    "summary": {
+      "subagentModel": "子代理 {model}",
+      "agents": "{count} 个子代理",
+      "steps": "{settled}/{observed} 步",
+      "tokens": "{tokens} tokens",
+      "artifacts": "{count} 个产物"
+    },
+    "section": {
+      "timeline": "概览",
+      "actors": "参与者",
+      "steps": "步骤",
+      "events": "事件",
+      "artifacts": "产物",
+      "source": "源码"
+    },
     "stopReason": { "user": "用户停止", "model": "模型停止", "provider": "提供商停止", "interrupted": "宿主停止时被中断", "superseded": "已被更新的运行替代" }
   },
   "timeline": {
@@ -61,8 +92,38 @@
     "rounds": "{count} 轮",
     "fillHead": "补全留白 {name}",
     "foldedStation": "跳到 {name}",
+    "ledgeLabel": "查看隐藏的 {count} 个阶段",
+    "waitingFor": "已等待 {duration}",
+    "empty": "该运行没有阶段图。",
     "unavailable": "该运行没有阶段图。",
     "hole": { "waiting": "等待补全", "open": "留白", "filled": "已补全" }
+  },
+  "spine": {
+    "tasks": "{count} 个任务",
+    "tools": "{count} 次调用"
+  },
+  "roster": {
+    "more": "还有 {count} 个",
+    "failed": "{count} 失败",
+    "unlisted": "还有 {count} 个未列出（已结算 {settled}）"
+  },
+  "card": {
+    "kind": {
+      "running": "工作流运行中",
+      "pending": "工作流排队中",
+      "completed": "工作流已完成",
+      "stopped": "工作流已停止",
+      "errored": "工作流已失败",
+      "superseded": "工作流已被替代"
+    },
+    "phases": "{count} 个阶段",
+    "agents": "{count} 个子代理"
+  },
+  "common": {
+    "retry": "重试",
+    "cancel": "取消",
+    "close": "关闭",
+    "back": "返回"
   },
   "source": { "title": "工作流源码", "show": "显示源码", "hide": "隐藏源码", "unavailable": "工作流源码不可用。" },
   "actors": { "title": "演员", "transcript": "转录", "open": "打开会话", "empty": "还没有演员运行。" },
@@ -131,6 +192,7 @@
     "argInvalidDefault": "默认值与类型不符",
     "script": "TypeScript 工作流",
     "save": "保存工作流",
+    "overwrite": "覆盖已有定义",
     "run": "运行已保存工作流",
     "delete": "删除",
     "cancel": "取消",

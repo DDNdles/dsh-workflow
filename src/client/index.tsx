@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, ChevronRight, ExternalLink, Play, RefreshCw, Square, Workflow } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, AlertTriangle, ChevronRight, ExternalLink, Maximize2, Play, RefreshCw, Square, Workflow } from 'lucide-react';
 import en from '../../locale/en.json' with { type: 'json' };
 import zh from '../../locale/zh.json' with { type: 'json' };
+import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
 import { flattenDictionary } from './locale.js';
 import { ApprovalCard, ApprovalDetail } from './approval.js';
+import { WorkflowArtifactStrip } from './artifacts-ui.js';
 import { RemoteCallError, rpc } from './rpc.js';
 import { activateTabKey } from './a11y.js';
 import { RunDetail } from './run-detail.js';
 import { SavedPanel } from './saved.js';
-import { statusLabel } from './timeline.js';
+import { ZCODE_CSS } from './styles.js';
+import { WorkflowTimeline, normalizeTimelineGraph, statusLabel, timelineRun } from './timeline.js';
+import { WorkflowWhaleAvatar, type WhaleAvatarStatus } from './whale-avatar.js';
 
 export { RemoteCallError, rpc } from './rpc.js';
 
@@ -291,10 +295,189 @@ function openRunTab(ctx: any, sessionId: string, runId: string) {
   ctx.sidebarRight?.openTab?.(TAB_KIND, { params: { sessionId, runId } });
 }
 
+function cardKindKey(status: string, stopReason?: string, supersededBy?: string): string {
+  if (supersededBy || stopReason === 'superseded') return 'card.kind.superseded';
+  if (status === 'running') return 'card.kind.running';
+  if (status === 'completed' || status === 'done') return 'card.kind.completed';
+  if (status === 'stopped') return 'card.kind.stopped';
+  if (status === 'errored' || status === 'failed') return 'card.kind.errored';
+  return 'card.kind.pending';
+}
+
+function normalizeActorState(state: string): WhaleAvatarStatus {
+  if (state === 'done' || state === 'completed') return 'done';
+  if (state === 'failed' || state === 'errored') return 'failed';
+  if (state === 'running' || state === 'executing' || state === 'repairing' || state === 'nudged') return 'running';
+  return 'pending';
+}
+
+function WorkflowTurnRunCard({
+  ctx,
+  sessionId,
+  run,
+  cursor,
+  t,
+  canStop,
+  canResume,
+  onAct,
+}: {
+  ctx: any;
+  sessionId: string;
+  run: any;
+  cursor: number;
+  t: Translator;
+  canStop: boolean;
+  canResume: boolean;
+  onAct: (runId: string, endpoint: string) => void;
+}) {
+  const view = buildTurnCardView(run, t);
+  const snapshot = useRunSnapshot(ctx, sessionId, view.runId, cursor);
+  const snap = snapshot.value;
+  const graph = snap?.meta?.graph;
+
+  const model = useMemo(() => {
+    if (!graph) return null;
+    try {
+      return buildWorkflowTimeline(normalizeTimelineGraph(graph), timelineRun(snap));
+    } catch {
+      return null;
+    }
+  }, [graph, snap]);
+
+  const effectiveStatus = snap?.status ?? view.status;
+  const stopReason = snap?.stopReason ?? run?.stopReason;
+  const supersededBy = snap?.supersededBy ?? run?.supersededBy;
+  const phaseCount = model?.stations?.length ?? snap?.phases?.length ?? 0;
+  const agentCount = (snap?.actors ?? []).length || view.actors.length;
+  const subagentModel = snap?.subagentModel ?? run?.subagentModel;
+  const summaryParts: string[] = [];
+  if (phaseCount > 0) summaryParts.push(t('card.phases', { count: phaseCount }));
+  if (agentCount > 0) summaryParts.push(t('card.agents', { count: agentCount }));
+  if (subagentModel) summaryParts.push(String(subagentModel));
+  const summaryText = summaryParts.length > 0 ? summaryParts.join(' · ') : view.progressLabel;
+
+  return (
+    <div className="dwf-turncard-z" data-run-id={view.runId} data-status={effectiveStatus}>
+      <div className="dwf-card-header">
+        <div className="dwf-card-head-left">
+          <span className={`dwf-card-icon ${effectiveStatus === 'running' ? 'is-running' : ''}`.trim()}>
+            <Workflow size={15} />
+          </span>
+          <span className="dwf-card-kind">{t(cardKindKey(effectiveStatus, stopReason, supersededBy))}</span>
+          <span className="dwf-card-title" title={view.title}>{view.title}</span>
+        </div>
+
+        <div className="dwf-card-head-right">
+          <span className="dwf-card-stats dwf-num">{summaryText}</span>
+          {effectiveStatus === 'running' ? (
+            <button
+              aria-label={t('run.stop')}
+              className="dwf-card-expand-btn"
+              disabled={!canStop}
+              onClick={() => onAct(view.runId, 'stop')}
+              title={t('run.stop')}
+              type="button"
+            >
+              <Square size={12} />
+            </button>
+          ) : null}
+          {effectiveStatus === 'stopped' && stopReason !== 'superseded' && !supersededBy ? (
+            <button
+              aria-label={t('run.resume')}
+              className="dwf-card-expand-btn"
+              disabled={!canResume}
+              onClick={() => onAct(view.runId, 'resume')}
+              title={t('run.resume')}
+              type="button"
+            >
+              <Play size={12} />
+            </button>
+          ) : null}
+          <button
+            aria-label={t('chat.openRun')}
+            className="dwf-card-expand-btn"
+            onClick={() => openRunTab(ctx, sessionId, view.runId)}
+            title={t('chat.openRun')}
+            type="button"
+          >
+            <Maximize2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {graph && snap ? (
+        <WorkflowTimeline
+          graph={graph}
+          onOpenMore={() => openRunTab(ctx, sessionId, view.runId)}
+          onOpenPill={() => openRunTab(ctx, sessionId, view.runId)}
+          onSelectStation={() => openRunTab(ctx, sessionId, view.runId)}
+          snapshot={snap}
+          t={t}
+        />
+      ) : (
+        <>
+          {view.actors.length > 0 ? (
+            <div className="dwf-chat-actors">
+              {view.actors.map((actor, index) => {
+                const st = normalizeActorState(actor.state);
+                return (
+                  <button
+                    className="dwf-pill dwf-pill-md dwf-pill-openable"
+                    data-status={st}
+                    key={`${actor.name}:${index}`}
+                    onClick={() => openRunTab(ctx, sessionId, view.runId)}
+                    style={{ width: 'auto', maxWidth: 180 }}
+                    type="button"
+                  >
+                    <WorkflowWhaleAvatar
+                      avatarIndex={index}
+                      name={actor.name}
+                      showCompletionMark={st === 'done'}
+                      size={18}
+                      status={st}
+                    />
+                    <span className="dwf-pill-name">{actor.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <div className="dwf-card-fallback-row">
+            <span>{view.progressLabel}</span>
+            {view.lastEventType ? (
+              <span>
+                · {view.lastEventType}
+                {view.lastEventAt ? ` · ${new Date(view.lastEventAt).toLocaleTimeString()}` : ''}
+              </span>
+            ) : null}
+            {view.pendingQuestions > 0 ? (
+              <span className="dwf-chip is-accent">{t('chat.questions', { count: view.pendingQuestions })}</span>
+            ) : null}
+            {view.holes > 0 ? (
+              <span className="dwf-chip is-warn">{t('chat.holes', { count: view.holes })}</span>
+            ) : null}
+          </div>
+        </>
+      )}
+
+      {(snap?.artifacts?.length ?? 0) > 0 ? (
+        <WorkflowArtifactStrip
+          artifacts={snap.artifacts}
+          onOpen={() => openRunTab(ctx, sessionId, view.runId)}
+          t={t}
+        />
+      ) : null}
+
+      {view.error ? (
+        <div className="dwf-error-banner">{view.error}</div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * Conversation turn card: progress n/m, first six actors, last event, error, question
- * and hole chips, Stop/Resume and the ⤢ detail entry. Data comes from the shared list
- * UI row, not from a per-card request.
+ * Conversation turn card: renders active or resumable workflow runs inline with the
+ * ZCode horizontal timeline card header, whale pills, and artifact strip.
  */
 export function WorkflowTurnCard(props: any) {
   const { ctx, sessionId, t } = props;
@@ -313,33 +496,26 @@ export function WorkflowTurnCard(props: any) {
       setActionError(cause instanceof Error ? cause.message : String(cause));
     }
   };
-  return <div className="dwf-chat-card" aria-label={t('run.title')} data-testid="workflow-turn-card">
-    <div className="dwf-chat-title"><Workflow size={14} />{t('chat.active')}</div>
-    {(error || actionError) && <div className="dwf-message" data-kind="error">{actionError || error}</div>}
-    {runs.map((run: any) => {
-      const view = buildTurnCardView(run, t);
-      return <div className="dwf-chat-run" key={view.runId} data-run-id={view.runId} data-status={view.status}>
-        <div className="dwf-chat-run-head">
-          <button className="dwf-chat-run-title" type="button" title={view.title} onClick={() => openRunTab(ctx, sessionId, view.runId)}>{view.title}</button>
-          <span className="dwf-status" data-state={view.status}><i className="dwf-dot" />{statusLabel(view.status, t)}</span>
-          <span className="dwf-chat-meta">{view.progressLabel}</span>
-          <div className="dwf-spacer" />
-          {view.status === 'running' && <button className="dwf-icon-btn" type="button" aria-label={t('run.stop')} title={t('run.stop')} disabled={!canStop} onClick={() => void act(view.runId, 'stop')}><Square size={13} /></button>}
-          {view.status === 'stopped' && run.stopReason !== 'superseded' && <button className="dwf-icon-btn" type="button" aria-label={t('run.resume')} title={t('run.resume')} disabled={!canResume} onClick={() => void act(view.runId, 'resume')}><Play size={13} /></button>}
-          <button className="dwf-icon-btn" type="button" aria-label={t('chat.openRun')} title={t('chat.openRun')} onClick={() => openRunTab(ctx, sessionId, view.runId)}><ExternalLink size={13} /></button>
-        </div>
-        {view.actors.length > 0 && <div className="dwf-chat-actors">
-          {view.actors.map((actor, index) => <span className="dwf-pill dwf-pill-agent" key={`${actor.name}:${index}`} data-status={actor.state}><i className="dwf-pill-dot" data-state={actor.state} />{actor.name}</span>)}
-        </div>}
-        <div className="dwf-chat-meta">
-          {view.lastEventType && <span>{t('chat.lastEvent')}: {view.lastEventType}{view.lastEventAt ? ` · ${new Date(view.lastEventAt).toLocaleTimeString()}` : ''}</span>}
-          {view.pendingQuestions > 0 && <span className="dwf-pill" data-state="waiting">{t('chat.questions', { count: view.pendingQuestions })}</span>}
-          {view.holes > 0 && <span className="dwf-pill" data-state="waiting">{t('chat.holes', { count: view.holes })}</span>}
-        </div>
-        {view.error && <div className="dwf-message" data-kind="error">{view.error}</div>}
-      </div>;
-    })}
-  </div>;
+  return (
+    <div aria-label={t('run.title')} className="dwf-turncard-list" data-testid="workflow-turn-card">
+      {(error || actionError) ? (
+        <div className="dwf-error-banner">{actionError || error}</div>
+      ) : null}
+      {runs.map((run: any) => (
+        <WorkflowTurnRunCard
+          canResume={canResume}
+          canStop={canStop}
+          ctx={ctx}
+          cursor={value?.cursor ?? 0}
+          key={run.runId}
+          onAct={(id, ep) => void act(id, ep)}
+          run={run}
+          sessionId={sessionId}
+          t={t}
+        />
+      ))}
+    </div>
+  );
 }
 
 function WorkflowCenter(props: any) {
@@ -406,7 +582,7 @@ function WorkflowCenter(props: any) {
           {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
           {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
           {selectedRun
-            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
+            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
             : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
           {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
         </section>
@@ -429,6 +605,7 @@ function WorkflowRunTab(props: any) {
   const canResume = useAccess(props, sessionId, 'resume');
   const canAnswer = useAccess(props, sessionId, 'answer');
   const canFill = useAccess(props, sessionId, 'fill');
+  const canSave = useAccess(props, sessionId, 'save');
   const [panelError, setPanelError] = useState('');
   const call = useCallback(
     (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(props.ctx, sessionId, endpoint, payload, signal),
@@ -437,13 +614,13 @@ function WorkflowRunTab(props: any) {
   const openRun = (id: string) => { rememberRun(sessionId, id); setPicked(id); };
   const t = props.t;
   if (!sessionId) return <div className="dwf" style={{ padding: 14 }}><div className="dwf-empty"><div><strong>{t('tab.unavailableTitle')}</strong>{t('tab.unavailable')}</div></div></div>;
-  return <div className="dwf" style={{ padding: 14, boxSizing: 'border-box' }}>
-    {panelError && <div className="dwf-message" data-kind="error">{panelError}</div>}
-    {(list?.approvals ?? []).map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
+  return <div className="dwf" style={{ overflow: 'auto', boxSizing: 'border-box' }}>
+    {panelError && <div className="dwf-message" data-kind="error" style={{ margin: '10px 14px 0' }}>{panelError}</div>}
+    {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} /></div>)}
     {run
-      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
+      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
-    {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
+    {snapshot.error && <div className="dwf-message" data-kind="error" style={{ margin: '8px 14px' }}>{snapshot.error}</div>}
   </div>;
 }
 
@@ -498,7 +675,7 @@ const css = `
 @media(max-width:760px){.dwf-head{padding:14px}.dwf-tabs{padding-inline:14px}.dwf-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,30%) minmax(0,1fr)}.dwf-list{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}.dwf-detail{padding:14px}.dwf-session{max-width:150px}.dwf-board{flex-direction:column}.dwf-question-actions{flex-wrap:wrap}}
 @media(max-width:520px){.dwf-head{flex-wrap:wrap;gap:8px}.dwf-brand{flex:1 1 100%}.dwf-session{max-width:none;flex:1 1 100%}.dwf-session .dwf-select{width:100%}.dwf-tabs{overflow-x:auto}.dwf-titleline{flex-wrap:wrap}.dwf-kv,.dwf-row-meta,.dwf-terminal,.dwf-message{overflow-wrap:anywhere}.dwf-actions{flex-wrap:wrap}.dwf-artifact-version{flex-wrap:wrap}.dwf-artifact-version .dwf-select{min-width:100%}}
 @media(max-width:520px){.dwf-head{gap:8px;flex-wrap:wrap}.dwf-titleline h2{font-size:15px}.dwf-detail{padding:12px}.dwf-approval-model,.dwf-approval-concurrency{flex-wrap:wrap}.dwf-approval-save-path{flex-direction:column;gap:2px}.dwf-chat-run-head{flex-wrap:wrap}.dwf-chat-card{margin:6px 8px}.dwf-station{font-size:11px}}
-`;
+` + ZCODE_CSS;
 
 export function apply(ctx: any) {
   ctx.effect(() => ctx.locale.register(NS, { en: flattenDictionary(en), zh: flattenDictionary(zh) }));

@@ -201,14 +201,25 @@ function readLedger(service: SnapshotService, run: RunRecord, withResult: boolea
   return { events, nodes, actors };
 }
 
-function countStatuses(nodes: readonly NodeRecord[]) {
+export function countNodeStatuses(nodes: readonly NodeRecord[]): {
+  observed: number;
+  running: number;
+  settled: number;
+  completed: number;
+  failed: number;
+} {
   let running = 0, completed = 0, failed = 0;
   for (const node of nodes) {
     if (node.status === 'running') running += 1;
     else if (node.status === 'completed') completed += 1;
     else failed += 1;
   }
-  return { running, completed, failed };
+  const observed = nodes.length;
+  return { observed, running, settled: observed - running, completed, failed };
+}
+
+function countStatuses(nodes: readonly NodeRecord[]) {
+  return countNodeStatuses(nodes);
 }
 
 /** 一条 run 的展示标签：`name` → 脚本首个非空非注释行（≤80） → runId。 */
@@ -526,14 +537,14 @@ function launchMeta(service: SnapshotService, run: RunRecord, index: EventIndex)
   return { scriptPath, subagentModel, modelBindings };
 }
 
-/**
- * GetWorkflowRun 的工具投影（官方 contract 8）：只给模型该看的截面；`pendingQuestions`
- * 只含此刻真有 promise 停驻的问题。
- */
-export async function toolSnapshot(service: SnapshotService, parent: unknown, run: RunRecord): Promise<GetWorkflowRunOutput> {
+function buildToolSnapshot(
+  service: SnapshotService,
+  parent: unknown,
+  run: RunRecord,
+  ledger: ReturnType<typeof readLedger>,
+  index: EventIndex,
+): GetWorkflowRunOutput {
   const generatedAt = Date.now();
-  const ledger = readLedger(service, run, false);
-  const index = indexEvents(ledger.events, service.defaultConcurrency);
   const label = deriveLabel(run);
   const meta = launchMeta(service, run, index);
   const live = service.liveQuestions(run.runId);
@@ -587,6 +598,16 @@ export async function toolSnapshot(service: SnapshotService, parent: unknown, ru
   return { ...base, summary: summarize(base) };
 }
 
+/**
+ * GetWorkflowRun 的工具投影（官方 contract 8）：只给模型该看的截面；`pendingQuestions`
+ * 只含此刻真有 promise 停驻的问题。
+ */
+export async function toolSnapshot(service: SnapshotService, parent: unknown, run: RunRecord): Promise<GetWorkflowRunOutput> {
+  const ledger = readLedger(service, run, false);
+  const index = indexEvents(ledger.events, service.defaultConcurrency);
+  return buildToolSnapshot(service, parent, run, ledger, index);
+}
+
 /** 一句话摘要：确定性拼装，超出 400 字时整句整句丢尾。 */
 export function summarize(facts: Omit<GetWorkflowRunOutput, 'summary'>): string {
   const terminal = TERMINAL_STATUSES.has(facts.status);
@@ -630,13 +651,11 @@ function phaseClause(phases: GetWorkflowRunPhase[] | undefined): string {
 
 type RunStatusNameLike = RunStatus;
 
-/** UI RPC `get`：在工具投影之外带上时间线/转录/看板需要的 journal 原始面。 */
+/** UI RPC `get`：一次读取与索引 journal，在工具投影之外补充时间线/转录/看板数据。 */
 export async function uiSnapshot(service: SnapshotService, parent: unknown, run: RunRecord): Promise<UiSnapshot> {
-  const { holes: _toolHoles, ...base } = await toolSnapshot(service, parent, run);
-  const events = service.journal.listEvents(run.runId, { types: 'all', reportItems: { limit: 0 }, limit: EVENT_LIMIT });
-  const nodes = service.journal.listNodes(run.runId, { kinds: 'all', withResult: true, limit: NODE_LIMIT, maxResultBytes: NODE_RESULT_BYTES });
-  const actors = service.journal.listActors(run.runId, { withPersona: true });
-  const index = indexEvents(events, service.defaultConcurrency);
+  const ledger = readLedger(service, run, true);
+  const index = indexEvents(ledger.events, service.defaultConcurrency);
+  const { holes: _toolHoles, ...base } = buildToolSnapshot(service, parent, run, ledger, index);
   const metadata = service.journal.metadata<{ graph?: unknown; createdAt?: number; source?: string }>(run.runId);
   const live = new Set(service.liveQuestions(run.runId).map(question => question.qid));
   const questions: UiQuestion[] = service.journal
@@ -656,25 +675,25 @@ export async function uiSnapshot(service: SnapshotService, parent: unknown, run:
         ...(question.context === undefined ? {} : { context: question.context }),
         askedAt: question.askedAt ?? question.createdAt ?? 0,
         actorSiteId: question.actorSiteId ?? actor.split('@')[0] ?? '',
-        actorOrdinal: question.actorOrdinal ?? Number(actor.split('@')[1] ?? 0),
+        actorOrdinal: question.actorOrdinal ?? Number(question.actorOrdinal ?? actor.split('@')[1] ?? 0),
         live: live.has(qid),
       };
     });
   return {
     ...base,
-    actors: actors.map(actor => ({
+    actors: ledger.actors.map(actor => ({
       siteId: actor.siteId,
       ordinal: actor.ordinal,
       ...(actor.name === undefined ? {} : { name: actor.name }),
       ...(actor.sessionId === undefined ? {} : { sessionId: actor.sessionId }),
       ...(actor.resolvedModel === undefined ? {} : { resolvedModel: actor.resolvedModel }),
     })),
-    nodes: projectNodes(events, nodes),
-    events: events.map(stored => ({ sequence: stored.sequence, event: stored.event, ...(stored.timeCreated === undefined ? {} : { timeCreated: stored.timeCreated }) })),
+    nodes: projectNodes(ledger.events, ledger.nodes, index),
+    events: ledger.events.map(stored => ({ sequence: stored.sequence, event: stored.event, ...(stored.timeCreated === undefined ? {} : { timeCreated: stored.timeCreated }) })),
     questions,
     meta: {
       ...(metadata?.graph === undefined ? {} : { graph: metadata.graph }),
-      createdAt: metadata?.createdAt ?? service.journal.firstEventTime(run.runId) ?? 0,
+      createdAt: metadata?.createdAt ?? base.createdAt ?? 0,
       ...(metadata?.source === undefined ? {} : { source: metadata.source }),
     },
     ...(run.scriptHash === undefined ? {} : { scriptHash: run.scriptHash }),
@@ -713,8 +732,11 @@ export function rebuildUiHoles(
 }
 
 /** journal 节点行 + 事件相位 → UI 节点（`phase` / `outcome` 是展示层的状态词）。 */
-export function projectNodes(events: readonly StoredEvent[], nodes: readonly NodeRecord[]): UiRunNode[] {
-  const index = indexEvents(events, 1);
+export function projectNodes(
+  events: readonly StoredEvent[],
+  nodes: readonly NodeRecord[],
+  index: EventIndex = indexEvents(events, 1),
+): UiRunNode[] {
   return nodes.map(node => {
     const trace = index.nodes.get(key(node.siteId, node.ordinal));
     const phase: UiRunNode['phase'] = trace?.lastLifecycle === 'node-settled'

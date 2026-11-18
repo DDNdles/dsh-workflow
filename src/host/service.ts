@@ -15,13 +15,13 @@ import { startManagedRun } from '../runtime/managed.js';
 import { SAVED_WORKFLOW_SENTINEL, SavedWorkflows, analyzeSavedScript, resolveArguments } from './saved.js';
 import { describeScriptPath, readWorkflowScriptFile, rewriteDraftScript, writeFillDraft, writeWorkflowDraft } from './drafts.js';
 import {
-  applyAdjustment, buildApprovalPayload, canonicalRoute, introducesProviders, needsApproval,
+  applyAdjustment, buildApprovalPayload, introducesProviders, needsApproval,
   type ApprovalOperation, type ApprovalPolicyDecision, type PreparedWorkflow,
   type WorkflowMeta, type WorkflowRoute, type WorkflowSettingsAdjustment,
 } from './approval-policy.js';
 import {
-  deriveLabel, holesForApproval, projectSubagents, rebuildHoles, toolSnapshot as projectToolSnapshot,
-  uiSnapshot as projectUiSnapshot, indexEvents, type SnapshotService,
+  countNodeStatuses, deriveLabel, holesForApproval, projectSubagents, rebuildHoles,
+  toolSnapshot as projectToolSnapshot, uiSnapshot as projectUiSnapshot, indexEvents, type SnapshotService,
 } from './snapshot.js';
 import type {
   ApprovalHoleView, ApprovalPort, ApprovalPortRequest, ApprovalView, CreateWorkflowInput, CreateWorkflowOutput,
@@ -32,27 +32,44 @@ import type {
   UiListWorkflowRunsOutput, UiQuestion, UiSnapshot, WorkflowServiceApi,
 } from './service-api.js';
 import { boundCausalityGraph } from '../../vendor/zcode/presentation/core/tool/handlers/create-workflow-graph-bounds.js';
+import {
+  REPORT_ITEMS_LIMIT,
+  SNIPPET_MAX_ARTIFACT_BYTES,
+  SNIPPET_MAX_LOGS,
+  SessionClosedError,
+  approvalPreviewKey,
+  backgroundedResponse,
+  canonicalBindings,
+  collectSnippetLogs,
+  compileFailureResponse,
+  draftNameFromScript,
+  fillCompileFailureResponse,
+  formatDiagnosticLines,
+  holeNotification,
+  hostPendingKey,
+  mapFillDiagnostics,
+  messageOf,
+  normalizeOptions,
+  normalizeSnippetTimeout,
+  rejectionKey,
+  routeString,
+  sessionKey,
+  snippetArtifactOversize,
+  truncateText,
+  tryBoundGraph,
+} from './service-helpers.js';
 
-/**
- * 会话不在内存里（未打开、已关闭，或 Desktop 重启后标签页先于会话恢复）。读面能容忍，
- * 写面必须等会话打开，所以单独一个错误类型让 dispatch 映射成 `workflow/session-closed`。
- */
-export class SessionClosedError extends Error {
-  readonly code = 'workflow/session-closed';
-  constructor(readonly sessionId: string) {
-    super('The owning DSH session must be open');
-    this.name = 'SessionClosedError';
-  }
-}
+export {
+  SessionClosedError,
+  captureSnippetLog,
+  collectSnippetLogs,
+  holeNotification,
+  mapFillDiagnostics,
+  normalizeSnippetTimeout,
+  snippetArtifactOversize,
+} from './service-helpers.js';
 
 type Host = any;
-const SNIPPET_DEFAULT_TIMEOUT_MS = 60_000;
-const SNIPPET_MIN_TIMEOUT_MS = 1_000;
-const SNIPPET_MAX_TIMEOUT_MS = 600_000;
-const SNIPPET_MAX_LOGS = 100;
-const SNIPPET_MAX_LOG_CHARS = 2_048;
-const SNIPPET_MAX_ARTIFACT_BYTES = 256 * 1024;
-const REPORT_ITEMS_LIMIT = 256;
 
 interface Running {
   engine: WorkflowEngine;
@@ -168,153 +185,6 @@ interface AuthorizeOptions {
   };
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function truncateText(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
-
-function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {
-  return diagnostics.map(diagnostic => `L${diagnostic.line}:C${diagnostic.column} ${diagnostic.message}`);
-}
-
-/** 从模型面 `subagent_model` 的选择解出规范串（`provider/model[$level]`）。 */
-function routeString(route: WorkflowRoute | undefined): string | undefined {
-  return canonicalRoute(route);
-}
-
-/** 审批/启动共用的「脚本点名的模型」：规范串表。 */
-function canonicalBindings(meta: WorkflowMeta | undefined): Record<string, string> {
-  if (!meta) return {};
-  const result: Record<string, string> = {};
-  for (const [name, route] of Object.entries(meta.modelBindings ?? {})) {
-    const value = routeString(route as unknown as WorkflowRoute);
-    if (value !== undefined) result[name] = value;
-  }
-  const fallback = routeString(meta.defaultRoute);
-  if (fallback !== undefined) result['@default'] = fallback;
-  return result;
-}
-
-/** snippet 的墙钟：默认 60s，夹在 1s..600s。 */
-export function normalizeSnippetTimeout(value: number | undefined): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return SNIPPET_DEFAULT_TIMEOUT_MS;
-  return Math.max(SNIPPET_MIN_TIMEOUT_MS, Math.min(SNIPPET_MAX_TIMEOUT_MS, Math.trunc(value)));
-}
-
-/** `log()` 捕获：至多 100 条、每条 2048 字符；截断时由调用方在响应里说明。 */
-export function captureSnippetLog(
-  logs: string[],
-  event: { type?: string; message?: string },
-  markTruncated: () => void,
-): void {
-  if (event.type !== 'log' || typeof event.message !== 'string') return;
-  if (logs.length >= SNIPPET_MAX_LOGS) { markTruncated(); return; }
-  if (event.message.length > SNIPPET_MAX_LOG_CHARS) {
-    logs.push(event.message.slice(0, SNIPPET_MAX_LOG_CHARS));
-    markTruncated();
-    return;
-  }
-  logs.push(event.message);
-}
-
-/**
- * 从 transient journal 读 `log()` 事件（引擎在 `record()` 里同步落库），按到达序截到
- * 100 × 2048。snippet 的日志因此与 run 走同一条事件面，而不是另一条旁路。
- */
-export function collectSnippetLogs(journal: SqliteJournal, runId: string): { logs: string[]; truncated: boolean } {
-  const stored = journal.listEvents(runId, { types: ['log'], reportItems: { limit: 0 }, limit: SNIPPET_MAX_LOGS + 1 });
-  const logs: string[] = [];
-  let truncated = stored.length > SNIPPET_MAX_LOGS;
-  for (const entry of stored.slice(0, SNIPPET_MAX_LOGS)) {
-    captureSnippetLog(logs, entry.event as { type?: string; message?: string }, () => { truncated = true; });
-  }
-  return { logs, truncated };
-}
-
-/** 顶层返回值的序列化字节数；超过 256KiB 时返回字节数。 */
-export function snippetArtifactOversize(artifact: unknown): number | undefined {
-  if (artifact === undefined) return undefined;
-  const bytes = Buffer.byteLength(JSON.stringify(artifact), 'utf8');
-  return bytes > SNIPPET_MAX_ARTIFACT_BYTES ? bytes : undefined;
-}
-
-/** 绑定运行中引擎的 fill 诊断映射（官方 `mapFillDiagnostics` 的等价规则）。 */
-export function mapFillDiagnostics(input: {
-  diagnostics: readonly Diagnostic[];
-  effectiveText: string;
-  body: string;
-  insertedAtLine: number;
-  insertedLines: number;
-}): (Diagnostic & { inFill: boolean })[] {
-  const firstBodyLine = input.insertedAtLine;
-  const lastBodyLine = input.insertedAtLine + input.insertedLines - 2;
-  const closingLine = input.insertedAtLine + input.insertedLines - 1;
-  const effectiveLines = input.effectiveText.split('\n');
-  const bodyLines = input.body.replace(/\r?\n$/u, '').split(/\r?\n/u);
-  return input.diagnostics.map(diagnostic => {
-    const base = { code: diagnostic.code, message: diagnostic.message };
-    if (diagnostic.line >= firstBodyLine && diagnostic.line <= lastBodyLine) {
-      const bodyLine = diagnostic.line - firstBodyLine + 1;
-      const indent = leadingWhitespace(effectiveLines[diagnostic.line - 1] ?? '') - leadingWhitespace(bodyLines[bodyLine - 1] ?? '');
-      return { ...base, inFill: true, line: bodyLine, column: Math.max(1, diagnostic.column - Math.max(0, indent)) };
-    }
-    if (diagnostic.line === closingLine) return { ...base, inFill: false, line: Math.max(1, input.insertedAtLine - 1), column: diagnostic.column };
-    if (diagnostic.line > closingLine) return { ...base, inFill: false, line: diagnostic.line - input.insertedLines, column: diagnostic.column };
-    return { ...base, inFill: false, line: diagnostic.line, column: diagnostic.column };
-  });
-}
-
-function leadingWhitespace(line: string): number {
-  return /^[ \t]*/u.exec(line)?.[0].length ?? 0;
-}
-
-/** 只在脚本可分析时取图；编不过也尽量给确认窗/结果一份可看的图。 */
-function tryBoundGraph(script: string): unknown {
-  try {
-    const analysis = analyzeWorkflowScript(script);
-    if (analysis.causality === undefined || analysis.flow === undefined) return undefined;
-    return boundCausalityGraph(analysis.causality, analysis.flow, analysis.handoff);
-  } catch {
-    return undefined;
-  }
-}
-
-function backgroundedResponse(runId: string, prepared: PreparedWorkflow): string {
-  const draft = prepared.scriptPath === undefined
-    ? ''
-    : ` The run's script file is ${prepared.scriptPath}.`;
-  return `The workflow script compiled cleanly and the run started in the background with ID: ${runId}. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.${draft}`;
-}
-
-/**
- * 洞通知的正文（官方 transcript-and-notifications 的 `<workflow-hole>` 载荷）：站点 id、
- * 名字、类型、草稿路径与行号、前后阶段、主持人提示，最后给出 FillWorkflowHole 的下一步。
- * `notify` 仍会在 2KB 处截断——prompt 放最后，先保住操作指引。
- */
-export function holeNotification(input: {
-  runId: string;
-  siteId: string;
-  name: string;
-  type?: string;
-  line?: number;
-  draftPath?: string;
-  before?: string;
-  after?: string;
-  prompt?: string;
-}): string {
-  const facts = [
-    input.type === undefined ? '' : `type ${input.type}`,
-    input.line === undefined ? '' : `line ${input.line}${input.draftPath === undefined ? '' : ` of ${input.draftPath}`}`,
-    input.before === undefined ? '' : `phase before ${input.before}`,
-    input.after === undefined ? '' : `phase after ${input.after}`,
-  ].filter(fact => fact !== '').join(', ');
-  const prompt = input.prompt === undefined ? '' : ` Prompt: ${input.prompt}`;
-  return `Workflow ${input.runId} is waiting at hole "${input.name}" (${input.siteId})${facts === '' ? '' : ` — ${facts}`}. Review the results, then call FillWorkflowHole with hole_id ${input.siteId}.${prompt}`;
-}
-
 export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBridge {
   readonly journal: SqliteJournal;
   readonly saved: SavedWorkflows;
@@ -362,7 +232,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   async wait(cursor: number, signal: AbortSignal) {
     const before = this.sequence();
-    if (before !== cursor) return before;
+    if (this.closed || before !== cursor) return before;
     await Promise.race([this.change.promise, new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, 25000);
       const abort = () => { clearTimeout(timer); reject(signal.reason); };
@@ -966,7 +836,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       return {
         ok: false,
         diagnostics: resolved.diagnostics,
-        response: compileFailureResponse(input.name ?? source.savedName ?? 'workflow', draftPath, source.cwd, resolved.diagnostics, source.bodyLineOffset ?? 0),
+        response: compileFailureResponse(draftPath, source.cwd, resolved.diagnostics, source.bodyLineOffset ?? 0),
         ...(resolved.causalityGraph === undefined ? {} : { causalityGraph: resolved.causalityGraph }),
       };
     }
@@ -1002,7 +872,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   fill(parent: Host, input: FillWorkflowHoleInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<CreateWorkflowOutput>;
   fill(parent: Host, runId: string, holeId: string, body: string, signal: AbortSignal, confirmed?: boolean): Promise<CreateWorkflowOutput>;
-  async fill(parent: Host, input: FillWorkflowHoleInput | string, signalOrHoleId: AbortSignal | string, bodyOrSignal?: string | AbortSignal | ServiceCallOptions, legacySignal?: AbortSignal, _confirmed = false): Promise<CreateWorkflowOutput> {
+  async fill(parent: Host, input: FillWorkflowHoleInput | string, signalOrHoleId: AbortSignal | string, bodyOrSignal?: string | AbortSignal | ServiceCallOptions, legacySignal?: AbortSignal, confirmed = false): Promise<CreateWorkflowOutput> {
     const legacy = typeof input === 'string';
     const request: FillWorkflowHoleInput = legacy
       ? { runId: input, holeId: signalOrHoleId as string, script: bodyOrSignal as string }
@@ -1012,31 +882,37 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const options = legacy ? {} : ((bodyOrSignal as ServiceCallOptions | undefined) ?? {});
     this.reconcile(parent);
     const previous = this.runForProject(parent, request.runId);
-    return this.serializeFill(parent, previous.runId, request, signal, options);
+    return this.serializeFill(parent, previous.runId, request, signal, options, confirmed);
   }
 
   /** 同一 run 的 fill 串行：后一次基于前一次补全后的有效脚本拼接。 */
-  private async serializeFill(parent: Host, runId: string, input: FillWorkflowHoleInput, signal: AbortSignal, options: ServiceCallOptions = {}): Promise<CreateWorkflowOutput> {
+  private async serializeFill(parent: Host, runId: string, input: FillWorkflowHoleInput, signal: AbortSignal, options: ServiceCallOptions = {}, confirmed = false): Promise<CreateWorkflowOutput> {
     const prior = this.fillQueues.get(runId) ?? Promise.resolve();
-    const task = prior.then(() => this.performFill(parent, runId, input, signal, options), () => this.performFill(parent, runId, input, signal, options));
+    const task = prior.then(() => this.performFill(parent, runId, input, signal, options, confirmed), () => this.performFill(parent, runId, input, signal, options, confirmed));
     const tail = task.catch(() => undefined);
     this.fillQueues.set(runId, tail);
     try { return await task; }
     finally { if (this.fillQueues.get(runId) === tail) this.fillQueues.delete(runId); }
   }
 
-  private async performFill(parent: Host, runId: string, input: FillWorkflowHoleInput, signal: AbortSignal, options: ServiceCallOptions = {}): Promise<CreateWorkflowOutput> {
+  private async performFill(parent: Host, runId: string, input: FillWorkflowHoleInput, signal: AbortSignal, options: ServiceCallOptions = {}, confirmed = false): Promise<CreateWorkflowOutput> {
     const run = this.runForProject(parent, runId);
     const active = this.active.get(runId);
-    const draftPath = runMetaPath(this, runId);
-    const lineOffset = runMetaLineOffset(this, runId) ?? 0;
+    const metaSync = this.metaForRunSync(run);
+    const draftPath = metaSync?.scriptPath;
+    const lineOffset = metaSync?.scriptLineOffset ?? 0;
+    const cwd = this.cwdOf(parent);
+    const fillLoc = (siteId: string, name: string, line?: number) => ({
+      siteId,
+      name,
+      ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(cwd, draftPath) }),
+      ...(line === undefined ? {} : { line }),
+    });
     const block = (siteId: string, name: string, response: string, line?: number): CreateWorkflowOutput => ({
-      ok: false, diagnostics: [], response,
-      fill: {
-        siteId, name,
-        ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(this.cwdOf(parent), draftPath) }),
-        ...(line === undefined ? {} : { line }),
-      },
+      ok: false,
+      diagnostics: [],
+      response,
+      fill: fillLoc(siteId, name, line),
     });
     if (!active) {
       return block(input.holeId, input.holeId, `hole_not_waiting: run ${runId} is not running in this session's process, so this session cannot reach its engine. Only the session that started it can fill ${input.holeId}; if that session exited, ResumeWorkflowRun brings the hole back. Nothing was filled.`);
@@ -1051,83 +927,67 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     }
     const holeName = hole.name ?? hole.id;
     const holeLine = hole.loc.line + lineOffset;
+    const failWithDiagnostics = (diagnostics: readonly Diagnostic[], response: string): CreateWorkflowOutput => ({
+      ok: false,
+      diagnostics: diagnostics.map(({ code, line, column, message }) => ({ code, line, column, message })),
+      response,
+      fill: fillLoc(hole.id, holeName, holeLine),
+    });
     if (hole.body !== undefined) {
       return block(hole.id, holeName, `hole_not_waiting: hole ${hole.id} ("${holeName}") of run ${runId} is already filled; the branch has resumed with that body. Nothing was filled.`, holeLine);
     }
     const hasScript = input.script !== undefined;
     const hasPath = input.path !== undefined;
     if (hasScript === hasPath) {
-      return {
-        ok: false,
-        diagnostics: [{ code: 400, line: 1, column: 1, message: 'Provide exactly one body source: `script` or `path`.' }],
-        response: 'Provide exactly one body source: `script` for the hole statements inline, or `path` for a file holding them. Nothing was filled.',
-        fill: {
-          siteId: hole.id, name: holeName,
-          ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(this.cwdOf(parent), draftPath) }),
-          line: holeLine,
-        },
-      };
+      return failWithDiagnostics(
+        [{ code: 400, line: 1, column: 1, message: 'Provide exactly one body source: `script` or `path`.' }],
+        'Provide exactly one body source: `script` for the hole statements inline, or `path` for a file holding them. Nothing was filled.',
+      );
     }
-    const cwd = await this.cwd(parent);
+    const writableCwd = await this.cwd(parent);
+    const key = rejectionKey(parent.id, runId, hole.id);
     let body: string;
     let fillFile: string | undefined;
     if (hasPath) {
-      const read = await readWorkflowScriptFile(cwd, input.path!);
+      const read = await readWorkflowScriptFile(writableCwd, input.path!);
       body = read.script;
       fillFile = read.absolutePath;
-      const rejected = this.rejectedFills.get(rejectionKey(parent.id, runId, hole.id));
-      if (rejected !== undefined && rejected === body) {
+      if (this.rejectedFills.get(key) === body) {
         return {
           ok: false,
           diagnostics: [],
-          response: `fill_unchanged: ${describeScriptPath(cwd, fillFile)} holds the same body this hole already rejected. Edit that file in place and resubmit with \`path\`; nothing was filled.`,
-          fill: {
-            siteId: hole.id, name: holeName,
-            ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(cwd, draftPath) }),
-            line: holeLine,
-          },
+          response: `fill_unchanged: ${describeScriptPath(writableCwd, fillFile)} holds the same body this hole already rejected. Edit that file in place and resubmit with \`path\`; nothing was filled.`,
+          fill: fillLoc(hole.id, holeName, holeLine),
         };
       }
     } else {
       body = input.script!;
-      try { fillFile = (await writeFillDraft(cwd, { runId, holeId: hole.id, body })).path; }
+      try { fillFile = (await writeFillDraft(writableCwd, { runId, holeId: hole.id, body })).path; }
       catch { fillFile = undefined; }
     }
     const spliced = spliceHoleBody(script, before, hole.id, body);
     if (spliced === undefined) {
       return block(hole.id, holeName, `hole_not_waiting: hole ${hole.id} of run ${runId} is already filled. Nothing was filled.`, holeLine);
     }
+    const rejectFillDiagnostics = (raw: readonly Diagnostic[]): CreateWorkflowOutput => {
+      this.rejectedFills.set(key, body);
+      const mapped = mapFillDiagnostics({ diagnostics: raw, effectiveText: spliced.text, body, insertedAtLine: spliced.insertedAtLine, insertedLines: spliced.insertedLines });
+      return failWithDiagnostics(mapped, fillCompileFailureResponse(hole.id, runId, holeName, mapped, fillFile, draftPath, writableCwd, lineOffset));
+    };
     const checked = analyze(spliced.text);
-    if (!checked.ok) {
-      this.rejectedFills.set(rejectionKey(parent.id, runId, hole.id), body);
-      const mapped = mapFillDiagnostics({ diagnostics: checked.diagnostics, effectiveText: spliced.text, body, insertedAtLine: spliced.insertedAtLine, insertedLines: spliced.insertedLines });
-      return {
-        ok: false,
-        diagnostics: mapped.map(({ code, line, column, message }) => ({ code, line, column, message })),
-        response: fillCompileFailureResponse(hole.id, runId, holeName, mapped, fillFile, runMetaPath(this, runId), cwd, lineOffset),
-        fill: { siteId: hole.id, name: holeName, ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(cwd, draftPath) }), line: holeLine },
-      };
-    }
+    if (!checked.ok) return rejectFillDiagnostics(checked.diagnostics);
     let compilation: Compilation;
     try { compilation = compile(spliced.text); }
     catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      this.rejectedFills.set(rejectionKey(parent.id, runId, hole.id), body);
-      const mapped = mapFillDiagnostics({ diagnostics: error.diagnostics, effectiveText: spliced.text, body, insertedAtLine: spliced.insertedAtLine, insertedLines: spliced.insertedLines });
-      return {
-        ok: false,
-        diagnostics: mapped.map(({ code, line, column, message }) => ({ code, line, column, message })),
-        response: fillCompileFailureResponse(hole.id, runId, holeName, mapped, fillFile, runMetaPath(this, runId), cwd, lineOffset),
-        fill: { siteId: hole.id, name: holeName, ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(cwd, draftPath) }), line: holeLine },
-      };
+      return rejectFillDiagnostics(error.diagnostics);
     }
     const after = collectSites(createWorkflowProgram(compilation.script));
     const stability = checkSiteStability(before, after, hole.id, spliced.insertedAtLine, spliced.insertedLines);
     if (!stability.ok) {
       return block(hole.id, holeName, `fill_ids_unstable: ${stability.detail} This is a host fault, not a problem with your body: the hole is still waiting. Nothing was filled.`, holeLine);
     }
-    const meta = this.metaForRunSync(run);
-    const bound = canonicalBindings(meta);
+    const bound = canonicalBindings(metaSync);
     const unbound = (compilation.analysis.modelReferences as any[]).filter(reference => bound[reference.name] === undefined);
     if (unbound.length > 0) {
       const diagnostics = unbound.map(reference => ({
@@ -1137,20 +997,15 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         message: `The model "${reference.name}" is not one this run can use. A fill can name only the models bound at launch; use one of them or drop \`model\`.`,
       }));
       const mapped = mapFillDiagnostics({ diagnostics, effectiveText: spliced.text, body, insertedAtLine: spliced.insertedAtLine, insertedLines: spliced.insertedLines });
-      this.rejectedFills.set(rejectionKey(parent.id, runId, hole.id), body);
-      return {
-        ok: false,
-        diagnostics: mapped.map(({ code, line, column, message }) => ({ code, line, column, message })),
-        response: `The fill names a model the run cannot use:\n${mapped.map(diagnostic => `L${diagnostic.line}:C${diagnostic.column} ${diagnostic.message}`).join('\n')}\nNothing was filled.`,
-        fill: { siteId: hole.id, name: holeName, ...(draftPath === undefined ? {} : { draftPath: describeScriptPath(cwd, draftPath) }), line: holeLine },
-      };
+      this.rejectedFills.set(key, body);
+      return failWithDiagnostics(mapped, `The fill names a model the run cannot use:\n${mapped.map(d => `L${d.line}:C${d.column} ${d.message}`).join('\n')}\nNothing was filled.`);
     }
-    const scriptPath = meta?.scriptPath;
+    const scriptPath = metaSync?.scriptPath;
     const effectiveGraph = tryBoundGraph(compilation.script);
     const prepared: PreparedWorkflow = {
       compilation,
       args: run.args ?? {},
-      meta: meta ?? { graph: effectiveGraph ?? {}, modelBindings: {}, defaultRoute: { provider: '', model: '' }, createdAt: this.journal.firstEventTime(runId) ?? Date.now() },
+      meta: metaSync ?? { graph: effectiveGraph ?? {}, modelBindings: {}, defaultRoute: { provider: '', model: '' }, createdAt: this.journal.firstEventTime(runId) ?? Date.now() },
       name: run.name ?? 'Workflow',
       max: run.caps.maxConcurrency,
       defaultConcurrency: this.defaultConcurrency,
@@ -1159,7 +1014,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       modelBindings: bound,
     };
     const policy = needsApproval('fill', { introducesProviders: [] }, run, parent.id);
-    if (policy.ask) {
+    if (policy.ask && !confirmed) {
       // 确认窗看到的是**补全后的有效脚本**与它的图，而不是补全前的脚本/旧图。
       await this.authorize(parent, { operation: 'fill', input }, prepared, signal, {
         policy, opts: options, run, script: spliced.text, holes: holesForApproval(this, run),
@@ -1192,29 +1047,28 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     if (!result.ok) {
       return block(hole.id, holeName, `hole_not_waiting: the engine no longer has a branch waiting at ${hole.id} (${result.reason}). Nothing was filled.`, holeLine);
     }
+    this.rejectedFills.delete(key);
     active.compilation = compilation;
     this.journal.updateRunScript(runId, compilation.script, compilation.hash);
-    // 官方「The draft after a fill」：有效脚本原地写回 run 的草稿，scriptPath 不变；UI 的
-    // draftPath/line 与模型的「编辑草稿再 Amend」回路都继续指向同一份文件。
-    const draftRewritten = scriptPath === undefined ? undefined : await rewriteDraftScript(scriptPath, compilation.script, cwd);
+    // 官方「The draft after a fill」：有效脚本原地写回 run 的草稿，scriptPath 不变。
+    const draftRewritten = scriptPath === undefined ? undefined : await rewriteDraftScript(scriptPath, compilation.script, writableCwd);
     if (draftRewritten === false) {
       this.ctx.logger?.warn?.(`Workflow ${runId}: could not rewrite the draft at ${scriptPath} after the fill`);
     }
-    const metadata = this.metaForRunSync(run);
-    if (metadata !== undefined) {
-      metadata.graph = effectiveGraph ?? metadata.graph;
-      this.journal.setMetadata(runId, metadata);
+    if (metaSync !== undefined) {
+      metaSync.graph = effectiveGraph ?? metaSync.graph;
+      this.journal.setMetadata(runId, metaSync);
     }
     this.publish();
     return {
       ok: true,
       diagnostics: [],
       ...(effectiveGraph === undefined ? {} : { causalityGraph: effectiveGraph }),
-      response: `The fill joined run ${runId} at hole "${holeName}" (${hole.id}); the branch parked there has resumed and the run keeps going in the background.${fillFile === undefined ? '' : ` The fill file is ${describeScriptPath(cwd, fillFile)}.`}${scriptPath === undefined ? '' : draftRewritten === true ? ` The run's draft at ${describeScriptPath(cwd, scriptPath)} now holds the effective script.` : ` The run's draft at ${describeScriptPath(cwd, scriptPath)} could not be rewritten; GetWorkflowRun.scriptPath still names it, but it is stale until you amend with the new script.`} Do not wait for the run or poll it with TaskOutput; you will be notified when it completes.`,
+      response: `The fill joined run ${runId} at hole "${holeName}" (${hole.id}); the branch parked there has resumed and the run keeps going in the background.${fillFile === undefined ? '' : ` The fill file is ${describeScriptPath(writableCwd, fillFile)}.`}${scriptPath === undefined ? '' : draftRewritten === true ? ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} now holds the effective script.` : ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} could not be rewritten; GetWorkflowRun.scriptPath still names it, but it is stale until you amend with the new script.`} Do not wait for the run or poll it with TaskOutput; you will be notified when it completes.`,
       fill: {
         siteId: hole.id,
         name: holeName,
-        ...(scriptPath === undefined ? {} : { draftPath: describeScriptPath(cwd, scriptPath) }),
+        ...(scriptPath === undefined ? {} : { draftPath: describeScriptPath(writableCwd, scriptPath) }),
         line: holeLine,
       },
     };
@@ -1283,7 +1137,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       return {
         ok: false,
         diagnostics: resolved.diagnostics,
-        response: compileFailureResponse(input.name ?? previous.name ?? 'workflow', draftPath ?? sourcePath, cwd, resolved.diagnostics, bodyLineOffset ?? oldMeta?.scriptLineOffset ?? 0),
+        response: compileFailureResponse(draftPath ?? sourcePath, cwd, resolved.diagnostics, bodyLineOffset ?? oldMeta?.scriptLineOffset ?? 0),
         ...(resolved.causalityGraph === undefined ? {} : { causalityGraph: resolved.causalityGraph }),
       };
     }
@@ -1668,26 +1522,28 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       };
     });
     if (projection === 'tool') return { runs, ...(truncated ? { truncated: true } : {}) };
-    const uiRows = runs.map(run => {
-      const record = page.find(candidate => candidate.runId === run.runId)!;
+    const uiRows = runs.map((run, idx) => {
+      const record = page[idx]!;
       const events = this.journal.listEvents(run.runId, { types: 'all', reportItems: { limit: 0 }, limit: 4000 });
       const nodes = this.journal.listNodes(run.runId, { kinds: 'all', withResult: false, limit: 1000 });
       const actors = this.journal.listActors(run.runId, { withPersona: true });
       const index = indexEvents(events, this.defaultConcurrency);
-      const subagents = projectSubagents(record, index, actors, nodes, this.liveQuestions(run.runId).map(question => ({ qid: question.qid, actor: question.actor })));
+      const questions = this.liveQuestions(run.runId);
+      const subagents = projectSubagents(record, index, actors, nodes, questions.map(question => ({ qid: question.qid, actor: question.actor })));
       const holes = rebuildHoles(this.snapshotSource(), record, index);
       const last = events.at(-1);
+      const counts = countNodeStatuses(nodes);
       return {
         ...run,
         ...(record.scriptHash === undefined ? {} : { scriptHash: record.scriptHash }),
         progress: {
-          nodesObserved: nodes.length,
-          nodesSettled: nodes.filter(node => node.status !== 'running').length,
-          nodesRunning: nodes.filter(node => node.status === 'running').length,
-          nodesFailed: nodes.filter(node => node.status === 'failed').length,
+          nodesObserved: counts.observed,
+          nodesSettled: counts.settled,
+          nodesRunning: counts.running,
+          nodesFailed: counts.failed,
         },
         actorsSummary: subagents.slice(0, 6).map(subagent => ({ name: subagent.name ?? `${subagent.siteId}@${subagent.ordinal}`, state: subagent.state })),
-        pendingQuestionCount: this.liveQuestions(run.runId).length,
+        pendingQuestionCount: questions.length,
         holeCount: holes.length,
         ...(last === undefined ? {} : { lastEvent: { type: last.event.type, at: last.timeCreated ?? 0 } }),
       };
@@ -1841,7 +1697,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         }
         const rendered = settlement.artifact === undefined
           ? 'The snippet completed without a return value.'
-          : typeof settlement.artifact === 'string' ? settlement.artifact : JSON.stringify(settlement.artifact, null, 2);
+          : typeof settlement.artifact === 'string'
+            ? settlement.artifact
+            : (JSON.stringify(settlement.artifact, null, 2) ?? String(settlement.artifact));
         return { ok: true, diagnostics: [], logs, response: logsTruncated ? `${rendered}\n\n(logs truncated at ${SNIPPET_MAX_LOGS} entries)` : rendered, durationMs: Date.now() - started };
       }
       if (settlement.status === 'errored') {
@@ -1968,87 +1826,11 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     this.approvals.clear();
     this.hostPending.clear();
     this.approvalPreviews.clear();
+    this.rejectedFills.clear();
     for (const question of [...this.questions.values()]) question.reject(new Error('Workflow plugin unloaded'));
     this.questions.clear();
     for (const run of this.active.values()) run.controller.abort('interrupted');
     await Promise.allSettled([...this.active.values()].map(run => run.done));
     this.journal.close();
   }
-}
-
-// ——————————————————————————————— 自由函数 ———————————————————————————————
-
-function normalizeOptions(value: ServiceCallOptions | string | boolean | undefined): ServiceCallOptions {
-  if (typeof value === 'string') return { toolCallId: value };
-  if (typeof value === 'boolean') return {};
-  return value ?? {};
-}
-
-function runMetaPath(service: WorkflowService, runId: string): string | undefined {
-  return service.journal.metadata<WorkflowMeta>(runId)?.scriptPath;
-}
-
-function runMetaLineOffset(service: WorkflowService, runId: string): number | undefined {
-  return service.journal.metadata<WorkflowMeta>(runId)?.scriptLineOffset;
-}
-
-function rejectionKey(sessionId: string, runId: string, holeId: string): string {
-  return `${sessionId}\u0000${runId}\u0000${holeId}`;
-}
-
-/** 会话级授权的唯一键：检查、port 的 allowed-session、approve 的 session 三处必须一致。 */
-function sessionKey(owner: string, operation: string): string {
-  return `${owner}:${operation}`;
-}
-
-/** hostPending 的键：有 callId 按工具调用定位，没有时按 owner+工具名 FIFO。 */
-function hostPendingKey(owner: string, toolName: string, callId?: string): string {
-  return callId !== undefined && callId !== '' ? `${toolName}:${callId}` : `${owner}:${toolName}`;
-}
-
-/** 审批预览的键：callId 在会话内唯一，owner 隔离不同会话。 */
-function approvalPreviewKey(owner: string, callId: string): string {
-  return `${owner}\u0000${callId}`;
-}
-
-function draftNameFromScript(script: string): string | undefined {
-  try {
-    const analysis = analyzeWorkflowScript(script);
-    const phases = analysis.causality?.phases ?? [];
-    for (const phase of phases as any[]) if (typeof phase.name === 'string' && phase.name.trim() !== '') return phase.name;
-  } catch { /* draft naming is best effort */ }
-  return undefined;
-}
-
-function compileFailureResponse(name: string, draftPath: string | undefined, cwd: string, diagnostics: readonly Diagnostic[], lineOffset = 0): string {
-  const lines = [
-    'The workflow script has errors:',
-    ...diagnostics.map(diagnostic => `L${diagnostic.line + lineOffset}:C${diagnostic.column} ${diagnostic.message}`),
-    '',
-  ];
-  if (draftPath !== undefined) lines.push(`The draft is saved at ${describeScriptPath(cwd, draftPath)}. Edit that file in place and call CreateWorkflow with \`path\` once it compiles.`);
-  else lines.push('Fix the errors above and call CreateWorkflow again with the corrected script.');
-  return lines.join('\n');
-}
-
-function fillCompileFailureResponse(
-  holeId: string,
-  runId: string,
-  holeName: string,
-  diagnostics: readonly (Diagnostic & { inFill: boolean })[],
-  fillFile: string | undefined,
-  draftPath: string | undefined,
-  cwd: string,
-  draftLineOffset = 0,
-): string {
-  const anchors = diagnostics.map(diagnostic => {
-    const anchor = diagnostic.inFill ? fillFile : draftPath;
-    const line = diagnostic.inFill ? diagnostic.line : diagnostic.line + draftLineOffset;
-    const where = `L${line}:C${diagnostic.column}`;
-    return `${anchor === undefined ? where : `${describeScriptPath(cwd, anchor)}:${where}`} ${diagnostic.message}`;
-  });
-  const lead = fillFile === undefined
-    ? 'The fill could not be saved to a file; fix the body below and resubmit it inline.'
-    : `The fill is saved at ${describeScriptPath(cwd, fillFile)}. Edit that file in place and resubmit with \`path\`.`;
-  return [lead, 'The effective script does not compile:', ...anchors, '', `NOTE: Nothing was spliced or journaled — hole ${holeId} ("${holeName}") of run ${runId} is still waiting for its body.`].join('\n');
 }

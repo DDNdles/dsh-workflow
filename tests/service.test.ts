@@ -579,4 +579,9 @@ describe('read and control surfaces', () => {
       expect(typeof (error as CompileError).diagnostics[0]!.code).toBe('number');
     }
   });
+
+  it('handles non-JSON values safely in snippetArtifactOversize', () => {
+    expect(snippetArtifactOversize(() => 'ignored')).toBeUndefined();
+    expect(snippetArtifactOversize(Symbol('x'))).toBeUndefined();
+  });
 });
