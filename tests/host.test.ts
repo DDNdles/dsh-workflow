@@ -45,6 +45,14 @@ vi.mock('../src/host/service.js', () => ({
     transcript = vi.fn(async () => ({ events: [] }));
     approve = vi.fn(() => ({ decided: true }));
     runForProject = vi.fn();
+    getSettings = vi.fn(() => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '' }));
+    settings = vi.fn(async () => this.getSettings());
+    updateSettings = vi.fn(async (patch: any) => ({ ...this.getSettings(), ...patch }));
+    activateSession = vi.fn();
+    syncSessionToolGate = vi.fn();
+    assertToolExecutionAllowed = vi.fn();
+    configureRun = vi.fn(async () => ({ runId: 'run-1' }));
+    configureActor = vi.fn(async () => ({ runId: 'run-1' }));
     constructor() { mocks.lastService = this; }
   },
 }));
@@ -394,5 +402,30 @@ describe('dsh approval bridge', () => {
     const request = { agent: { id: 'a' }, toolName: 'CreateWorkflow', callId: 'c', signal: new AbortController().signal };
     await expect(port.request(request)).resolves.toBe('allowed-once');
     expect(harness.approvalRequest).toHaveBeenCalledWith(request);
+  });
+
+  it('activates the session on /workflow and short-circuits when triggerMode is disabled', async () => {
+    const harness = await activate();
+    const command = harness.registerCommand.mock.calls[0]?.[0];
+    expect(command).toBeDefined();
+
+    const followup = vi.fn();
+    const agent = { id: 'sess-cmd', followup };
+    const enabled = await command.handler({ agent, rawInput: 'review the repo' });
+    expect(enabled).toEqual({ kind: 'success' });
+    expect(mocks.lastService.activateSession).toHaveBeenCalledWith('sess-cmd');
+    expect(followup).toHaveBeenCalledOnce();
+
+    followup.mockClear();
+    mocks.lastService.getSettings.mockReturnValueOnce({
+      triggerMode: 'disabled',
+      approvalMode: 'ask',
+      defaultSubagentPermission: 'inherit',
+      defaultSubagentModel: '',
+    });
+    const disabled = await command.handler({ agent, rawInput: 'review the repo' });
+    expect(disabled.kind).toBe('success');
+    expect(disabled.text).toContain('disabled');
+    expect(followup).not.toHaveBeenCalled();
   });
 });

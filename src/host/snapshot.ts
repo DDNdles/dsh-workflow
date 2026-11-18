@@ -5,8 +5,10 @@ import {
 } from '@zcode/dynamic-workflow';
 import type {
   ApprovalHoleView, GetWorkflowRunArtifact, GetWorkflowRunHole, GetWorkflowRunOutput,
-  GetWorkflowRunPhase, GetWorkflowRunSubagent, GetWorkflowRunUsage, UiHole, UiQuestion, UiRunNode, UiSnapshot,
+  GetWorkflowRunPhase, GetWorkflowRunSubagent, GetWorkflowRunUsage, SubagentPermissionMode,
+  UiHole, UiQuestion, UiRunNode, UiSnapshot,
 } from './service-api.js';
+import { resolveEffectiveSandboxMode } from './settings.js';
 import type { SqliteJournal } from '../journal/sqlite.js';
 import { describeScriptPath } from './drafts.js';
 import { primaryFirstArtifacts } from './notifications.js';
@@ -26,6 +28,8 @@ export interface SnapshotService {
   readonly journal: SqliteJournal;
   readonly active: Map<string, { engine: { openHoles(): OpenHole[]; filledHoles?: () => FilledHole[] } }>;
   readonly defaultConcurrency: number;
+  readonly ctx?: unknown;
+  getDefaultPermission?(): SubagentPermissionMode;
   cwdOf(parent: unknown): string;
   sessionIdOf(parent: unknown): string;
   liveQuestions(runId: string): UiQuestion[];
@@ -659,7 +663,9 @@ export async function uiSnapshot(service: SnapshotService, parent: unknown, run:
   const ledger = readLedger(service, run, true);
   const index = indexEvents(ledger.events, service.defaultConcurrency);
   const { holes: _toolHoles, ...base } = buildToolSnapshot(service, parent, run, ledger, index);
-  const metadata = service.journal.metadata<{ graph?: unknown; createdAt?: number; source?: string }>(run.runId);
+  const metadata = service.journal.metadata<{ graph?: unknown; createdAt?: number; source?: string; subagentPermission?: SubagentPermissionMode }>(run.runId);
+  const defaultPerm = service.getDefaultPermission?.() ?? 'inherit';
+  const effectiveRunSandbox = resolveEffectiveSandboxMode(service.ctx, parent, metadata?.subagentPermission, defaultPerm);
   const live = new Set(service.liveQuestions(run.runId).map(question => question.qid));
   const questions: UiQuestion[] = service.journal
     .questions<{
@@ -684,13 +690,29 @@ export async function uiSnapshot(service: SnapshotService, parent: unknown, run:
     });
   return {
     ...base,
-    actors: ledger.actors.map(actor => ({
-      siteId: actor.siteId,
-      ordinal: actor.ordinal,
-      ...(actor.name === undefined ? {} : { name: actor.name }),
-      ...(actor.sessionId === undefined ? {} : { sessionId: actor.sessionId }),
-      ...(actor.resolvedModel === undefined ? {} : { resolvedModel: actor.resolvedModel }),
-    })),
+    actors: ledger.actors.map(actor => {
+      const state = typeof service.journal.actorState === 'function'
+        ? service.journal.actorState<{ sandboxMode?: SubagentPermissionMode; resolvedModel?: string }>(run.runId, `${actor.siteId}@${actor.ordinal}`)
+        : undefined;
+      const resolvedModel = actor.resolvedModel ?? state?.resolvedModel;
+      const sandboxMode = state?.sandboxMode;
+      const effectiveSandboxMode = resolveEffectiveSandboxMode(
+        service.ctx,
+        parent,
+        sandboxMode,
+        metadata?.subagentPermission,
+        defaultPerm,
+      );
+      return {
+        siteId: actor.siteId,
+        ordinal: actor.ordinal,
+        ...(actor.name === undefined ? {} : { name: actor.name }),
+        ...(actor.sessionId === undefined ? {} : { sessionId: actor.sessionId }),
+        ...(resolvedModel === undefined ? {} : { resolvedModel }),
+        ...(sandboxMode === undefined ? {} : { sandboxMode }),
+        effectiveSandboxMode,
+      };
+    }),
     nodes: projectNodes(ledger.events, ledger.nodes, index),
     events: ledger.events.map(stored => ({ sequence: stored.sequence, event: stored.event, ...(stored.timeCreated === undefined ? {} : { timeCreated: stored.timeCreated }) })),
     questions,
@@ -698,6 +720,8 @@ export async function uiSnapshot(service: SnapshotService, parent: unknown, run:
       ...(metadata?.graph === undefined ? {} : { graph: metadata.graph }),
       createdAt: metadata?.createdAt ?? base.createdAt ?? 0,
       ...(metadata?.source === undefined ? {} : { source: metadata.source }),
+      ...(metadata?.subagentPermission === undefined ? {} : { subagentPermission: metadata.subagentPermission }),
+      effectiveSandboxMode: effectiveRunSandbox,
     },
     ...(run.scriptHash === undefined ? {} : { scriptHash: run.scriptHash }),
     ...(run.scriptText === undefined ? {} : { scriptText: run.scriptText }),

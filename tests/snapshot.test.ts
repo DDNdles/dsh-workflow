@@ -209,7 +209,7 @@ describe('ui snapshot projection', () => {
     expect(snapshot.scriptHash).toBe('hash');
     // Source 面板读的是完整脚本正文。
     expect(snapshot.scriptText).toBe(SCRIPT);
-    expect(snapshot.actors).toEqual([{ siteId: 'actor#1', ordinal: 1, name: 'Researcher', sessionId: 'session-1', resolvedModel: 'provider-a/model-a' }]);
+    expect(snapshot.actors).toEqual([{ siteId: 'actor#1', ordinal: 1, name: 'Researcher', sessionId: 'session-1', resolvedModel: 'provider-a/model-a', effectiveSandboxMode: 'workspace-write' }]);
     expect(snapshot.nodes).toEqual([expect.objectContaining({ siteId: 'ask#1', ordinal: 1, kind: 'ask', phase: 'settled', outcome: 'ok', phaseName: 'plan', status: 'completed', messageBoundary: 3 })]);
     expect(snapshot.events.length).toBeGreaterThan(0);
     expect(snapshot.events[0]).toMatchObject({ sequence: 0, event: { type: 'run-started' }, timeCreated: expect.any(Number) });

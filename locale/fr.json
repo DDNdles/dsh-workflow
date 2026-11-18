@@ -7,7 +7,7 @@
   "loading": "Chargement…",
   "refresh": "Actualiser",
   "session": { "select": "Conversation", "none": "Choisir une conversation", "noneTitle": "Sélectionner une conversation", "noneBody": "L'historique des workflows et les définitions enregistrées sont liés à une conversation." },
-  "view": { "runs": "Exécutions", "saved": "Enregistrés", "timeline": "Chronologie", "actors": "Acteurs", "steps": "Étapes", "events": "Événements", "artifacts": "Artefacts", "source": "Source" },
+  "view": { "runs": "Exécutions", "saved": "Enregistrés", "settings": "Paramètres", "timeline": "Chronologie", "actors": "Acteurs", "steps": "Étapes", "events": "Événements", "artifacts": "Artefacts", "source": "Source" },
   "status": { "running": "En cours", "waiting": "En attente", "pending": "En file", "completed": "Terminé", "stopped": "Arrêté", "errored": "En erreur" },
   "a11y": { "runStatus": "Statut de l'exécution : {status}" },
   "runs": { "empty": "Aucune exécution de workflow", "emptyHint": "Créez-en un depuis une conversation avec /workflow.", "select": "Choisir une exécution", "selectHint": "Sélectionnez une exécution de workflow pour inspecter sa chronologie et son activité." },
@@ -30,7 +30,7 @@
     "defaultModel": "Modèle de session",
     "noStations": "Ce script ne comporte ni phases ni étapes d'agents ; examinez le code source ci-dessous.",
     "operation": { "create": "Créer", "amend": "Modifier", "fill": "Compléter le trou", "save": "Enregistrer", "resume": "Reprendre", "eval": "Évaluer", "retune": "Réajuster" },
-    "adjust": { "model": "Modèle de sous-agent", "concurrency": "Parallélisme", "decrease": "Réduire le parallélisme", "increase": "Augmenter le parallélisme", "apply": "Appliquer l'ajustement", "applied": "Ajustement préparé ; il prendra effet après « Autoriser une fois » sur la carte d'approbation native." },
+    "adjust": { "model": "Modèle de sous-agent", "permission": "Permission du sous-agent", "concurrency": "Parallélisme", "decrease": "Réduire le parallélisme", "increase": "Augmenter le parallélisme", "apply": "Appliquer l'ajustement", "applied": "Ajustement préparé ; il prendra effet après « Autoriser une fois » sur la carte d'approbation native." },
     "nativeHint": "Utilisez la carte d'approbation native dans le chat pour autoriser ou refuser.",
     "save": { "path": "Enregistrer sous", "overwrite": "Un fichier existe déjà à cet emplacement et sera écrasé.", "hidesGlobal": "Ce workflow de projet masque le workflow global du même nom.", "hiddenByProject": "Un workflow de projet portant ce nom existe déjà et masque cet enregistrement global." }
   },
@@ -41,6 +41,8 @@
     "resume": "Reprendre",
     "save": "Enregistrer",
     "inspector": "Vues d'inspection",
+    "configure": "Configurer l'exécution et les sous-agents",
+    "sandbox": "Sandbox : {mode}",
     "parallelism": "Parallélisme",
     "tokens": "jetons",
     "tools": "appels d'outil",
@@ -230,6 +232,40 @@
     "toolError": "Erreur d'outil",
     "turn": "Tour",
     "noContent": "(aucun texte)"
+  },
+  "settings": {
+    "nav": "Workflows",
+    "title": "Paramètres des workflows",
+    "subtitle": "Contrôle le déclenchement, la confirmation et l'héritage sandbox/modèle de la session principale.",
+    "saved": "Enregistré",
+    "apply": "Appliquer",
+    "resetInherit": "Suivre la session principale",
+    "trigger": {
+      "title": "Mode de déclenchement",
+      "description": "Détermine quand les outils de workflow sont actifs dans les conversations.",
+      "alwaysOn": { "label": "Modèle et commande", "desc": "Le modèle et /workflow peuvent déclencher des workflows." },
+      "onDemand": { "label": "Commande uniquement (/workflow)", "desc": "Les outils restent inactifs jusqu'à l'exécution de /workflow." },
+      "disabled": { "label": "Jamais déclencher", "desc": "Désactive /workflow et tous les outils de workflow." }
+    },
+    "approval": {
+      "title": "Workflow de confirmation",
+      "description": "Exiger une validation avant de lancer ou modifier un workflow.",
+      "ask": { "label": "Demander avant lancement", "desc": "Afficher la carte de confirmation ZCode avant l'exécution." },
+      "alwaysAllow": { "label": "Toujours autoriser (sans demander)", "desc": "Ignorer les demandes de confirmation et lancer directement." }
+    },
+    "permission": {
+      "title": "Permission sandbox par défaut",
+      "description": "Par défaut, les sous-agents partagent le sandbox et le répertoire du projet principal.",
+      "inherit": { "label": "Suivre la session principale", "desc": "Toujours refléter le mode sandbox actif de la session." },
+      "read-only": { "label": "Lecture seule", "desc": "Limiter les sous-agents à la lecture dans l'espace de travail." },
+      "workspace-write": { "label": "Écriture dans l'espace de travail", "desc": "Autoriser la modification des fichiers du projet." },
+      "danger-full-access": { "label": "Accès complet", "desc": "Autoriser un accès sandbox complet lorsque permis." }
+    },
+    "model": {
+      "title": "Modèle de sous-agent par défaut",
+      "description": "Laisser vide pour suivre dynamiquement le modèle de la session principale.",
+      "inherit": "Suivre le modèle de la conversation principale"
+    }
   },
   "errors": { "title": "Échec de la requête", "default": "La requête de workflow a échoué.", "remote": "L'hôte de workflow a refusé la requête.", "loading": "Impossible de charger les données du workflow.", "action": "L'action a échoué.", "sessionClosedTitle": "Conversation fermée", "sessionClosedBody": "Cette exécution appartient à une conversation fermée. Ouvrez-la pour la charger ; son historique est conservé.", "openSession": "Ouvrir la conversation" }
 }

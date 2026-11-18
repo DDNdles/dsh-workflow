@@ -65,7 +65,7 @@ describe('workflow locale', () => {
     for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
       for (const key of required) expect(dict[key], `${lang}:${key}`).toBeTruthy();
       const adjust = Object.keys(dict).filter(key => key.startsWith('approval.adjust.')).map(key => key.slice('approval.adjust.'.length));
-      expect(adjust.sort(), lang).toEqual(['applied', 'apply', 'concurrency', 'decrease', 'increase', 'model']);
+      expect(adjust.sort(), lang).toEqual(['applied', 'apply', 'concurrency', 'decrease', 'increase', 'model', 'permission']);
     }
   });
 

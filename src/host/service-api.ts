@@ -1,5 +1,20 @@
 import type { RunRecord } from '@zcode/dynamic-workflow';
 import type { SavedWorkflows, SavedWorkflowShadowing } from './saved.js';
+import type {
+  SubagentPermissionMode,
+  WorkflowApprovalMode,
+  WorkflowPluginSettings,
+  WorkflowPluginSettingsPatch,
+  WorkflowTriggerMode,
+} from './settings.js';
+
+export type {
+  SubagentPermissionMode,
+  WorkflowApprovalMode,
+  WorkflowPluginSettings,
+  WorkflowPluginSettingsPatch,
+  WorkflowTriggerMode,
+};
 
 /**
  * Host 侧的 Workflow 服务契约。
@@ -40,6 +55,7 @@ export interface CreateWorkflowInput {
   /** 运行时 clamp 到至少 1（没有上限）；缺席即默认并发。 */
   max_concurrency?: number;
   subagent_model?: string;
+  subagent_permission?: SubagentPermissionMode;
 }
 
 export interface AmendWorkflowInput {
@@ -51,6 +67,23 @@ export interface AmendWorkflowInput {
   max_concurrency?: number | null;
   /** 三态：省略=沿用、`null`=会话模型、字符串=设定。 */
   subagent_model?: string | null;
+  subagent_permission?: SubagentPermissionMode | null;
+}
+
+export interface ConfigureRunInput {
+  sessionId?: string;
+  runId: string;
+  subagentModel?: string | null;
+  maxConcurrency?: number | null;
+  subagentPermission?: SubagentPermissionMode | null;
+}
+
+export interface ConfigureActorInput {
+  sessionId?: string;
+  runId: string;
+  actorId: string;
+  model?: string | null;
+  subagentPermission?: SubagentPermissionMode | null;
 }
 
 export interface FillWorkflowHoleInput {
@@ -428,6 +461,8 @@ export interface UiRunNode {
 export interface UiActor extends GetWorkflowRunActor {
   sessionId?: string;
   resolvedModel?: string;
+  sandboxMode?: SubagentPermissionMode;
+  effectiveSandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access';
 }
 
 export interface UiQuestion {
@@ -469,7 +504,13 @@ export type UiSnapshot = Omit<GetWorkflowRunOutput, 'actors' | 'holes'> & {
   events: { sequence: number; event: unknown; timeCreated?: number }[];
   questions: UiQuestion[];
   holes?: UiHole[];
-  meta: { graph?: unknown; createdAt: number; source?: string };
+  meta: {
+    graph?: unknown;
+    createdAt: number;
+    source?: string;
+    subagentPermission?: SubagentPermissionMode;
+    effectiveSandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access';
+  };
   scriptHash?: string;
   /** 当前有效脚本（含已补全的函数体）；侧栏的 Source 视图读它。 */
   scriptText?: string;
@@ -481,6 +522,7 @@ export interface UiListWorkflowRunsOutput {
   runs: UiListWorkflowRunsRun[];
   approvals: ApprovalView[];
   truncated?: boolean;
+  settings?: WorkflowPluginSettings;
 }
 
 export interface ResumeWorkflowRunOutput {
@@ -540,6 +582,10 @@ export interface WorkflowServiceApi {
   models(): Promise<{ id: string; name: string; models: unknown[] }[]>;
   artifact(owner: string, runId: string, id: string, version: number): Promise<unknown>;
   transcript(owner: string, runId: string, actorId: string): Promise<unknown>;
+  settings(): Promise<WorkflowPluginSettings>;
+  updateSettings(patch: WorkflowPluginSettingsPatch): Promise<WorkflowPluginSettings>;
+  configureRun(parent: unknown, input: ConfigureRunInput): Promise<UiSnapshot>;
+  configureActor(parent: unknown, input: ConfigureActorInput): Promise<UiSnapshot>;
 }
 
 // —— 编译期回归 ——

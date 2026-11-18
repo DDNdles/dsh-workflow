@@ -3,6 +3,20 @@ import { WorkflowError, refToString, validate, type ActorRef, type ActorSessionS
 import { resolveChildAgentOptions, resolveChildDepth } from '@deepseek-ai/dsh-subagent';
 import type { SqliteJournal } from '../journal/sqlite.js';
 import type { World } from './world.js';
+import {
+  resolveEffectiveSandboxMode,
+  resolveSessionModelRoute,
+  resolveSessionSandboxMode,
+  type SandboxMode,
+  type SubagentPermissionMode,
+} from '../host/settings.js';
+
+export interface DshDriverOptions {
+  subagentPermission?: SubagentPermissionMode;
+  getDefaultPermission?: () => SubagentPermissionMode;
+  hasExplicitDefaultModel?: boolean;
+  onSandboxChange?: (mode: SandboxMode) => void;
+}
 
 type Dsh = any;
 
@@ -15,6 +29,7 @@ interface ActorState {
   transcriptSourceSessionId?: string;
   route: Record<string, string>;
   resolvedModel?: string;
+  sandboxMode?: SubagentPermissionMode;
   tail: Promise<void>;
   /** 当前在飞 ask；install 一次的工具与监听恒读这里，而不是闭包捕获某个 ask。 */
   current?: AskState;
@@ -314,12 +329,18 @@ export class DshDriver implements WorkflowDriver {
   readonly work = new Set<Promise<unknown>>();
   readonly routes: Record<string, Record<string, string>>;
   private readonly removeCreatedListener: () => void;
+  private readonly removeSessionEventListener?: () => void;
   private readonly stallAfterMs: number;
   private disposed = false;
   private stallTimer?: ReturnType<typeof setTimeout>;
   private stallNotified = false;
   private lastSuccessAt = Date.now();
   private readonly stallReasons = new Map<string, number>();
+  defaultRoute: Record<string, string>;
+  subagentPermission: SubagentPermissionMode;
+  private hasExplicitDefaultModel: boolean;
+  private readonly getDefaultPermission: () => SubagentPermissionMode;
+  private readonly onSandboxChange?: (mode: SandboxMode) => void;
   constructor(
     readonly ctx: Dsh,
     readonly parent: Dsh,
@@ -330,48 +351,170 @@ export class DshDriver implements WorkflowDriver {
     readonly backend: NativeActorBackend,
     readonly onEvent: (event: any) => void,
     readonly onQuestion: (ask: AskState, question: string, signal: AbortSignal, context?: string) => Promise<string>,
-    readonly defaultRoute: Record<string, string> = {},
+    defaultRoute: Record<string, string> = {},
     routes: Record<string, Record<string, string>> = {},
+    options: DshDriverOptions = {},
   ) {
+    this.defaultRoute = { ...defaultRoute };
     this.routes = routes;
+    this.subagentPermission = options.subagentPermission ?? 'inherit';
+    this.hasExplicitDefaultModel = options.hasExplicitDefaultModel ?? false;
+    this.getDefaultPermission = options.getDefaultPermission ?? (() => 'inherit');
+    this.onSandboxChange = options.onSandboxChange;
     // 宿主可用 ctx.workflowStallAfterMs 调整停滞通知窗口（运维/测试）；默认与上游一致的 20 分钟。
     // 真实 dsh 的插件作用域对未 inject 的属性会**抛错**而不是返回 undefined（Desktop 就没有提供
     // 这个键），所以这里必须兜住——否则 CreateWorkflow 在审批通过后直接失败。
     this.stallAfterMs = readStallAfterMs(this.ctx);
     this.removeCreatedListener = this.ctx.on('agent/created', ({ agent }: Dsh) => this.installAsk(agent));
+    this.removeSessionEventListener = typeof this.ctx?.on === 'function'
+      ? this.ctx.on('session/event', (session: any, event: any) => {
+          if (this.disposed) return;
+          const sid = session?.id ?? session?.sessionId;
+          if (sid !== this.parent?.id) return;
+          const type = event?.type;
+          if (type === 'sandbox/mode' || type === 'permission/preset') {
+            const effective = this.effectiveRunSandboxMode();
+            this.world.setSandboxMode(effective);
+            this.onSandboxChange?.(effective);
+            this.syncAllResidentActors();
+          } else if (type === 'model/selection' && !this.hasExplicitDefaultModel) {
+            const nextParentRoute = resolveSessionModelRoute(this.parent);
+            if (nextParentRoute.provider && nextParentRoute.model) {
+              this.applyDefaultRouteUpdate({
+                provider: nextParentRoute.provider,
+                model: nextParentRoute.model,
+                ...(nextParentRoute.reasoningEffort ? { reasoningEffort: nextParentRoute.reasoningEffort } : {}),
+              }, false);
+            }
+          }
+        })
+      : undefined;
+  }
+
+  effectiveRunSandboxMode(): SandboxMode {
+    return resolveEffectiveSandboxMode(this.ctx, this.parent, this.subagentPermission, this.getDefaultPermission());
+  }
+
+  effectiveSandboxForActor(actor: ActorState): SandboxMode {
+    return resolveEffectiveSandboxMode(
+      this.ctx,
+      this.parent,
+      actor.sandboxMode,
+      this.subagentPermission,
+      this.getDefaultPermission(),
+    );
+  }
+
+  setDefaultRoute(route: Record<string, string>, explicit = true): void {
+    this.applyDefaultRouteUpdate(route, explicit);
+  }
+
+  private applyDefaultRouteUpdate(route: Record<string, string>, explicit: boolean): void {
+    this.defaultRoute = { ...route };
+    this.hasExplicitDefaultModel = explicit;
+    const canonical = route.provider && route.model
+      ? `${route.provider}/${route.model}${route.reasoningEffort ? `$${route.reasoningEffort}` : ''}`
+      : undefined;
+    for (const actor of this.actors.values()) {
+      if (actor.persona.model || actor.seed?.resolvedModel) continue;
+      actor.route = { ...this.defaultRoute };
+      actor.resolvedModel = canonical;
+      this.persistActorRecord(actor);
+      if (actor.agent) void this.syncActorEnvironment(actor, actor.agent);
+    }
+  }
+
+  setSubagentPermission(permission: SubagentPermissionMode): void {
+    this.subagentPermission = permission;
+    const effective = this.effectiveRunSandboxMode();
+    this.world.setSandboxMode(effective);
+    this.onSandboxChange?.(effective);
+    this.syncAllResidentActors();
+  }
+
+  configureActor(
+    actorId: string,
+    patch: { route?: Record<string, string>; resolvedModel?: string; sandboxMode?: SubagentPermissionMode },
+  ): void {
+    const actor = [...this.actors.values()].find(
+      candidate => candidate.id === actorId || refToString(candidate.ref) === actorId || candidate.persona.name === actorId,
+    );
+    if (!actor) throw new Error(`Unknown workflow actor: ${actorId}`);
+    if (patch.route !== undefined) {
+      actor.route = { ...patch.route };
+      actor.resolvedModel = patch.resolvedModel;
+    }
+    if (patch.sandboxMode !== undefined) {
+      actor.sandboxMode = patch.sandboxMode;
+    }
+    this.persistActorRecord(actor);
+    if (actor.agent) void this.syncActorEnvironment(actor, actor.agent);
+  }
+
+  syncAllResidentActors(): void {
+    for (const actor of this.actors.values()) {
+      if (actor.agent && !actor.released) {
+        void this.syncActorEnvironment(actor, actor.agent);
+      }
+    }
+  }
+
+  private persistActorRecord(actor: ActorState): void {
+    const key = refToString(actor.ref);
+    this.journal.setActorState(this.runId, key, {
+      id: actor.id,
+      ref: actor.ref,
+      persona: actor.persona,
+      seed: actor.seed,
+      route: actor.route,
+      resolvedModel: actor.resolvedModel,
+      ...(actor.sandboxMode === undefined ? {} : { sandboxMode: actor.sandboxMode }),
+      ...(actor.transcriptSourceSessionId === undefined ? {} : { transcriptSourceSessionId: actor.transcriptSourceSessionId }),
+    });
+    const existing = typeof this.journal.getActor === 'function'
+      ? this.journal.getActor(this.runId, actor.ref.siteId, actor.ref.ordinal)
+      : undefined;
+    this.journal.putActor({
+      runId: this.runId,
+      siteId: actor.ref.siteId,
+      ordinal: actor.ref.ordinal,
+      name: existing?.name ?? actor.persona.name,
+      persona: existing?.persona ?? actor.persona,
+      sessionId: actor.id,
+      ...(actor.resolvedModel === undefined ? {} : { resolvedModel: actor.resolvedModel }),
+    });
   }
 
   async createActorSession(ref: ActorRef, persona: PersonaSpec, seed?: ActorSessionSeed): Promise<SessionRef> {
     const key = refToString(ref);
-    const saved = this.journal.actorState<{ id: string }>(this.runId, key);
+    const saved = this.journal.actorState<{ id: string; route?: Record<string, string>; resolvedModel?: string; sandboxMode?: SubagentPermissionMode }>(this.runId, key);
     const id = saved?.id ?? `dwfa-${createHash('sha256').update(`${this.runId}:${key}`).digest('hex').slice(0,32)}`;
-    const route = seed?.resolvedModel ? this.parseRoute(seed.resolvedModel) : persona.model ? this.routes[persona.model] : this.defaultRoute;
+    const route = saved?.route && saved.route.provider && saved.route.model
+      ? saved.route
+      : seed?.resolvedModel
+        ? this.parseRoute(seed.resolvedModel)
+        : persona.model
+          ? this.routes[persona.model]
+          : this.defaultRoute;
     if (persona.model && !route) throw new Error(`Unresolved model ${persona.model}`);
-    const resolvedModel = route && typeof route.provider === 'string' && typeof route.model === 'string' ? `${route.provider}/${route.model}` : undefined;
+    const resolvedModel = saved?.resolvedModel ?? (route && typeof route.provider === 'string' && typeof route.model === 'string'
+      ? `${route.provider}/${route.model}${route.reasoningEffort ? `$${route.reasoningEffort}` : ''}`
+      : undefined);
     const transcriptSourceSessionId = seed?.sourceSessionId;
     const actor: ActorState = {
-      id, ref, persona, seed, route: route ?? {}, resolvedModel, transcriptSourceSessionId, tail: Promise.resolve(),
+      id,
+      ref,
+      persona,
+      seed,
+      route: route ?? {},
+      resolvedModel,
+      ...(saved?.sandboxMode === undefined ? {} : { sandboxMode: saved.sandboxMode }),
+      transcriptSourceSessionId,
+      tail: Promise.resolve(),
     };
     this.actors.set(id, actor);
     if (seed) this.backend.seeds.set(id, seed);
-    this.journal.setActorState(this.runId, key, {
-      id, ref, persona, seed, route: actor.route, resolvedModel,
-      ...(transcriptSourceSessionId === undefined ? {} : { transcriptSourceSessionId }),
-    });
-    // 身份回写（官方 driver 契约）：sessionId / resolvedModel 由 driver 拥有，引擎的 putActor 只
-    // 原样搬运既有值，所以两者必须在返回之前落库，否则 amend 导入与 transcript 下钻读不到会话。
-    const existing = typeof this.journal.getActor === 'function'
-      ? this.journal.getActor(this.runId, ref.siteId, ref.ordinal)
-      : undefined;
-    this.journal.putActor({
-      runId: this.runId,
-      siteId: ref.siteId,
-      ordinal: ref.ordinal,
-      name: existing?.name ?? persona.name,
-      persona: existing?.persona ?? persona,
-      sessionId: id,
-      ...(resolvedModel === undefined ? {} : { resolvedModel }),
-    });
+    this.persistActorRecord(actor);
     return { id };
   }
 
@@ -506,10 +649,14 @@ export class DshDriver implements WorkflowDriver {
       state.agent = agent;
       signal.throwIfAborted();
       if (!state.actor.installed) await this.installAsk(agent);
+      else await this.syncActorEnvironment(state.actor, agent, signal);
       await untilAborted(agent.whenIdle(), signal);
       await this.ctx.subagents.drainChildren(this.parent, [state.actor.id]);
       await this.finishAsk(state, state.terminal);
       return;
+    }
+    if (this.parent?.session?.header && !this.parent.session.header.cwd) {
+      this.parent.session.header.cwd = this.world.cwd;
     }
     const depth = resolveChildDepth(this.parent);
     const maxDepth = this.ctx.subagents.resolveMaxDepth();
@@ -685,10 +832,78 @@ export class DshDriver implements WorkflowDriver {
 
   // ——————————————————————— 工具面安装（每个 agent 一次） ———————————————————————
 
+  private async syncActorEnvironment(actor: ActorState, agent: Dsh, signal?: AbortSignal): Promise<void> {
+    if (!agent) return;
+    const effectiveSignal = signal ?? actor.current?.controller.signal ?? new AbortController().signal;
+    if (agent.session?.header && !agent.session.header.cwd) {
+      agent.session.header.cwd = this.world.cwd;
+    }
+    let currentCwd: string | undefined;
+    try { currentCwd = this.ctx?.workingDirectory?.get?.(agent?.session ?? agent); }
+    catch { currentCwd = undefined; }
+    if (currentCwd !== this.world.cwd && typeof this.ctx?.workingDirectory?.set === 'function') {
+      await this.ctx.workingDirectory.set(agent, this.world.cwd, effectiveSignal);
+    }
+
+    const targetSandbox = this.effectiveSandboxForActor(actor);
+    const currentOverride = (() => {
+      try {
+        const override = this.ctx?.sandboxPolicy?.overrideOf?.(agent?.session);
+        if (override) return override;
+      } catch { /* ignore */ }
+      try {
+        const current = this.ctx?.sandbox?.current?.(agent?.session);
+        if (current) return current;
+      } catch { /* ignore */ }
+      const events = agent?.session?.events;
+      if (Array.isArray(events)) {
+        for (let i = events.length - 1; i >= 0; i--) {
+          if (events[i]?.type === 'sandbox/mode') return events[i]?.data?.mode ?? events[i]?.mode;
+        }
+      }
+      return undefined;
+    })();
+    if (currentOverride !== targetSandbox && typeof agent?.session?.append === 'function') {
+      try {
+        agent.session.append('sandbox/mode', { mode: targetSandbox });
+      } catch (error) {
+        this.ctx.logger?.warn?.(`Workflow actor sandbox sync failed: ${describeCause(error)}`);
+      }
+    }
+
+    const route = actor.route;
+    if (route?.provider && route?.model) {
+      const selection = {
+        provider: route.provider,
+        model: route.model,
+        ...(route.reasoningEffort ? { reasoningEffort: route.reasoningEffort } : {}),
+      };
+      if (agent.options && typeof agent.options === 'object') {
+        agent.options = { ...agent.options, ...selection };
+      }
+      const currentRoute = resolveSessionModelRoute(agent);
+      const changed = currentRoute.provider !== selection.provider
+        || currentRoute.model !== selection.model
+        || (currentRoute.reasoningEffort ?? undefined) !== (selection.reasoningEffort ?? undefined);
+      if (changed) {
+        try {
+          if (typeof agent?.model?.select === 'function') {
+            agent.model.select(selection);
+          } else if (typeof agent?.session?.append === 'function') {
+            agent.session.append('model/selection', selection);
+          }
+        } catch (error) {
+          this.ctx.logger?.warn?.(`Workflow actor model sync failed: ${describeCause(error)}`);
+        }
+      }
+    }
+  }
+
   private async installAsk(agent: Dsh) {
     const actor = this.actors.get(agent.id);
     if (!actor || actor.released) return;
     if (actor.agent === agent && actor.installed) {
+      await this.syncActorEnvironment(actor, agent, actor.current?.controller.signal);
       try { this.syncSubmitSchema(actor, agent); }
       catch (error) { this.failAsk(actor, `Failed to refresh the workflow submit tool: ${describeCause(error)}`, error); }
       return;
@@ -700,7 +915,7 @@ export class DshDriver implements WorkflowDriver {
       try { this.restrictTools(scope); }
       catch (error) { this.ctx.logger?.warn?.(`Workflow actor tool restriction failed: ${describeCause(error)}`); }
       if (actor.persona.system) scope.systemPrompt.section({ name: 'deployment:persona-prefix', order: scope.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: actor.persona.system });
-      await this.ctx.workingDirectory.set(agent, this.world.cwd, actor.current?.controller.signal ?? new AbortController().signal);
+      await this.syncActorEnvironment(actor, agent, actor.current?.controller.signal);
       this.registerEscalate(actor, scope);
       this.registerGuard(actor, scope);
       this.registerObservers(actor, scope);
@@ -955,6 +1170,7 @@ export class DshDriver implements WorkflowDriver {
     this.disposed = true;
     this.cancelStallTimer();
     this.removeCreatedListener();
+    try { this.removeSessionEventListener?.(); } catch { /* ignore */ }
     for (const state of [...this.asks.values()]) {
       if (!state.cancelled && !state.accepted && !state.settled) this.cancelAsk(state.instance);
     }

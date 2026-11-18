@@ -1,5 +1,6 @@
 import type { Compilation } from '../core/compile.js';
 import type { ApprovalHoleView, ApprovalView, RunStatusName, RunStopReasonName } from './service-api.js';
+import { normalizeSubagentPermissionMode, type SubagentPermissionMode } from './settings.js';
 
 export type ApprovalOperation = 'create' | 'amend' | 'fill' | 'save' | 'eval' | 'resume' | 'retune' | 'answer';
 
@@ -17,6 +18,7 @@ export interface WorkflowMeta {
   /** 脚本正文行 → 脚本文件行的偏移（文件带 `/* zcode-workflow` 块时才非零）。 */
   scriptLineOffset?: number;
   subagentModel?: string;
+  subagentPermission?: SubagentPermissionMode;
 }
 
 /** 一次 create/amend/fill 解析完成、等待审批与启动的执行事实。 */
@@ -184,6 +186,7 @@ export function needsApproval(
 export interface WorkflowSettingsAdjustment {
   subagent_model?: string | null;
   max_concurrency?: number | null;
+  subagent_permission?: SubagentPermissionMode | null;
 }
 
 /**
@@ -213,6 +216,17 @@ export async function applyAdjustment(
     next.meta = { ...next.meta, defaultRoute: route };
     if (adjustment.subagent_model === null) delete next.meta.subagentModel;
     else next.meta.subagentModel = canonicalRoute(route);
+  }
+  if (adjustment.subagent_permission !== undefined) {
+    if (adjustment.subagent_permission === null) {
+      delete next.meta.subagentPermission;
+    } else {
+      const normalized = normalizeSubagentPermissionMode(adjustment.subagent_permission);
+      if (!normalized) {
+        throw new Error(`Invalid subagent_permission: ${String(adjustment.subagent_permission)}`);
+      }
+      next.meta = { ...next.meta, subagentPermission: normalized };
+    }
   }
   return next;
 }

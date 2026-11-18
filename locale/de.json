@@ -7,7 +7,7 @@
   "loading": "Wird geladen…",
   "refresh": "Aktualisieren",
   "session": { "select": "Konversation", "none": "Konversation wählen", "noneTitle": "Konversation auswählen", "noneBody": "Workflow-Verlauf und gespeicherte Definitionen sind auf eine Konversation beschränkt." },
-  "view": { "runs": "Läufe", "saved": "Gespeichert", "timeline": "Zeitachse", "actors": "Akteure", "steps": "Schritte", "events": "Ereignisse", "artifacts": "Artefakte", "source": "Quellcode" },
+  "view": { "runs": "Läufe", "saved": "Gespeichert", "settings": "Einstellungen", "timeline": "Zeitachse", "actors": "Akteure", "steps": "Schritte", "events": "Ereignisse", "artifacts": "Artefakte", "source": "Quellcode" },
   "status": { "running": "Läuft", "waiting": "Wartend", "pending": "Ausstehend", "completed": "Abgeschlossen", "stopped": "Gestoppt", "errored": "Fehlgeschlagen" },
   "a11y": { "runStatus": "Laufstatus: {status}" },
   "runs": { "empty": "Keine Workflow-Läufe", "emptyHint": "Erstellen Sie einen in einer Konversation mit /workflow.", "select": "Lauf auswählen", "selectHint": "Wählen Sie einen Workflow-Lauf aus, um Zeitachse und Aktivität zu prüfen." },
@@ -30,7 +30,7 @@
     "defaultModel": "Sitzungsstandard",
     "noStations": "Dieses Skript hat keine Phasen oder Agentenschritte; prüfen Sie den Quellcode unten.",
     "operation": { "create": "Erstellen", "amend": "Ändern", "fill": "Lücke füllen", "save": "Speichern", "resume": "Fortsetzen", "eval": "Auswerten", "retune": "Neu abstimmen" },
-    "adjust": { "model": "Subagent-Modell", "concurrency": "Parallelität", "decrease": "Parallelität verringern", "increase": "Parallelität erhöhen", "apply": "Anpassung anwenden", "applied": "Anpassung vorgemerkt; wird nach „Einmal erlauben“ auf der nativen Genehmigungskarte wirksam." },
+    "adjust": { "model": "Subagent-Modell", "permission": "Subagent-Berechtigung", "concurrency": "Parallelität", "decrease": "Parallelität verringern", "increase": "Parallelität erhöhen", "apply": "Anpassung anwenden", "applied": "Anpassung vorgemerkt; wird nach „Einmal erlauben“ auf der nativen Genehmigungskarte wirksam." },
     "nativeHint": "Verwenden Sie zum Erlauben oder Ablehnen die native Genehmigungskarte im Chat.",
     "save": { "path": "Speichern unter", "overwrite": "Unter diesem Pfad existiert bereits eine Datei und wird überschrieben.", "hidesGlobal": "Dieser Projekt-Workflow verdeckt den gleichnamigen globalen Workflow.", "hiddenByProject": "Ein Projekt-Workflow mit diesem Namen existiert bereits und verdeckt diese globale Speicherung." }
   },
@@ -41,6 +41,8 @@
     "resume": "Fortsetzen",
     "save": "Speichern",
     "inspector": "Inspektoransichten",
+    "configure": "Lauf & Subagenten konfigurieren",
+    "sandbox": "Sandbox: {mode}",
     "parallelism": "Parallelität",
     "tokens": "Tokens",
     "tools": "Tool-Aufrufe",
@@ -230,6 +232,40 @@
     "toolError": "Tool-Fehler",
     "turn": "Zug",
     "noContent": "(kein Text)"
+  },
+  "settings": {
+    "nav": "Workflows",
+    "title": "Workflow-Einstellungen",
+    "subtitle": "Auslösung, Bestätigung und Sandbox-/Modellvererbung der Hauptsitzung festlegen.",
+    "saved": "Gespeichert",
+    "apply": "Anwenden",
+    "resetInherit": "Hauptsitzung folgen",
+    "trigger": {
+      "title": "Auslösemodus",
+      "description": "Festlegen, wann Workflow-Tools in Konversationen aktiv sind.",
+      "alwaysOn": { "label": "Modell & Befehl", "desc": "Sowohl das Modell als auch /workflow können Workflows starten." },
+      "onDemand": { "label": "Nur per Befehl (/workflow)", "desc": "Tools bleiben inaktiv, bis /workflow in der Konversation ausgeführt wird." },
+      "disabled": { "label": "Nie auslösen", "desc": "/workflow und alle Workflow-Tools deaktivieren." }
+    },
+    "approval": {
+      "title": "Bestätigungsworkflow",
+      "description": "Prüfung vor dem Starten oder Ändern eines Workflows verlangen.",
+      "ask": { "label": "Vor dem Start fragen", "desc": "ZCode-Bestätigungskarte vor der Ausführung anzeigen." },
+      "alwaysAllow": { "label": "Immer erlauben (ohne Rückfrage)", "desc": "Bestätigungsabfragen überspringen und direkt starten." }
+    },
+    "permission": {
+      "title": "Standard-Sandbox-Berechtigung für Subagenten",
+      "description": "Standardmäßig teilen Subagenten Sandbox und Projektverzeichnis der Hauptsitzung.",
+      "inherit": { "label": "Hauptsitzung folgen", "desc": "Aktiven Sandbox-Modus der Hauptsitzung übernehmen." },
+      "read-only": { "label": "Schreibgeschützt", "desc": "Subagenten auf Lesezugriff beschränken." },
+      "workspace-write": { "label": "Arbeitsbereich schreiben", "desc": "Dateibearbeitung im Projektverzeichnis erlauben." },
+      "danger-full-access": { "label": "Vollzugriff", "desc": "Vollen Sandbox-Zugriff gewähren, falls zulässig." }
+    },
+    "model": {
+      "title": "Standard-Subagent-Modell",
+      "description": "Leer lassen, um dynamisch dem Modell der Hauptsitzung zu folgen.",
+      "inherit": "Modell der Hauptsitzung folgen"
+    }
   },
   "errors": { "title": "Anfrage fehlgeschlagen", "default": "Workflow-Anfrage fehlgeschlagen.", "remote": "Der Workflow-Host hat die Anfrage abgelehnt.", "loading": "Die Workflow-Daten konnten nicht geladen werden.", "action": "Die Aktion ist fehlgeschlagen.", "sessionClosedTitle": "Konversation nicht geöffnet", "sessionClosedBody": "Dieser Lauf gehört zu einer geschlossenen Konversation. Öffnen Sie sie, um den Lauf zu laden; der Verlauf bleibt erhalten.", "openSession": "Konversation öffnen" }
 }

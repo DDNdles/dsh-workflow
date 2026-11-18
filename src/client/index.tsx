@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ChevronRight, ExternalLink, Maximize2, Play, RefreshCw, Square, Workflow } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronRight, ExternalLink, Maximize2, Play, RefreshCw, Settings, Square, Workflow } from 'lucide-react';
 import de from '../../locale/de.json' with { type: 'json' };
 import en from '../../locale/en.json' with { type: 'json' };
 import es from '../../locale/es.json' with { type: 'json' };
@@ -16,6 +16,7 @@ import { RemoteCallError, rpc } from './rpc.js';
 import { activateTabKey } from './a11y.js';
 import { RunDetail } from './run-detail.js';
 import { SavedPanel } from './saved.js';
+import { WorkflowSettingsSection, WorkflowSettingsView } from './settings.js';
 import { ZCODE_CSS } from './styles.js';
 import { WorkflowTimeline, normalizeTimelineGraph, statusLabel, timelineRun } from './timeline.js';
 import { WorkflowWhaleAvatar, type WhaleAvatarStatus } from './whale-avatar.js';
@@ -489,10 +490,12 @@ export function WorkflowTurnCard(props: any) {
   const { ctx, sessionId, t } = props;
   const { value, error, refresh } = useWorkflowList(ctx, sessionId);
   const [actionError, setActionError] = useState('');
+  const canApprove = useAccess(props, sessionId, 'approve');
   const canStop = useAccess(props, sessionId, 'stop');
   const canResume = useAccess(props, sessionId, 'resume');
+  const approvals: any[] = value?.approvals ?? [];
   const runs = selectActiveRuns(value?.runs ?? []).filter((run: any) => run.ownedByThisSession !== false).slice(0, 3);
-  if (!runs.length) return null;
+  if (!runs.length && !approvals.length) return null;
   const act = async (runId: string, endpoint: string) => {
     setActionError('');
     try {
@@ -507,6 +510,18 @@ export function WorkflowTurnCard(props: any) {
       {(error || actionError) ? (
         <div className="dwf-error-banner">{actionError || error}</div>
       ) : null}
+      {approvals.map((approval: any) => (
+        <ApprovalCard
+          key={approval.id}
+          approval={approval}
+          t={t}
+          rpc={(endpoint, payload, signal) => rpc(ctx, sessionId, endpoint, payload, signal)}
+          onChanged={refresh}
+          onError={setActionError}
+          disabled={!canApprove}
+          defaultPermission={value?.settings?.defaultSubagentPermission}
+        />
+      ))}
       {runs.map((run: any) => (
         <WorkflowTurnRunCard
           canResume={canResume}
@@ -531,7 +546,10 @@ function WorkflowCenter(props: any) {
   const current = sessionRows.find(row => (row.retainedBy?.mainView ?? 0) > 0)?.id ?? '';
   const [manualSession, setManualSession] = useState('');
   const sessionId = sessionRows.some(row => row.id === manualSession) ? manualSession : current;
-  const [tab, setTab] = useState(() => readStored(CENTER_TAB_KEY) === 'saved' ? 'saved' : 'runs');
+  const [tab, setTab] = useState(() => {
+    const saved = readStored(CENTER_TAB_KEY);
+    return saved === 'saved' || saved === 'settings' ? saved : 'runs';
+  });
   // Selection is tagged with its session so a session switch never applies the old run id
   // to the new session before the remembered run is resolved.
   const [selection, setSelection] = useState<{ sessionId: string; runId: string }>({ sessionId: '', runId: '' });
@@ -545,6 +563,7 @@ function WorkflowCenter(props: any) {
   const canSave = useAccess(props, sessionId, 'save');
   const canRunSaved = useAccess(props, sessionId, 'runSaved');
   const canDelete = useAccess(props, sessionId, 'delete');
+  const canConfigure = useAccess(props, sessionId, 'configureRun');
   useEffect(() => { writeStored(CENTER_TAB_KEY, tab); }, [tab]);
   const selectedRunId = selection.sessionId === sessionId ? selection.runId : lastRunFor(sessionId);
   const selectedRun = (data?.runs ?? []).find((run: any) => run.runId === selectedRunId) ?? data?.runs?.[0];
@@ -577,11 +596,14 @@ function WorkflowCenter(props: any) {
       <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
     </header>
     <div className="dwf-sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="center-live"><span>{selectedRun ? t('a11y.runStatus', { status: statusLabel(selectedRun.status, t) }) : ''}</span></div>
-    <nav className="dwf-tabs" role="tablist" aria-label={t('views')} onKeyDown={event => activateTabKey(event, ['runs', 'saved'], tab, setTab)}>
+    <nav className="dwf-tabs" role="tablist" aria-label={t('views')} onKeyDown={event => activateTabKey(event, ['runs', 'saved', 'settings'], tab, setTab)}>
       <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" tabIndex={tab === 'runs' ? 0 : -1} onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
       <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" tabIndex={tab === 'saved' ? 0 : -1} onClick={() => setTab('saved')}>{t('view.saved')}</button>
+      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-settings" aria-selected={tab === 'settings'} aria-controls="dwf-center-panel-settings" tabIndex={tab === 'settings' ? 0 : -1} onClick={() => setTab('settings')}><Settings size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />{t('view.settings')}</button>
     </nav>
-    {!sessionId
+    {tab === 'settings'
+      ? <div className="dwf-detail" id="dwf-center-panel-settings" role="tabpanel" aria-labelledby="dwf-center-tab-settings" style={{ flex: 1, minHeight: 0 }}><WorkflowSettingsView ctx={ctx} t={t} initialSettings={data?.settings} onUpdated={refresh} /></div>
+      : !sessionId
       ? <div className="dwf-empty"><div><strong>{t('session.noneTitle')}</strong>{t('session.noneBody')}<div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}><select className="dwf-select" value={manualSession} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.select')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id}</option>)}</select></div></div></div>
       : tab === 'runs' ? <div className="dwf-body" id="dwf-center-panel-runs" role="tabpanel" aria-labelledby="dwf-center-tab-runs">
         <aside className="dwf-list"><div className="dwf-section-title">{t('view.runs')}</div>
@@ -591,9 +613,9 @@ function WorkflowCenter(props: any) {
         </aside>
         <section className="dwf-detail">
           {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
-          {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} />)}
+          {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={data?.settings?.defaultSubagentPermission} />)}
           {selectedRun
-            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={selectedOwnerSessionId} />
+            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure && selectedRun.ownedByThisSession !== false }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={selectedOwnerSessionId} />
             : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
           {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
         </section>
@@ -617,6 +639,7 @@ function WorkflowRunTab(props: any) {
   const canAnswer = useAccess(props, sessionId, 'answer');
   const canFill = useAccess(props, sessionId, 'fill');
   const canSave = useAccess(props, sessionId, 'save');
+  const canConfigure = useAccess(props, sessionId, 'configureRun');
   const [panelError, setPanelError] = useState('');
   const call = useCallback(
     (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(props.ctx, sessionId, endpoint, payload, signal),
@@ -627,9 +650,9 @@ function WorkflowRunTab(props: any) {
   if (!sessionId) return <div className="dwf" style={{ padding: 14 }}><div className="dwf-empty"><div><strong>{t('tab.unavailableTitle')}</strong>{t('tab.unavailable')}</div></div></div>;
   return <div className="dwf" style={{ overflow: 'auto', boxSizing: 'border-box' }}>
     {panelError && <div className="dwf-message" data-kind="error" style={{ margin: '10px 14px 0' }}>{panelError}</div>}
-    {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} /></div>)}
+    {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={list?.settings?.defaultSubagentPermission} /></div>)}
     {run
-      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
+      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure && run.ownedByThisSession !== false }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
     {snapshot.error && <div className="dwf-message" data-kind="error" style={{ margin: '8px 14px' }}>{snapshot.error}</div>}
   </div>;
@@ -686,6 +709,28 @@ const css = `
 @media(max-width:760px){.dwf-head{padding:14px}.dwf-tabs{padding-inline:14px}.dwf-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,30%) minmax(0,1fr)}.dwf-list{border-right:0;border-bottom:1px solid var(--dwf-border)}.dwf-detail{padding:14px}.dwf-session{max-width:150px}.dwf-board{flex-direction:column}.dwf-question-actions{flex-wrap:wrap}}
 @media(max-width:520px){.dwf-head{flex-wrap:wrap;gap:8px;align-items:flex-end}.dwf-brand{flex:1 1 100%}.dwf-spacer{display:none}.dwf-session{max-width:none;min-width:0;flex:1 1 calc(100% - 42px)}.dwf-session .dwf-select{width:100%}.dwf-tabs{overflow-x:auto}.dwf-titleline{flex-wrap:wrap}.dwf-kv,.dwf-row-meta,.dwf-terminal,.dwf-message{overflow-wrap:anywhere}.dwf-actions{flex-wrap:wrap}.dwf-artifact-version{flex-wrap:wrap}.dwf-artifact-version .dwf-select{min-width:100%}}
 @media(max-width:520px){.dwf-titleline h2{font-size:15px}.dwf-detail{padding:12px}.dwf-approval-model,.dwf-approval-concurrency{flex-wrap:wrap}.dwf-approval-save-path{flex-direction:column;gap:2px}.dwf-chat-run-head{flex-wrap:wrap}.dwf-chat-card{margin:6px 8px}.dwf-station{font-size:11px}}
+.dwf-turncard-list{display:flex;flex-direction:column;gap:8px;margin:6px 0}
+.dwf-settings{max-width:720px;display:flex;flex-direction:column;gap:12px}
+.dwf-settings-host{height:auto;overflow:visible;background:transparent}
+.dwf-settings-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dwf-settings-head h2{margin:0;font-size:16px;font-weight:650;display:flex;align-items:center;gap:7px}
+.dwf-settings-subtitle{margin:4px 0 0;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));font-size:12px}
+.dwf-settings-group h3{margin:0 0 4px;font-size:13px;font-weight:620;display:flex;align-items:center;gap:6px}
+.dwf-settings-desc{margin:0 0 10px;font-size:12px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
+.dwf-settings-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}
+.dwf-settings-option{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;border:1px solid var(--dwf-border,var(--dsw-alias-border-l2));border-radius:7px;background:var(--dwf-panel,var(--dsw-alias-bg-layer-1));text-align:left;transition:border-color .15s,background .15s}
+.dwf-settings-option:hover:not(:disabled){border-color:var(--dwf-accent,var(--dsw-alias-state-business-primary))}
+.dwf-settings-option.is-active{border-color:var(--dwf-accent,var(--dsw-alias-state-business-primary));background:color-mix(in srgb,var(--dwf-accent,var(--dsw-alias-state-business-primary)) 10%,transparent)}
+.dwf-settings-option-title{font-weight:600;font-size:12px}
+.dwf-settings-option-desc{font-size:11px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));line-height:1.35}
+.dwf-settings-model-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dwf-settings-model-row .dwf-input{flex:1;min-width:200px}
+.dwf-run-config{align-items:flex-end;flex-wrap:wrap}
+.dwf-run-config .dwf-label{min-width:150px;flex:1}
+.dwf-actor-row{display:flex;flex-direction:column;gap:6px}
+.dwf-actor-controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:0 4px 6px}
+.dwf-actor-controls .dwf-input{flex:1;min-width:140px}
+.dwf-actor-controls .dwf-select{width:auto;min-width:140px}
 ` + ZCODE_CSS;
 
 export function apply(ctx: any) {
@@ -732,4 +777,11 @@ export function apply(ctx: any) {
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS, inject: () => ({ t }),
   }, WorkflowTabTitle)));
+  ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'dsh-workflow', order: 25, label: () => t('settings.nav'), locale: NS,
+    inject: () => ({ ctx, t }),
+  }, WorkflowSettingsSection)));
+  ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon', id: 'dsh-workflow', locale: NS,
+  }, ({ size }: any) => <Workflow size={size ?? 16} />)));
 }

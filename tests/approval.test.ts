@@ -639,4 +639,103 @@ describe('host approval bridge', () => {
     await service.approve('parent', secondPayload.id, 'allow');
     await expect(second).resolves.toMatchObject({ ok: true, overwritten: true });
   });
+
+  it('bypasses approval prompts when approvalMode is alwaysAllow and persists settings across reload', async () => {
+    const service = newService();
+    const updated = await service.updateSettings({
+      triggerMode: 'onDemand',
+      approvalMode: 'alwaysAllow',
+      defaultSubagentPermission: 'read-only',
+      defaultSubagentModel: 'provider-a/model-b',
+    });
+    expect(updated).toEqual({
+      triggerMode: 'onDemand',
+      approvalMode: 'alwaysAllow',
+      defaultSubagentPermission: 'read-only',
+      defaultSubagentModel: 'provider-a/model-b',
+    });
+
+    const port = { available: () => true, request: vi.fn(async () => 'rejected' as const) };
+    service.setApprovalPort(port);
+    const prepared = preparedFixture();
+    await expect(service.authorize(parent(), { operation: 'create' }, prepared, new AbortController().signal, {
+      opts: { origin: 'tool', toolName: 'CreateWorkflow', toolCallId: 'call-bypass' },
+    })).resolves.toBe(prepared);
+    expect(port.request).not.toHaveBeenCalled();
+
+    await service.close();
+    const reloaded = new WorkflowService(context(), home);
+    services.push(reloaded);
+    expect(reloaded.getSettings()).toEqual(updated);
+  });
+
+  it('keeps ZCode confirmation active in danger-full-access preset when a panel subscriber is present', async () => {
+    const service = newService();
+    const neverParent = {
+      id: 'parent',
+      options: { provider: 'provider-a', model: 'model-a' },
+      session: {
+        header: { cwd },
+        events: [
+          { type: 'permission/preset', data: { preset: 'danger-full-access' } },
+          { type: 'approval/policy', data: { policy: 'never' } },
+          { type: 'sandbox/mode', data: { mode: 'danger-full-access' } },
+        ],
+      },
+    };
+    const rejectingPort = { available: () => true, request: vi.fn(async () => 'rejected' as const) };
+    service.setApprovalPort(rejectingPort);
+
+    // Without panel subscribers (headless): still fails closed via host approvalPort.
+    await expect(service.authorize(neverParent, { operation: 'create' }, preparedFixture(), new AbortController().signal, {
+      opts: { origin: 'tool', toolName: 'CreateWorkflow', toolCallId: 'call-headless' },
+    })).rejects.toThrow(/declined/i);
+    expect(rejectingPort.request).toHaveBeenCalledOnce();
+
+    // With panel subscriber (chat card / WorkflowCenter): presents confirmation workflow and applies adjustment.
+    service.subscribePanel('peer-1');
+    const pending = service.authorize(neverParent, { operation: 'create' }, preparedFixture(), new AbortController().signal, {
+      opts: { origin: 'tool', toolName: 'CreateWorkflow', toolCallId: 'call-gui' },
+    });
+    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(1));
+    const approval = service.pendingApprovals('parent')[0]!;
+    await service.approve('parent', approval.id, 'allow', undefined, {
+      subagent_permission: 'read-only',
+      subagent_model: 'provider-a/model-b',
+      max_concurrency: 3,
+    });
+    const resolved = await pending;
+    expect(resolved.max).toBe(3);
+    expect(resolved.meta.subagentPermission).toBe('read-only');
+    expect(resolved.meta.subagentModel).toBe('provider-a/model-b');
+  });
+
+  it('enforces triggerMode onDemand and disabled tool gates with /workflow session activation', async () => {
+    const service = newService();
+    const denySpy = vi.fn();
+    const liftSpy = vi.fn();
+    const restrictiveAgent = {
+      id: 'sess-gate',
+      options: { provider: 'provider-a', model: 'model-a' },
+      session: { header: { cwd } },
+      ctx: {
+        tools: {
+          view: () => ({ restrictableNames: new Set(['CreateWorkflow', 'ListWorkflowRuns']) }),
+          restrict: (filter: unknown) => { denySpy(filter); return liftSpy; },
+        },
+      },
+    };
+
+    await service.updateSettings({ triggerMode: 'onDemand' });
+    service.syncSessionToolGate(restrictiveAgent);
+    expect(denySpy).toHaveBeenCalledWith({ deny: ['CreateWorkflow', 'ListWorkflowRuns'] });
+    expect(() => service.assertToolExecutionAllowed(restrictiveAgent, 'CreateWorkflow')).toThrow(/onDemand/);
+
+    service.activateSession('sess-gate');
+    expect(liftSpy).toHaveBeenCalledOnce();
+    expect(() => service.assertToolExecutionAllowed(restrictiveAgent, 'CreateWorkflow')).not.toThrow();
+
+    await service.updateSettings({ triggerMode: 'disabled' });
+    expect(() => service.assertToolExecutionAllowed(restrictiveAgent, 'CreateWorkflow')).toThrow(/disabled/);
+  });
 });

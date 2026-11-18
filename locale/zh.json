@@ -7,7 +7,7 @@
   "loading": "加载中…",
   "refresh": "刷新",
   "session": { "select": "会话", "none": "选择会话", "noneTitle": "选择一个会话", "noneBody": "工作流历史与已保存定义按会话隔离。" },
-  "view": { "runs": "运行", "saved": "已保存", "timeline": "时间线", "actors": "演员", "steps": "步骤", "events": "事件", "artifacts": "产物", "source": "源码" },
+  "view": { "runs": "运行", "saved": "已保存", "settings": "设置", "timeline": "时间线", "actors": "演员", "steps": "步骤", "events": "事件", "artifacts": "产物", "source": "源码" },
   "status": { "running": "运行中", "waiting": "等待中", "pending": "排队中", "completed": "已完成", "stopped": "已停止", "errored": "出错" },
   "a11y": { "runStatus": "运行状态：{status}" },
   "runs": { "empty": "没有工作流运行", "emptyHint": "在会话中用 /workflow 创建一个。", "select": "选择一个运行", "selectHint": "选择一次工作流运行以查看时间线与活动。" },
@@ -30,7 +30,7 @@
     "defaultModel": "会话默认",
     "noStations": "该脚本没有阶段或代理步骤，请审阅下方源码。",
     "operation": { "create": "创建", "amend": "修订", "fill": "补全留白", "save": "保存", "resume": "恢复", "eval": "求值", "retune": "调整并发" },
-    "adjust": { "model": "子代理模型", "concurrency": "并发数", "decrease": "减少并发", "increase": "增加并发", "apply": "应用调整", "applied": "调整已暂存；在原生审批卡点「允许一次」后生效。" },
+    "adjust": { "model": "子代理模型", "permission": "子代理权限", "concurrency": "并发数", "decrease": "减少并发", "increase": "增加并发", "apply": "应用调整", "applied": "调整已暂存；在原生审批卡点「允许一次」后生效。" },
     "nativeHint": "允许或拒绝请使用聊天里的原生审批卡。",
     "save": { "path": "保存到", "overwrite": "该路径已有文件，保存会覆盖它。", "hidesGlobal": "这次保存的项目工作流会遮蔽同名的全局工作流。", "hiddenByProject": "项目里已有同名工作流，它会遮蔽这次保存的全局工作流。" }
   },
@@ -41,6 +41,8 @@
     "resume": "恢复",
     "save": "保存",
     "inspector": "源码与调试视图",
+    "configure": "配置运行与子代理权限/模型",
+    "sandbox": "沙箱：{mode}",
     "parallelism": "并发数",
     "tokens": "tokens",
     "tools": "次工具调用",
@@ -230,6 +232,40 @@
     "toolError": "工具错误",
     "turn": "轮次",
     "noContent": "（无文本）"
+  },
+  "settings": {
+    "nav": "工作流",
+    "title": "工作流设置",
+    "subtitle": "控制工作流触发方式、确认审批流，以及与主会话一致的沙箱与模型策略。",
+    "saved": "已保存",
+    "apply": "应用",
+    "resetInherit": "跟随主会话",
+    "trigger": {
+      "title": "触发方式",
+      "description": "控制在会话中何时启用工作流工具。",
+      "alwaysOn": { "label": "模型可自动触发", "desc": "模型本身与 /workflow 命令均可触发工作流。" },
+      "onDemand": { "label": "必须命令触发（/workflow）", "desc": "在会话中先输入 /workflow 命令后才激活工作流工具。" },
+      "disabled": { "label": "永不触发", "desc": "禁用 /workflow 命令及全部工作流工具。" }
+    },
+    "approval": {
+      "title": "确认工作流",
+      "description": "控制启动或修订工作流前的同意流程。",
+      "ask": { "label": "启动前询问确认", "desc": "每次执行前在聊天和工作流中心展示 ZCode 风格确认卡片。" },
+      "alwaysAllow": { "label": "不询问（始终同意）", "desc": "跳过确认提示，直接同意并启动工作流。" }
+    },
+    "permission": {
+      "title": "默认子代理沙箱权限",
+      "description": "默认情况下工作流与子代理与主会话保持同一项目目录和沙箱权限。",
+      "inherit": { "label": "跟随主会话", "desc": "始终与当前主会话的沙箱和权限模式一致。" },
+      "read-only": { "label": "只读（read-only）", "desc": "限制子代理仅可在项目工作区内只读访问。" },
+      "workspace-write": { "label": "工作区读写（workspace-write）", "desc": "允许子代理在当前项目目录内读写文件。" },
+      "danger-full-access": { "label": "完全权限（danger-full-access）", "desc": "允许子代理使用完全访问沙箱权限。" }
+    },
+    "model": {
+      "title": "默认子代理模型",
+      "description": "留空则默认跟随当前主会话所选模型。",
+      "inherit": "跟随主会话模型"
+    }
   },
   "errors": { "title": "请求失败", "default": "工作流请求失败。", "remote": "工作流宿主拒绝了请求。", "loading": "无法加载工作流数据。", "action": "操作失败。", "sessionClosedTitle": "会话未打开", "sessionClosedBody": "这个运行属于一个尚未打开的会话。打开该会话即可加载；运行历史不会丢失。", "openSession": "打开会话" }
 }

@@ -10,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ export interface RunAccess {
   answer?: boolean;
   fill?: boolean;
   save?: boolean;
+  configure?: boolean;
 }
 
 export interface RunDetailProps {
@@ -262,11 +264,43 @@ export function RunDetail({
   const [saveScope, setSaveScope] = useState<'project' | 'global'>('project');
   const [saveDescription, setSaveDescription] = useState('');
   const [savedLabel, setSavedLabel] = useState('');
+  const [configOpen, setConfigOpen] = useState(false);
+  const [runPermissionDraft, setRunPermissionDraft] = useState<string>('inherit');
+  const [runModelDraft, setRunModelDraft] = useState<string>('');
+  const [runConcurrencyDraft, setRunConcurrencyDraft] = useState<string>('');
+  const [actorDrafts, setActorDrafts] = useState<Record<string, { model: string; permission: string }>>({});
+  const [modelCatalog, setModelCatalog] = useState<string[]>([]);
 
   useEffect(() => {
     setSection(initialSection);
     if (initialSection !== 'timeline') setInspectorOpen(true);
   }, [initialSection, run?.runId]);
+
+  useEffect(() => {
+    setRunPermissionDraft(snapshot?.meta?.subagentPermission ?? 'inherit');
+    setRunModelDraft(snapshot?.subagentModel ?? '');
+    setRunConcurrencyDraft(snapshot?.maxConcurrency !== undefined ? String(snapshot.maxConcurrency) : '');
+  }, [run?.runId, snapshot?.meta?.subagentPermission, snapshot?.subagentModel, snapshot?.maxConcurrency]);
+
+  useEffect(() => {
+    if (!configOpen && section !== 'actors') return;
+    const controller = new AbortController();
+    void rpc('models', {}, controller.signal)
+      .then((providers: unknown) => {
+        if (controller.signal.aborted || !Array.isArray(providers)) return;
+        const list: string[] = [];
+        for (const p of providers as any[]) {
+          const pid = typeof p?.id === 'string' ? p.id : '';
+          for (const m of (Array.isArray(p?.models) ? p.models : [])) {
+            const mid = typeof m?.id === 'string' ? m.id : '';
+            if (pid && mid) list.push(`${pid}/${mid}`);
+          }
+        }
+        setModelCatalog(list);
+      })
+      .catch(() => { /* optional model catalog */ });
+    return () => controller.abort();
+  }, [configOpen, section, rpc]);
 
   const artifacts = useMemo(() => deriveArtifacts(snapshot), [snapshot]);
   const activeArtifact = useMemo(
@@ -304,6 +338,50 @@ export function RunDetail({
     stopReason !== 'superseded' &&
     access?.resume !== false;
   const canSave = access?.save !== false && Boolean(snapshot?.scriptText);
+  const canConfigure = access?.configure !== false && run?.ownedByThisSession !== false;
+  const effectiveSandbox = snapshot?.meta?.effectiveSandboxMode ?? 'workspace-write';
+
+  const handleConfigureRun = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!runId || busyAction) return;
+    setBusyAction('configureRun');
+    setActionError('');
+    try {
+      const concurrencyNum = runConcurrencyDraft.trim() ? Number(runConcurrencyDraft) : undefined;
+      await rpc('configureRun', {
+        runId,
+        subagentPermission: runPermissionDraft,
+        subagentModel: runModelDraft.trim() || null,
+        ...(concurrencyNum !== undefined && Number.isFinite(concurrencyNum) && concurrencyNum >= 1
+          ? { maxConcurrency: concurrencyNum }
+          : {}),
+      });
+      await onChanged?.();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleConfigureActor = async (actorId: string, model: string, permission: string) => {
+    if (!runId || busyAction) return;
+    setBusyAction(`actor:${actorId}`);
+    setActionError('');
+    try {
+      await rpc('configureActor', {
+        runId,
+        actorId,
+        model: model.trim() || null,
+        subagentPermission: permission || 'inherit',
+      });
+      await onChanged?.();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction('');
+    }
+  };
 
   const graph = snapshot?.meta?.graph;
   const resultError = snapshot?.error ?? run?.error;
@@ -462,6 +540,18 @@ export function RunDetail({
             >
               <Code2 size={14} />
             </button>
+            {canConfigure ? (
+              <button
+                aria-expanded={configOpen}
+                className={`dwf-icon-btn ${configOpen ? 'is-active' : ''}`.trim()}
+                data-testid="workflow-run-config-toggle"
+                onClick={() => setConfigOpen((prev) => !prev)}
+                title={t('run.configure')}
+                type="button"
+              >
+                <SlidersHorizontal size={14} />
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -500,6 +590,9 @@ export function RunDetail({
               {t('run.concurrency', { cap: snapshot.maxConcurrency })}
             </span>
           ) : null}
+          <span className="dwf-chip is-muted" data-testid="run-sandbox-badge">
+            {t('run.sandbox', { mode: t(`settings.permission.${effectiveSandbox}.label`) })}
+          </span>
           {snapshot?.possiblyInterrupted ? (
             <span className="dwf-chip is-warn">{t('run.possiblyInterrupted')}</span>
           ) : null}
@@ -610,6 +703,64 @@ export function RunDetail({
               type="button"
             >
               {t('common.cancel')}
+            </button>
+          </form>
+        ) : null}
+
+        {configOpen && canConfigure ? (
+          <form className="dwf-save-inline dwf-run-config" data-testid="workflow-run-config-panel" onSubmit={(e) => void handleConfigureRun(e)}>
+            <label className="dwf-label">
+              <span>{t('approval.adjust.permission')}</span>
+              <select
+                aria-label={t('approval.adjust.permission')}
+                className="dwf-select"
+                value={runPermissionDraft}
+                onChange={(e) => setRunPermissionDraft(e.target.value)}
+              >
+                <option value="inherit">{t('settings.permission.inherit.label')}</option>
+                <option value="read-only">{t('settings.permission.read-only.label')}</option>
+                <option value="workspace-write">{t('settings.permission.workspace-write.label')}</option>
+                <option value="danger-full-access">{t('settings.permission.danger-full-access.label')}</option>
+              </select>
+            </label>
+            <label className="dwf-label">
+              <span>{t('approval.adjust.model')}</span>
+              <input
+                aria-label={t('approval.adjust.model')}
+                className="dwf-input"
+                list="dwf-run-model-list"
+                placeholder={t('approval.defaultModel')}
+                type="text"
+                value={runModelDraft}
+                onChange={(e) => setRunModelDraft(e.target.value)}
+              />
+            </label>
+            <label className="dwf-label" style={{ maxWidth: 110 }}>
+              <span>{t('approval.adjust.concurrency')}</span>
+              <input
+                aria-label={t('approval.adjust.concurrency')}
+                className="dwf-input"
+                min={1}
+                placeholder={String(snapshot?.maxConcurrency ?? '')}
+                type="number"
+                value={runConcurrencyDraft}
+                onChange={(e) => setRunConcurrencyDraft(e.target.value)}
+              />
+            </label>
+            <datalist id="dwf-run-model-list">
+              {modelCatalog.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
+            <button className="dwf-outline-btn" disabled={busyAction === 'configureRun'} type="submit">
+              {t('settings.apply')}
+            </button>
+            <button
+              className="dwf-outline-btn is-ghost"
+              onClick={() => setConfigOpen(false)}
+              type="button"
+            >
+              {t('common.close')}
             </button>
           </form>
         ) : null}
@@ -897,21 +1048,79 @@ export function RunDetail({
                 {actors.map((actor, idx) => {
                   const aid = `${actor.siteId}@${actor.ordinal}`;
                   const label = actor.name ?? aid;
+                  const draft = actorDrafts[aid] ?? {
+                    model: actor.resolvedModel ?? '',
+                    permission: actor.sandboxMode ?? 'inherit',
+                  };
+                  const actorSandbox = actor.effectiveSandboxMode ?? effectiveSandbox;
                   return (
-                    <button
-                      className={`dwf-actor-card ${selectedActor?.id === aid ? 'is-active' : ''}`.trim()}
-                      key={aid}
-                      onClick={() => setSelectedActor({ id: aid, label })}
-                      type="button"
-                    >
-                      <WorkflowWhaleAvatar avatarIndex={idx} name={label} size={18} />
-                      <span className="dwf-actor-card-name">{label}</span>
-                      {actor.resolvedModel ? (
-                        <span className="dwf-actor-card-model dwf-mono">{actor.resolvedModel}</span>
+                    <div className="dwf-actor-row" key={aid}>
+                      <button
+                        className={`dwf-actor-card ${selectedActor?.id === aid ? 'is-active' : ''}`.trim()}
+                        onClick={() => setSelectedActor({ id: aid, label })}
+                        type="button"
+                      >
+                        <WorkflowWhaleAvatar avatarIndex={idx} name={label} size={18} />
+                        <span className="dwf-actor-card-name">{label}</span>
+                        {actor.resolvedModel ? (
+                          <span className="dwf-actor-card-model dwf-mono">{actor.resolvedModel}</span>
+                        ) : null}
+                        <span className="dwf-chip is-muted">
+                          {t(`settings.permission.${actorSandbox}.label`)}
+                        </span>
+                      </button>
+                      {canConfigure ? (
+                        <form
+                          className="dwf-actor-controls"
+                          data-testid={`actor-config-${aid}`}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleConfigureActor(aid, draft.model, draft.permission);
+                          }}
+                        >
+                          <input
+                            aria-label={`${label} ${t('approval.adjust.model')}`}
+                            className="dwf-input"
+                            list="dwf-run-model-list"
+                            placeholder={t('approval.defaultModel')}
+                            type="text"
+                            value={draft.model}
+                            onChange={(e) => setActorDrafts((prev) => ({
+                              ...prev,
+                              [aid]: { ...draft, model: e.target.value },
+                            }))}
+                          />
+                          <select
+                            aria-label={`${label} ${t('approval.adjust.permission')}`}
+                            className="dwf-select"
+                            value={draft.permission}
+                            onChange={(e) => setActorDrafts((prev) => ({
+                              ...prev,
+                              [aid]: { ...draft, permission: e.target.value },
+                            }))}
+                          >
+                            <option value="inherit">{t('settings.permission.inherit.label')}</option>
+                            <option value="read-only">{t('settings.permission.read-only.label')}</option>
+                            <option value="workspace-write">{t('settings.permission.workspace-write.label')}</option>
+                            <option value="danger-full-access">{t('settings.permission.danger-full-access.label')}</option>
+                          </select>
+                          <button
+                            className="dwf-outline-btn"
+                            disabled={busyAction === `actor:${aid}`}
+                            type="submit"
+                          >
+                            {t('settings.apply')}
+                          </button>
+                        </form>
                       ) : null}
-                    </button>
+                    </div>
                   );
                 })}
+                <datalist id="dwf-run-model-list">
+                  {modelCatalog.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
               </div>
             )}
             {selectedActor ? (

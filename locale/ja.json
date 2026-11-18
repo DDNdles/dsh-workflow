@@ -7,7 +7,7 @@
   "loading": "読み込み中…",
   "refresh": "更新",
   "session": { "select": "会話", "none": "会話を選択", "noneTitle": "会話を選択してください", "noneBody": "ワークフロー履歴と保存済み定義は会話ごとに管理されます。" },
-  "view": { "runs": "実行", "saved": "保存済み", "timeline": "タイムライン", "actors": "アクター", "steps": "ステップ", "events": "イベント", "artifacts": "成果物", "source": "ソース" },
+  "view": { "runs": "実行", "saved": "保存済み", "settings": "設定", "timeline": "タイムライン", "actors": "アクター", "steps": "ステップ", "events": "イベント", "artifacts": "成果物", "source": "ソース" },
   "status": { "running": "実行中", "waiting": "待機中", "pending": "保留中", "completed": "完了", "stopped": "停止", "errored": "エラー" },
   "a11y": { "runStatus": "実行ステータス: {status}" },
   "runs": { "empty": "ワークフローの実行はありません", "emptyHint": "会話で /workflow を使って作成できます。", "select": "実行を選択", "selectHint": "タイムラインや詳細を確認するワークフロー実行を選択してください。" },
@@ -30,7 +30,7 @@
     "defaultModel": "セッション既定",
     "noStations": "このスクリプトにはフェーズやエージェントステップがありません。下のソースを確認してください。",
     "operation": { "create": "作成", "amend": "改訂", "fill": "ホールを埋める", "save": "保存", "resume": "再開", "eval": "評価", "retune": "並列数調整" },
-    "adjust": { "model": "サブエージェントモデル", "concurrency": "並列数", "decrease": "並列数を減らす", "increase": "並列数を増やす", "apply": "調整を適用", "applied": "調整を仮反映しました。チャットのネイティブ承認カードで「今回のみ許可」を押すと確定します。" },
+    "adjust": { "model": "サブエージェントモデル", "permission": "サブエージェント権限", "concurrency": "並列数", "decrease": "並列数を減らす", "increase": "並列数を増やす", "apply": "調整を適用", "applied": "調整を仮反映しました。チャットのネイティブ承認カードで「今回のみ許可」を押すと確定します。" },
     "nativeHint": "許可または拒否はチャット内のネイティブ承認カードで行ってください。",
     "save": { "path": "保存先", "overwrite": "このパスには既にファイルが存在し、上書きされます。", "hidesGlobal": "このプロジェクトワークフローは同名のグローバル定義を隠します。", "hiddenByProject": "同名のプロジェクトワークフローが既にあり、このグローバル定義を隠します。" }
   },
@@ -41,6 +41,8 @@
     "resume": "再開",
     "save": "保存",
     "inspector": "インスペクター表示",
+    "configure": "実行とサブエージェントの設定",
+    "sandbox": "サンドボックス: {mode}",
     "parallelism": "並列数",
     "tokens": "トークン",
     "tools": "ツール呼び出し",
@@ -230,6 +232,40 @@
     "toolError": "ツールエラー",
     "turn": "ターン",
     "noContent": "（テキストなし）"
+  },
+  "settings": {
+    "nav": "ワークフロー",
+    "title": "ワークフロー設定",
+    "subtitle": "トリガー方式、承認確認フロー、メインセッションとのサンドボックス/モデル連携を設定します。",
+    "saved": "保存済み",
+    "apply": "適用",
+    "resetInherit": "メインセッションに従う",
+    "trigger": {
+      "title": "トリガー方式",
+      "description": "会話内でワークフローツールを有効にするタイミングを制御します。",
+      "alwaysOn": { "label": "モデルとコマンド", "desc": "モデル自身と /workflow の両方から実行できます。" },
+      "onDemand": { "label": "コマンドのみ (/workflow)", "desc": "会話で /workflow を実行するまでツールを無効にします。" },
+      "disabled": { "label": "常に無効", "desc": "/workflow とすべてのワークフローツールを無効にします。" }
+    },
+    "approval": {
+      "title": "確認ワークフロー",
+      "description": "ワークフローの起動または変更前に確認を求めます。",
+      "ask": { "label": "起動前に確認する", "desc": "実行前に ZCode スタイルの確認カードを表示します。" },
+      "alwaysAllow": { "label": "常に許可（確認しない）", "desc": "確認プロンプトを省略して直接実行します。" }
+    },
+    "permission": {
+      "title": "サブエージェントの既定サンドボックス権限",
+      "description": "既定ではメインセッションと同じプロジェクトディレクトリとサンドボックス権限を継承します。",
+      "inherit": { "label": "メインセッションに従う", "desc": "現在の会話のサンドボックス設定と同期します。" },
+      "read-only": { "label": "読み取り専用", "desc": "プロジェクト内の読み取り専用アクセスに制限します。" },
+      "workspace-write": { "label": "ワークスペース書き込み", "desc": "プロジェクトディレクトリ内のファイル編集を許可します。" },
+      "danger-full-access": { "label": "フルアクセス", "desc": "完全なサンドボックスアクセスを許可します。" }
+    },
+    "model": {
+      "title": "既定のサブエージェントモデル",
+      "description": "空欄の場合は現在のメイン会話モデルに自動で追従します。",
+      "inherit": "メイン会話のモデルに従う"
+    }
   },
   "errors": { "title": "リクエスト失敗", "default": "ワークフローリクエストに失敗しました。", "remote": "ワークフローホストがリクエストを拒否しました。", "loading": "ワークフローデータを読み込めませんでした。", "action": "操作に失敗しました。", "sessionClosedTitle": "会話が開かれていません", "sessionClosedBody": "この実行は閉じた会話に属しています。履歴は保持されており、会話を開くと読み込まれます。", "openSession": "会話を開く" }
 }

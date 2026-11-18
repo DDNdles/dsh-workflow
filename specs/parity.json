@@ -220,7 +220,11 @@
     "reports",
     "approvalPreview",
     "subscribe",
-    "unsubscribe"
+    "unsubscribe",
+    "settings",
+    "updateSettings",
+    "configureRun",
+    "configureActor"
   ],
   "runStatuses": [
     "pending",

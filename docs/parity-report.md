@@ -546,3 +546,17 @@ Run: dwfrun-7822e897-3ddd-4612-bff8-170f2ae0ce1a
   - 同步清理 `tests/saved.test.ts` 无权限软链 `context.skip()` 与 `docs/02-zcode-analysis.md:158` 过期顶层 `spentTokens`。
 - **8 种 UI locale 与真实 `ApprovalService` 全分支**：新增 `de`、`es`、`fr`、`ja`、`pt`、`ru` 共 6 份字典并在客户端注册全部 8 套（`tests/locale.test.ts` 1:1 键检验 + `tests/install-context.test.ts` 整包验证）；`tests/acceptance.test.ts` 新增真实 `ApprovalService` `rejected` 与 `cancelled` fail-closed 验收。
 - **全量校验通过（2026-11-18）**：`node scripts/verify.mjs` exit 0（**21 个测试文件 / 524 passed / 0 skipped**，parity 24 passed，快照 `3cc8ddc3ab3f` / `6003 bytes`）；`node scripts/install-profile.mjs --context` exit 0（10 passed）。
+
+### 4.12 ZCode 风格同意工作流、设置页与主会话沙箱/权限/模型一致性增强（2026-11-18）
+
+- **持久化设置仓储与全球/插件设置页（`src/host/settings.ts`、`src/client/settings.tsx`）**：
+  - 新增 `WorkflowSettingsStore`（存储于 `~/.dsh/dsh-workflow/settings.json`，`:memory:` / 测试目录隔离），持久化 `triggerMode`（`alwaysOn` | `onDemand` | `disabled`）、`approvalMode`（`ask` | `alwaysAllow`）、`defaultSubagentPermission` 与 `defaultSubagentModel`。
+  - 在工作流中心新增 **设置** 标签页，同时通过 `ctx.slots.inject('settings.section' / 'settings.section.icon')` 注册进 DSH 全局设置弹窗，并更新全部 8 套 locale 词典。
+- **ZCode 确认工作流与触发门控（`src/host/index.ts`、`src/host/service.ts`、`src/client/index.tsx`、`src/client/approval.tsx`）**：
+  - `WorkflowTurnCard`（`conversation.chat.turnTail`）直接渲染待处理 `ApprovalCard`（支持启动前调节 `subagent_model`、`subagent_permission`、`max_concurrency`、`allowSession` 与 `refine`）；`ctx.on('approval/request', ..., { prepend: true })` 优先投影确认请求。
+  - `approvalMode: 'alwaysAllow'` 跳过确认提示；`danger-full-access`（`approval: 'never'`）在存在订阅面板的交互 GUI 会话中保留 ZCode 确认卡而非被 `ApprovalService.decide()` 直接拒掉（无订阅面板的 headless CLI 仍按原契约 fail closed）。
+  - `triggerMode: 'onDemand'` 在 `agent/created` 时通过作用域 `agent.ctx.tools.restrict({ deny })` 禁用未激活会话的工作流工具并在 `execute()` 二次守卫，输入 `/workflow` 或从 UI 发起后激活该会话；`'disabled'` 禁用工具并让 `/workflow` 直接返回提示而不调用 `agent.followup`。
+- **主会话沙箱、项目 `cwd` 与模型同步及实时调控（`src/driver/world.ts`、`src/driver/dsh.ts`、`src/client/run-detail.tsx`、`src/host/rpc.ts`）**：
+  - `WorkflowService.resolveRoute` 读取 `parent.model.current()` / `model/selection`（不再滞后于初始 `agent.options`），缺省时优先套用设置中的 `defaultSubagentModel`，并在多 provider 重名时优先当前 provider。
+  - `World`、`DshProgramExecutor` 与 `DshDriver` 对子会话统一下发 `cwd`、`sandbox/mode` 与 `model/selection`（通过 `agent.model.select` / `session.append('sandbox/mode')`），监听主会话 `session/event` 实时跟随，并在 `RunDetail`（含运行级与每个 Actor 控件）及 RPC 扩展 4 个命名端点（`settings`、`updateSettings`、`configureRun`、`configureActor`，共 26 个命名端点）上开放主会话调控子代理权限与模型。
+- **最新全量校验结果（2026-11-18）**：`node scripts/verify.mjs` 退出码 **0**（`build` + 两次 `tsc` + **21 个测试文件 / 535 passed / 0 skipped** + parity 24 passed，契约快照 `5094c03a509d` / `5769 bytes`）；`node scripts/install-profile.mjs --context` 退出码 **0**（**10 passed**）。

@@ -49,7 +49,7 @@ type Json = Record<string, unknown>;
 const RPC_ENDPOINTS = [
   'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
   'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript', 'reports',
-  'approvalPreview', 'subscribe', 'unsubscribe',
+  'approvalPreview', 'subscribe', 'unsubscribe', 'settings', 'updateSettings', 'configureRun', 'configureActor',
 ] as const;
 
 /** ApprovalView 的字段全集（含 Save 的 path/overwrite/shadowing）。 */

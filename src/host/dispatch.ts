@@ -4,7 +4,7 @@
 // `call` 只看见一个端点，所以兼容包装必须在 peer 检查后按 action='dshWorkflow/'+endpoint
 // 再问一次 ctx.remoteAccess，插件内的变更闸门才没有死角。
 
-import type { SaveWorkflowInput, WorkflowApprovalBridge, WorkflowServiceApi } from './service-api.js';
+import type { SaveWorkflowInput, WorkflowApprovalBridge, WorkflowPluginSettings, WorkflowServiceApi } from './service-api.js';
 
 export type { ApprovalPort, HostApprovalOutcome } from './service-api.js';
 
@@ -48,6 +48,10 @@ export interface WorkflowHostService extends WorkflowServiceApi, WorkflowApprova
   cwd(parent: any): Promise<string>;
   close(): void;
   approve(parent: any, id: string, decision: string, feedback?: string, adjustment?: unknown): unknown;
+  getSettings(): WorkflowPluginSettings;
+  activateSession(sessionId: string): void;
+  syncSessionToolGate(agent: any): void;
+  assertToolExecutionAllowed(agent: any, toolName: string): void;
 }
 
 /** 带稳定错误码的业务失败；dispatch 原样透出 code，不再靠文本猜。 */
@@ -60,6 +64,7 @@ export class WorkflowRequestError extends Error {
 
 const MUTATING_ENDPOINTS = new Set([
   'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete',
+  'updateSettings', 'configureRun', 'configureActor',
 ]);
 
 function failure(code: string, message: string, details: Record<string, unknown> = {}): WorkflowRpcResult {
@@ -216,6 +221,7 @@ export async function dispatch(
             saved: { name: input.name, ...(input.scope ? { scope: input.scope } : {}), ...(input.args ? { args: input.args } : {}) },
             ...(input.maxConcurrency !== undefined ? { max_concurrency: input.maxConcurrency } : {}),
             ...(input.model !== undefined ? { subagent_model: input.model } : {}),
+            ...(input.subagentPermission !== undefined ? { subagent_permission: input.subagentPermission } : {}),
           },
           signal,
           { origin: 'ui', toolName: 'CreateWorkflow' },
@@ -234,6 +240,7 @@ export async function dispatch(
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.max_concurrency !== undefined ? { max_concurrency: input.max_concurrency } : {}),
           ...(input.subagent_model !== undefined ? { subagent_model: input.subagent_model } : {}),
+          ...(input.subagent_permission !== undefined ? { subagent_permission: input.subagent_permission } : {}),
         };
         value = await service.amend(
           requireParent(service, input),
@@ -304,6 +311,28 @@ export async function dispatch(
       case 'unsubscribe':
         service.unsubscribePanel(String(input.id));
         value = { unsubscribed: true };
+        break;
+      case 'settings':
+        value = await service.settings();
+        break;
+      case 'updateSettings':
+        value = await service.updateSettings(input);
+        break;
+      case 'configureRun':
+        value = await service.configureRun(requireParent(service, input), {
+          runId: String(input.runId),
+          ...(input.subagentModel !== undefined ? { subagentModel: input.subagentModel } : {}),
+          ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
+          ...(input.subagentPermission !== undefined ? { subagentPermission: input.subagentPermission } : {}),
+        });
+        break;
+      case 'configureActor':
+        value = await service.configureActor(requireParent(service, input), {
+          runId: String(input.runId),
+          actorId: String(input.actorId),
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.subagentPermission !== undefined ? { subagentPermission: input.subagentPermission } : {}),
+        });
         break;
       default:
         throw new WorkflowRequestError('workflow/not-found', `Unknown workflow operation: ${endpoint}`);

@@ -7,7 +7,7 @@
   "loading": "Loading…",
   "refresh": "Refresh",
   "session": { "select": "Conversation", "none": "Choose a conversation", "noneTitle": "Select a conversation", "noneBody": "Workflow history and saved definitions are scoped to a conversation." },
-  "view": { "runs": "Runs", "saved": "Saved", "timeline": "Timeline", "actors": "Actors", "steps": "Steps", "events": "Events", "artifacts": "Artifacts", "source": "Source" },
+  "view": { "runs": "Runs", "saved": "Saved", "settings": "Settings", "timeline": "Timeline", "actors": "Actors", "steps": "Steps", "events": "Events", "artifacts": "Artifacts", "source": "Source" },
   "status": { "running": "Running", "waiting": "Waiting", "pending": "Pending", "completed": "Completed", "stopped": "Stopped", "errored": "Errored" },
   "a11y": { "runStatus": "Run status: {status}" },
   "runs": { "empty": "No workflow runs", "emptyHint": "Create one from a conversation with /workflow.", "select": "Choose a run", "selectHint": "Select a workflow run to inspect its timeline and activity." },
@@ -30,7 +30,7 @@
     "defaultModel": "Session default",
     "noStations": "This script has no phases or agent steps; review the source below.",
     "operation": { "create": "Create", "amend": "Amend", "fill": "Fill hole", "save": "Save", "resume": "Resume", "eval": "Evaluate", "retune": "Retune" },
-    "adjust": { "model": "Subagent model", "concurrency": "Parallelism", "decrease": "Decrease parallelism", "increase": "Increase parallelism", "apply": "Apply adjustment", "applied": "Adjustment staged; it applies after Allow once on the native approval card." },
+    "adjust": { "model": "Subagent model", "permission": "Subagent permission", "concurrency": "Parallelism", "decrease": "Decrease parallelism", "increase": "Increase parallelism", "apply": "Apply adjustment", "applied": "Adjustment staged; it applies after Allow once on the native approval card." },
     "nativeHint": "Use the native approval card in chat to allow or reject.",
     "save": { "path": "Save to", "overwrite": "A file already exists at this path and will be overwritten.", "hidesGlobal": "This project workflow hides the same-named global workflow.", "hiddenByProject": "A project workflow with this name already exists and hides this global save." }
   },
@@ -41,6 +41,8 @@
     "resume": "Resume",
     "save": "Save",
     "inspector": "Inspector views",
+    "configure": "Configure run & subagents",
+    "sandbox": "Sandbox: {mode}",
     "parallelism": "Parallelism",
     "tokens": "tokens",
     "tools": "tool calls",
@@ -230,6 +232,40 @@
     "toolError": "Tool error",
     "turn": "Turn",
     "noContent": "(no text)"
+  },
+  "settings": {
+    "nav": "Workflows",
+    "title": "Workflow Settings",
+    "subtitle": "Control how workflows trigger, request confirmation, and inherit main session sandbox & models.",
+    "saved": "Saved",
+    "apply": "Apply",
+    "resetInherit": "Inherit main session",
+    "trigger": {
+      "title": "Trigger mode",
+      "description": "Control when workflow tools are active in conversations.",
+      "alwaysOn": { "label": "Auto & command", "desc": "Both the model and /workflow can trigger workflows." },
+      "onDemand": { "label": "Command only (/workflow)", "desc": "Workflow tools remain inactive until you run /workflow in the conversation." },
+      "disabled": { "label": "Never trigger", "desc": "Disable /workflow and all workflow tools." }
+    },
+    "approval": {
+      "title": "Confirmation workflow",
+      "description": "Require review before running or modifying a workflow.",
+      "ask": { "label": "Ask before launch", "desc": "Show ZCode confirmation workflow before executing." },
+      "alwaysAllow": { "label": "Always allow (no prompt)", "desc": "Skip confirmation prompts and launch workflows directly." }
+    },
+    "permission": {
+      "title": "Default subagent sandbox permission",
+      "description": "By default, subagents share the main session sandbox and project directory.",
+      "inherit": { "label": "Follow main session", "desc": "Always mirror the active conversation sandbox mode." },
+      "read-only": { "label": "Read-only", "desc": "Restrict subagents to read-only workspace access." },
+      "workspace-write": { "label": "Workspace write", "desc": "Allow subagents to edit files inside the project directory." },
+      "danger-full-access": { "label": "Full access", "desc": "Allow full sandbox access when permitted by the host." }
+    },
+    "model": {
+      "title": "Default subagent model",
+      "description": "Leave empty to follow the main conversation model dynamically.",
+      "inherit": "Follow main conversation model"
+    }
   },
   "errors": { "title": "Request failed", "default": "Workflow request failed.", "remote": "The workflow host rejected the request.", "loading": "The workflow data could not be loaded.", "action": "The action failed.", "sessionClosedTitle": "Conversation not open", "sessionClosedBody": "This run belongs to a conversation that is not open. Open it to load the run; its history is kept.", "openSession": "Open conversation" }
 }

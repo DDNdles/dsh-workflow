@@ -115,9 +115,9 @@ node scripts/verify-profile.mjs --profile desktop
 
 #### Web 与 Desktop 界面
 
-- **工作流中心（`main` + `sidebar.panellist`）**：按会话隔离的**运行**与**已保存**视图，支持参数声明表单编辑器（`args-form.ts`）、不可解析文件提示、项目遮蔽标记与关联运行历史。
-- **会话集成（`conversation.chat.turnTail` 与 `conversation.approval.detail`）**：在对话轮次末尾呈现活动运行进度卡，并在 dsh 原生审批卡内通过 `approvalPreview` 投影阶段拓扑图、留白信息及可暂存的 `subagent_model` / `max_concurrency` 调整控件。
-- **右侧运行详情标签页（`sidebar.right.pane.tab`）**：支持横向时间线与阶段清单（Spine）双视图切换，涵盖演员与冷/热转录、步骤、事件、产物（版本切换、Markdown 内联正文、图表/表格/指标/看板、文件下载）、源码、待答提问与留白编辑器，并在应用重启或切换会话时从 SQLite 与 `localStorage` 自动恢复。
+- **工作流中心（`main` + `sidebar.panellist`）与系统设置**：按会话隔离的**运行**、**已保存**与全局**设置**（`WorkflowSettingsView`，同时通过 `settings.section` + `settings.section.icon` 挂载至 DSH 全局设置页）视图，支持参数声明表单编辑器（`args-form.ts`）、触发方式（`alwaysOn` / `onDemand` / `disabled`）、确认模式（`ask` / `alwaysAllow`）、默认子代理沙箱权限与默认子代理模型配置。
+- **会话集成（`conversation.chat.turnTail` 与 `conversation.approval.detail`）**：在对话轮次末尾直接渲染 ZCode 风格工作流确认卡（`ApprovalCard`，支持启动前调整 `subagent_model` / `subagent_permission` / `max_concurrency`）与活动运行进度卡，并在 dsh 原生审批卡内通过 `ctx.on('approval/request', ..., { prepend: true })` 投影富详情。
+- **右侧运行详情标签页（`sidebar.right.pane.tab`）**：支持横向时间线与阶段清单（Spine）双视图切换，支持主会话实时调节运行与单个子代理的沙箱权限（`inherit` / `read-only` / `workspace-write` / `danger-full-access`）、模型与并发（`configureRun` / `configureActor`），并涵盖演员转录、步骤、事件、产物、源码、待答提问与留白编辑器。
 
 #### 与官方 Agent Team 的关系
 
@@ -150,7 +150,9 @@ flowchart TD
 - **独立服务边界**：插件挂载独立 RPC 服务 `dshWorkflow`（`TypertRemoteService`），不占用 `ctx.workflowEngine`，从而与 dsh 原生 `@deepseek-ai/dsh-workflow` / `dsh-workflow-ptc` 共存且互不冲突。
 - **确定性编译与重放**：依托固定版本的 ZCode `3.18.2`（`@zcode/dynamic-workflow`、`@zcode/dynamic-workflow-runtime`）执行编译与静态站点分析；`files.*`、`git.*`、`world.run` 与子代理 ask 边界同步写入 SQLite（`WAL` + `synchronous=FULL`），支持 `ResumeWorkflowRun` 与 `AmendWorkflow` 零 token 缓存复用。
 - **子代理驱动与容量治理**：`DshDriver` 兼容 rc.3 扁平与 rc.1 嵌套 `startActivation` 契约，支持 `sendMessage` 复用常驻子代理 slot（通过可变 `actor.current` 绑定每轮 schema），在引擎结算后写入 `messageBoundary`，并对 429/瞬时故障、20 分钟停滞与 `ACTIVATION_LIMIT_REACHED`（250ms–8s 退避）做完整治理，结算时释放全部激活句柄。
-- **审批桥接与 RPC 鉴权**：工具审批通过 `ctx.approval.request` 接入原生瀑布流与审计（无 answerer 时 fail closed），在插件内通过 `hostPending` 同步到工作流中心和原生审批详情插槽，仅向 dsh 返回四个官方结果值；`WorkflowRpcService` 暴露 22 个命名 `@Remote` 端点（含 `approvalPreview` 及兼容 `call` 包装），逐端点校验 `remoteAccess.decide` 与变更权限。
+- **确认设置、触发门控与审批桥接**：`WorkflowSettingsStore`（`~/.dsh/dsh-workflow/settings.json`）持久化 `triggerMode`（`alwaysOn` | `onDemand` | `disabled`）、`approvalMode`（`ask` | `alwaysAllow`）、`defaultSubagentPermission` 与 `defaultSubagentModel`。当处于 `'ask'` 模式时，工具审批接入原生瀑布流与面板确认工作流（无界面 headless 的 `approval: 'never'` 保持 fail closed；有界面订阅面板在 `danger-full-access` 预设下仍展示 ZCode 确认卡）。
+- **主会话沙箱、`cwd` 与模型一致性**：`World`、`DshProgramExecutor` 与 `DshDriver` 子代理会话继承并同步主会话的项目目录 `cwd`、`sandbox/mode` / `permission/preset` 与 `agent.model.current()` 实时所选模型，并监听主会话事件及 `configureRun` / `configureActor` 动态同步到常驻子会话。
+- **RPC 鉴权与端点**：`WorkflowRpcService` 暴露 26 个命名 `@Remote` 端点（含 `settings`、`updateSettings`、`configureRun`、`configureActor`、`approvalPreview` 及兼容 `call` 包装），逐端点校验 `remoteAccess.decide` 与变更权限。
 
 ### 源码地图
 
@@ -228,7 +230,7 @@ flowchart TD
 
 ### 当前验收基线与已知未验收范围
 
-仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 524 passed / 0 skipped**，契约快照 `3cc8ddc3ab3f`）及 `node scripts/install-profile.mjs --context`（`10 passed`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖真实 `ApprovalService` 瀑布流（含允许、拒绝与取消 fail-closed 分支）、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析、8 套完整 UI locale（`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`）与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；`danger-full-access` 下 `approval: 'never'` 按契约 fail closed 拒绝工具审批）。当前状态**不得称为“完整复刻”**。
+仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 535 passed / 0 skipped**，契约快照 `5094c03a509d`）及 `node scripts/install-profile.mjs --context`（`10 passed`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖真实 `ApprovalService` 瀑布流（含允许、拒绝与取消 fail-closed 分支）、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析、8 套完整 UI locale（`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`）与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；headless CLI 的 `danger-full-access` 因 `approval: 'never'` 保持 fail closed 拒绝，而在订阅了 GUI 确认面板的交互会话中改为呈现 ZCode 风格确认工作流）。当前状态**不得称为“完整复刻”**。
 
 以下范围**尚未验收**（或受宿主边界约束）：
 

@@ -143,4 +143,24 @@ export class WorkflowRpcService extends TypertRemoteService {
   async unsubscribe(payload: Payload, signal: AbortSignal) {
     return this.invoke('unsubscribe', payload, signal);
   }
+
+  @Remote
+  async settings(payload: Payload, signal: AbortSignal) {
+    return this.invoke('settings', payload, signal);
+  }
+
+  @Remote
+  async updateSettings(payload: Payload, signal: AbortSignal) {
+    return this.invoke('updateSettings', payload, signal);
+  }
+
+  @Remote
+  async configureRun(payload: Payload, signal: AbortSignal) {
+    return this.invoke('configureRun', payload, signal);
+  }
+
+  @Remote
+  async configureActor(payload: Payload, signal: AbortSignal) {
+    return this.invoke('configureActor', payload, signal);
+  }
 }

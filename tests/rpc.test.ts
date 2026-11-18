@@ -14,7 +14,8 @@ afterEach(async () => {
 const NAMED_ENDPOINTS = [
   'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
   'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript',
-  'reports', 'approvalPreview', 'subscribe', 'unsubscribe',
+  'reports', 'approvalPreview', 'subscribe', 'unsubscribe', 'settings', 'updateSettings',
+  'configureRun', 'configureActor',
 ];
 
 async function fixture(overrides: { decide?: (request: any) => any } = {}) {
@@ -116,6 +117,14 @@ function fakeService(overrides: Partial<WorkflowHostService> = {}) {
     setApprovalPort: vi.fn(),
     hasPanelSubscribers: vi.fn(() => false),
     presentApprovalRequest: vi.fn(async () => 'unavailable'),
+    getSettings: vi.fn(() => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '' })),
+    settings: vi.fn(async () => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '' })),
+    updateSettings: vi.fn(async (patch: any) => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '', ...patch })),
+    configureRun: vi.fn(async () => ({ runId: 'run-1' })),
+    configureActor: vi.fn(async () => ({ runId: 'run-1' })),
+    activateSession: vi.fn(),
+    syncSessionToolGate: vi.fn(),
+    assertToolExecutionAllowed: vi.fn(),
     ...overrides,
   } as unknown as WorkflowHostService;
   return service;
@@ -261,13 +270,35 @@ describe('workflow RPC dispatch', () => {
 
   it('requires an answer-capable peer for every mutating endpoint', async () => {
     const signal = new AbortController().signal;
-    for (const endpoint of ['approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete']) {
+    for (const endpoint of ['approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete', 'updateSettings', 'configureRun', 'configureActor']) {
       const service = fakeService();
       const response = await dispatch(allowAccess, service, endpoint, { sessionId: 'parent' }, signal, {
         principal: { kind: 'owner' }, interactions: 'none',
       });
       expect(response, endpoint).toMatchObject({ ok: false, error: { code: 'workflow/unauthorized' } });
     }
+  });
+
+  it('dispatches settings, updateSettings, configureRun and configureActor', async () => {
+    const service = fakeService();
+    const signal = new AbortController().signal;
+
+    await expect(dispatch(allowAccess, service, 'settings', {}, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true, value: { triggerMode: 'alwaysOn', approvalMode: 'ask' } });
+
+    await expect(dispatch(allowAccess, service, 'updateSettings', { triggerMode: 'onDemand', approvalMode: 'alwaysAllow' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true, value: { triggerMode: 'onDemand', approvalMode: 'alwaysAllow' } });
+    expect(service.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ triggerMode: 'onDemand', approvalMode: 'alwaysAllow' }));
+
+    await dispatch(allowAccess, service, 'configureRun', { sessionId: 'parent', runId: 'run-1', subagentPermission: 'read-only', maxConcurrency: 4 }, signal, ownerPeer);
+    expect(service.configureRun).toHaveBeenCalledWith({ id: 'parent' }, expect.objectContaining({
+      runId: 'run-1', subagentPermission: 'read-only', maxConcurrency: 4,
+    }));
+
+    await dispatch(allowAccess, service, 'configureActor', { sessionId: 'parent', runId: 'run-1', actorId: 'actor@1', model: 'provider-b/model-b', subagentPermission: 'workspace-write' }, signal, ownerPeer);
+    expect(service.configureActor).toHaveBeenCalledWith({ id: 'parent' }, expect.objectContaining({
+      runId: 'run-1', actorId: 'actor@1', model: 'provider-b/model-b', subagentPermission: 'workspace-write',
+    }));
   });
 
   it('reads through a closed conversation but refuses to write to it', async () => {

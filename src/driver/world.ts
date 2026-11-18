@@ -16,6 +16,7 @@ import {
   type WorldReadOp,
 } from '@zcode/dynamic-workflow';
 import type { ProgramExecutor } from '../runtime/managed.js';
+import { resolveSessionSandboxMode, type SandboxMode } from '../host/settings.js';
 
 /**
  * `files.read` / `World.file` 的默认读取上限：64 MiB。
@@ -423,9 +424,18 @@ function armAbortTimeout(parentSignal: AbortSignal, timeoutMs: number, message: 
 }
 
 export class DshProgramExecutor implements ProgramExecutor {
-  constructor(readonly ctx: any, readonly parent: any, readonly cwd: string) {}
+  private sandboxMode?: SandboxMode;
+  constructor(readonly ctx: any, readonly parent: any, readonly cwd: string, sandboxMode?: SandboxMode) {
+    this.sandboxMode = sandboxMode;
+  }
+  setSandboxMode(mode?: SandboxMode): void {
+    this.sandboxMode = mode;
+  }
   async value(program: string, bindings: any[], signal: AbortSignal, timeoutMs: number | null = null) {
-    const policy = this.ctx.sandboxPolicy.resolve({ session: this.parent.session });
+    const policy = this.ctx.sandboxPolicy.resolve({
+      session: this.parent?.session,
+      ...(this.sandboxMode !== undefined ? { mode: this.sandboxMode } : {}),
+    });
     const spec = this.ctx.ptcRuntime.resolve({ program, bindings, cwd: this.cwd, signal, timeoutMs, sandboxPolicy: policy });
     const result = await this.ctx.ptcRuntime.run(spec);
     if (result.error) throw new Error(`Managed process ${result.error.kind}: ${result.error.message ?? JSON.stringify(result.error)}`);
@@ -441,8 +451,26 @@ export class World {
   private readonly located = new Map<string, string>();
   /** 工作区根的 realpath（macOS 的 `/tmp` → `/private/tmp` 一类软链必须只归一一次）。 */
   private rootPromise: Promise<string> | undefined;
+  private sandboxMode?: SandboxMode;
 
-  constructor(readonly ctx: any, readonly parent: any, readonly cwd: string, readonly artifactRoot: string, readonly signal: AbortSignal) {}
+  constructor(
+    readonly ctx: any,
+    readonly parent: any,
+    readonly cwd: string,
+    readonly artifactRoot: string,
+    readonly signal: AbortSignal,
+    sandboxMode?: SandboxMode,
+  ) {
+    this.sandboxMode = sandboxMode;
+  }
+
+  setSandboxMode(mode?: SandboxMode): void {
+    this.sandboxMode = mode;
+  }
+
+  getSandboxMode(): SandboxMode {
+    return this.sandboxMode ?? resolveSessionSandboxMode(this.ctx, this.parent);
+  }
 
   private async workspaceRoot(): Promise<string> {
     return (this.rootPromise ??= fs.realpath(this.cwd));
@@ -512,7 +540,10 @@ export class World {
   private async resolveConfined(command: string, argv: string[], signal: AbortSignal): Promise<string[]> {
     const executable = await this.ctx.subprocess.resolveExecutable(command, undefined, signal);
     const resolved = [executable, ...argv];
-    const policy = this.ctx.sandboxPolicy.resolve({ session: this.parent.session });
+    const policy = this.ctx.sandboxPolicy.resolve({
+      session: this.parent?.session,
+      ...(this.sandboxMode !== undefined ? { mode: this.sandboxMode } : {}),
+    });
     return policy.mode === 'danger-full-access'
       ? resolved
       : (await this.ctx.sandbox.confine(resolved, policy, signal)).argv;

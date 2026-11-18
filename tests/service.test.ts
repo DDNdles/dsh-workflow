@@ -814,4 +814,98 @@ describe('read and control surfaces', () => {
     await expect(service.snippet(parent(), { code: 'return 1;', timeoutMs: 600_001 }, new AbortController().signal)).rejects.toThrow('between 1000 and 600000');
     await expect(service.snippet(parent(), { code: 'return 1;', timeoutMs: 1500.5 }, new AbortController().signal)).rejects.toThrow('integer');
   });
+
+  it('inherits live parent.model.current(), respects defaultSubagentModel, and disambiguates by parent provider', async () => {
+    const multiCtx = {
+      agents: { get: () => undefined },
+      workingDirectory: { get: () => cwd, ensure: async () => cwd },
+      llm: {
+        listProviders: () => [
+          { id: 'provider-a', name: 'Provider A' },
+          { id: 'provider-b', name: 'Provider B' },
+        ],
+        listModels: async (pid: string) => pid === 'provider-a'
+          ? [{ id: 'shared-model', name: 'Shared' }, { id: 'only-a', name: 'Only A' }]
+          : [{ id: 'shared-model', name: 'Shared' }, { id: 'only-b', name: 'Only B' }],
+      },
+      logger: { warn: () => {} },
+    };
+    const service = new WorkflowService(multiCtx, home);
+    services.push(service);
+
+    const switchedParent = {
+      id: 'parent',
+      options: { provider: 'provider-a', model: 'only-a' },
+      model: { current: () => ({ provider: 'provider-b', model: 'shared-model', reasoningEffort: 'high' }) },
+      session: { header: { cwd } },
+    };
+
+    // Inherits switched model.current() instead of stale agent.options.
+    await expect(service.resolveRoute(undefined, switchedParent)).resolves.toEqual({
+      provider: 'provider-b',
+      model: 'shared-model',
+      reasoningEffort: 'high',
+    });
+
+    // Disambiguates bare model name across providers using parent's active provider.
+    await expect(service.resolveRoute('shared-model', switchedParent)).resolves.toEqual({
+      provider: 'provider-b',
+      model: 'shared-model',
+    });
+
+    // Honors configured defaultSubagentModel in settings when subagent_model is omitted.
+    await service.updateSettings({ defaultSubagentModel: 'provider-a/only-a' });
+    await expect(service.resolveRoute(undefined, switchedParent)).resolves.toEqual({
+      provider: 'provider-a',
+      model: 'only-a',
+    });
+  });
+
+  it('allows the main session to configure run & actor permissions and models', async () => {
+    const ctx = {
+      agents: { get: () => undefined },
+      workingDirectory: { get: () => cwd, ensure: async () => cwd },
+      llm: {
+        listProviders: () => [{ id: 'provider-a', name: 'Provider A' }],
+        listModels: async () => [{ id: 'model-a', name: 'Model A' }, { id: 'model-b', name: 'Model B' }],
+      },
+      logger: { warn: () => {} },
+    };
+    const service = new WorkflowService(ctx, home);
+    services.push(service);
+
+    const run = runRecord({ runId: 'run-config', status: 'completed' });
+    service.journal.createRun(run);
+    service.journal.setMetadata('run-config', {
+      graph: {}, modelBindings: {}, defaultRoute: { provider: 'provider-a', model: 'model-a' }, createdAt: 1,
+    });
+    service.journal.putActor({
+      runId: 'run-config', siteId: 'actor#1', ordinal: 1, name: 'Worker', sessionId: 'dwfa-worker-1', resolvedModel: 'provider-a/model-a',
+      persona: { name: 'Worker' },
+    });
+
+    const p = parent();
+    const afterRunConfig = await service.configureRun(p, {
+      runId: 'run-config',
+      subagentPermission: 'read-only',
+      subagentModel: 'provider-a/model-b',
+      maxConcurrency: 5,
+    });
+    expect(afterRunConfig.meta.subagentPermission).toBe('read-only');
+    expect(afterRunConfig.meta.effectiveSandboxMode).toBe('read-only');
+    expect(afterRunConfig.subagentModel).toBe('provider-a/model-b');
+    expect(afterRunConfig.maxConcurrency).toBe(5);
+    expect(afterRunConfig.actors[0]?.resolvedModel).toBe('provider-a/model-b');
+    expect(afterRunConfig.actors[0]?.effectiveSandboxMode).toBe('read-only');
+
+    const afterActorConfig = await service.configureActor(p, {
+      runId: 'run-config',
+      actorId: 'actor#1@1',
+      model: 'provider-a/model-a',
+      subagentPermission: 'danger-full-access',
+    });
+    expect(afterActorConfig.actors[0]?.resolvedModel).toBe('provider-a/model-a');
+    expect(afterActorConfig.actors[0]?.sandboxMode).toBe('danger-full-access');
+    expect(afterActorConfig.actors[0]?.effectiveSandboxMode).toBe('danger-full-access');
+  });
 });

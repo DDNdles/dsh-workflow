@@ -13,6 +13,7 @@ import { WorkflowRunPhaseList } from '../src/client/spine.js';
 import { WorkflowArtifactIndex, WorkflowArtifactRow, WorkflowArtifactStrip, ArtifactSheetGlyph } from '../src/client/artifacts-ui.js';
 import { ArtifactContentView, ArtifactView, MarkdownText, applyArtifactItems, artifactTextContent, collectReportItems, isMarkdownArtifact, normalizeReportResponse, parseArtifactSpec } from '../src/client/artifacts.js';
 import { nodeStatusLabel, RunDetail } from '../src/client/run-detail.js';
+import { WorkflowSettingsSection, WorkflowSettingsView } from '../src/client/settings.js';
 import { HoleList } from '../src/client/holes.js';
 import { QuestionList } from '../src/client/questions.js';
 import { ActorTranscript } from '../src/client/transcript.js';
@@ -88,7 +89,7 @@ describe('Harness client activation', () => {
     const { fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle } = fixture();
     await vi.waitFor(() => expect(fiber.state).toBe(2));
     expect(tabs.register).toHaveBeenCalledOnce();
-    expect(registrations.size).toBe(6);
+    expect(registrations.size).toBe(8);
     expect(registrations.has('main:dsh-workflow')).toBe(true);
     expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(true);
     expect(registrations.has('conversation.chat.turnTail:dsh-workflow-active-runs')).toBe(true);
@@ -96,6 +97,8 @@ describe('Harness client activation', () => {
     expect(registrations.get('conversation.approval.detail:dsh-workflow-approval-detail')?.definition.priority).toBe(-1);
     expect(registrations.has('sidebar.right.pane.tab:dsh-workflow-run')).toBe(true);
     expect(registrations.has('sidebar.right.pane.tab.title:dsh-workflow-run')).toBe(true);
+    expect(registrations.has('settings.section:dsh-workflow')).toBe(true);
+    expect(registrations.has('settings.section.icon:dsh-workflow')).toBe(true);
     expect(appendStyle).toHaveBeenCalledOnce();
     const styleSheet = (appendStyle.mock.calls as unknown as Array<[{ textContent?: string }]>)[0]?.[0]?.textContent;
     expect(styleSheet).toContain(':where(.dwf button,');
@@ -1144,5 +1147,82 @@ describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
     }));
     expect(resultHtml).toContain('<h5 class="dwf-md-heading">Log</h5>');
     expect(resultHtml).toContain('<li>Entry 1</li>');
+  });
+});
+
+describe('Workflow settings view, permission adjustment & run controls', () => {
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key);
+
+  it('renders trigger, approval, permission and model controls in WorkflowSettingsView & SettingsSection', () => {
+    const html = renderToStaticMarkup(React.createElement(WorkflowSettingsSection, {
+      ctx: { get: () => undefined, connection: { rpc: { call: async () => ({ ok: true, value: {} }) } } },
+      t,
+    }));
+    expect(html).toContain('data-testid="workflow-settings-view"');
+    expect(html).toContain('data-testid="workflow-setting-trigger"');
+    expect(html).toContain('data-testid="trigger-mode-alwaysOn"');
+    expect(html).toContain('data-testid="trigger-mode-onDemand"');
+    expect(html).toContain('data-testid="trigger-mode-disabled"');
+    expect(html).toContain('data-testid="workflow-setting-approval"');
+    expect(html).toContain('data-testid="approval-mode-ask"');
+    expect(html).toContain('data-testid="approval-mode-alwaysAllow"');
+    expect(html).toContain('data-testid="workflow-setting-permission"');
+    expect(html).toContain('data-testid="workflow-setting-model"');
+    expect(html).toContain('dwf-settings-host');
+  });
+
+  it('renders subagent permission control on ApprovalCard and includes subagent_permission in adjustment', () => {
+    const approval = {
+      id: 'app-perm',
+      createdAt: 1,
+      operation: 'create',
+      name: 'Perm Workflow',
+      script: 'return 1;',
+      holes: [],
+      maxConcurrency: 2,
+      defaultConcurrency: 2,
+      adjustable_settings: { subagent_model: true, concurrency_ceiling: 4 },
+      allowAlways: 'session',
+    };
+    const html = renderToStaticMarkup(React.createElement(ApprovalCard, {
+      approval,
+      t,
+      rpc: async () => ({}),
+      defaultPermission: 'read-only',
+    }));
+    expect(html).toContain('data-testid="approval-permission-control"');
+    expect(html).toContain('approval.adjust.permission');
+    expect(approvalAdjustment(approval, { concurrency: 2, model: '' })).toBeUndefined();
+    expect(approvalAdjustment(approval, { concurrency: 2, model: '', permission: 'read-only' })).toEqual({
+      subagent_permission: 'read-only',
+    });
+  });
+
+  it('renders run sandbox badge, configure toggle, and per-actor model/permission controls', () => {
+    const snapshot = {
+      runId: 'dwfrun-cfg',
+      status: 'running',
+      maxConcurrency: 3,
+      subagentModel: 'prov-a/model-1',
+      actors: [
+        { siteId: 'a#1', ordinal: 1, name: 'Reviewer', resolvedModel: 'prov-a/model-1', sandboxMode: 'read-only', effectiveSandboxMode: 'read-only' },
+      ],
+      nodes: [],
+      events: [],
+      questions: [],
+      holes: [],
+      meta: { graph: {}, createdAt: 1, subagentPermission: 'read-only', effectiveSandboxMode: 'read-only' },
+    };
+    const html = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-cfg', label: 'Config Test', status: 'running', ownedByThisSession: true },
+      snapshot,
+      initialSection: 'actors',
+      t,
+      rpc: async () => ({}),
+    }));
+    expect(html).toContain('data-testid="run-sandbox-badge"');
+    expect(html).toContain('data-testid="workflow-run-config-toggle"');
+    expect(html).toContain('data-testid="actor-config-a#1@1"');
+    expect(html).toContain('settings.permission.read-only.label');
   });
 });

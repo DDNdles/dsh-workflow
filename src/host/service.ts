@@ -32,9 +32,24 @@ import {
   countNodeStatuses, deriveLabel, holesForApproval, projectSubagents, rebuildHoles,
   toolSnapshot as projectToolSnapshot, uiSnapshot as projectUiSnapshot, indexEvents, type SnapshotService,
 } from './snapshot.js';
+import {
+  WORKFLOW_TOOL_NAMES,
+} from './tool-contracts.js';
+import {
+  WorkflowSettingsStore,
+  isSessionApprovalPolicyNever,
+  normalizeSubagentPermissionMode,
+  resolveEffectiveSandboxMode,
+  resolveSessionModelRoute,
+  resolveSessionSandboxMode,
+  type SessionModelRoute,
+  type SubagentPermissionMode,
+  type WorkflowPluginSettings,
+  type WorkflowPluginSettingsPatch,
+} from './settings.js';
 import type {
-  ApprovalHoleView, ApprovalPort, ApprovalPortRequest, ApprovalView, CreateWorkflowInput, CreateWorkflowOutput,
-  HostApprovalOutcome, WorkflowApprovalBridge,
+  ApprovalHoleView, ApprovalPort, ApprovalPortRequest, ApprovalView, ConfigureActorInput, ConfigureRunInput,
+  CreateWorkflowInput, CreateWorkflowOutput, HostApprovalOutcome, WorkflowApprovalBridge,
   EvalWorkflowSnippetInput, EvalWorkflowSnippetOutput, FillWorkflowHoleInput, GetWorkflowRunOutput,
   ListWorkflowRunsInput, ListWorkflowRunsOutput, ResolveWorkflowQuestionOutput, ResumeWorkflowRunOutput,
   RunStatusName, RunStopReasonName, SaveWorkflowInput, SaveWorkflowOutput, ServiceCallOptions,
@@ -85,6 +100,8 @@ interface Running {
   compilation: Compilation;
   controller: AbortController;
   driver: DshDriver;
+  world: World;
+  executor: DshProgramExecutor;
   done: Promise<unknown>;
   parent: Host;
 }
@@ -213,11 +230,14 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
    * 在 `finally` 里删除。
    */
   readonly approvalPreviews = new Map<string, { owner: string; payload: ApprovalView; entry: HostPending }>();
+  readonly settingsStore: WorkflowSettingsStore;
   readonly defaultConcurrency: number;
   private change: PromiseWithResolvers<void> = Promise.withResolvers<void>();
   private closed = false;
   /** 每个 owner 只收敛一次（同一插件实例可能服务多个会话）。 */
   private readonly reconciledOwners = new Set<string>();
+  private readonly activatedSessions = new Set<string>();
+  private readonly sessionRestrictionDisposers = new Map<string, () => void>();
   private approvalPort?: ApprovalPort;
   private readonly fillQueues = new Map<string, Promise<unknown>>();
   private readonly rejectedFills = new Map<string, string>();
@@ -226,11 +246,123 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     this.backend = new NativeActorBackend(ctx);
     this.journal = new SqliteJournal(path.join(home, 'dsh-workflow', 'journal.sqlite'));
     this.saved = new SavedWorkflows(home);
+    this.settingsStore = new WorkflowSettingsStore(path.join(home, 'dsh-workflow'));
     this.defaultConcurrency = resolveWorkflowDefaultConcurrency();
   }
 
   setApprovalPort(port?: ApprovalPort): void {
     this.approvalPort = port;
+  }
+
+  getSettings(): WorkflowPluginSettings {
+    return this.settingsStore.get();
+  }
+
+  async settings(): Promise<WorkflowPluginSettings> {
+    return this.settingsStore.get();
+  }
+
+  async updateSettings(patch: WorkflowPluginSettingsPatch): Promise<WorkflowPluginSettings> {
+    const previous = this.settingsStore.get();
+    const next = this.settingsStore.update(patch);
+    if (previous.triggerMode !== next.triggerMode) {
+      this.syncAllSessionToolGates();
+    }
+    this.publish();
+    return next;
+  }
+
+  isSessionActivated(sessionId: string): boolean {
+    if (!sessionId) return false;
+    if (this.activatedSessions.has(sessionId)) return true;
+    try {
+      if (this.journal.listRuns(sessionId).length > 0) {
+        this.activatedSessions.add(sessionId);
+        return true;
+      }
+    } catch { /* ignore when journal closed */ }
+    return false;
+  }
+
+  activateSession(sessionId: string): void {
+    if (!sessionId) return;
+    this.activatedSessions.add(sessionId);
+    const disposer = this.sessionRestrictionDisposers.get(sessionId);
+    if (disposer !== undefined) {
+      this.sessionRestrictionDisposers.delete(sessionId);
+      try { disposer(); } catch { /* ignore */ }
+    }
+  }
+
+  syncSessionToolGate(agent: Host): void {
+    const sessionId = typeof agent?.id === 'string' ? agent.id : '';
+    if (!sessionId || sessionId.startsWith('dwfa-')) return;
+    const triggerMode = this.settingsStore.get().triggerMode;
+    const shouldRestrict = triggerMode === 'disabled'
+      || (triggerMode === 'onDemand' && !this.isSessionActivated(sessionId));
+    const existing = this.sessionRestrictionDisposers.get(sessionId);
+    if (!shouldRestrict) {
+      if (existing !== undefined) {
+        this.sessionRestrictionDisposers.delete(sessionId);
+        try { existing(); } catch { /* ignore */ }
+      }
+      return;
+    }
+    if (existing !== undefined) return;
+    const tools = agent?.ctx?.tools;
+    if (typeof tools?.restrict !== 'function') return;
+    try {
+      let known: Set<string> | undefined;
+      try {
+        const view = tools.view?.(agent.ctx);
+        const names = view?.restrictableNames;
+        if (names instanceof Set) known = names as Set<string>;
+        else if (Array.isArray(names)) known = new Set(names as string[]);
+      } catch { known = undefined; }
+      const deny = known
+        ? WORKFLOW_TOOL_NAMES.filter(name => known!.has(name))
+        : [...WORKFLOW_TOOL_NAMES];
+      if (deny.length === 0) return;
+      const disposer = tools.restrict({ deny });
+      if (typeof disposer === 'function') {
+        this.sessionRestrictionDisposers.set(sessionId, disposer);
+      }
+    } catch {
+      // Tools may not be globally registered yet or agent ctx is minimal; execute() still enforces triggerMode.
+    }
+  }
+
+  syncAllSessionToolGates(): void {
+    const mode = this.settingsStore.get().triggerMode;
+    if (mode === 'alwaysOn') {
+      for (const [id, disposer] of [...this.sessionRestrictionDisposers.entries()]) {
+        this.sessionRestrictionDisposers.delete(id);
+        try { disposer(); } catch { /* ignore */ }
+      }
+      return;
+    }
+    const agents = (() => {
+      try {
+        if (typeof this.ctx?.agents?.list === 'function') return this.ctx.agents.list();
+        if (typeof this.ctx?.agents?.values === 'function') return [...this.ctx.agents.values()];
+      } catch { /* ignore */ }
+      return [];
+    })();
+    for (const agent of agents) {
+      this.syncSessionToolGate(agent);
+    }
+  }
+
+  assertToolExecutionAllowed(agent: Host, toolName: string): void {
+    const sessionId = typeof agent?.id === 'string' ? agent.id : '';
+    if (sessionId.startsWith('dwfa-')) return;
+    const triggerMode = this.settingsStore.get().triggerMode;
+    if (triggerMode === 'disabled') {
+      throw new Error(`Workflow tools are currently disabled in Workflow Settings (triggerMode: disabled). Change Trigger Mode in Settings to use ${toolName}.`);
+    }
+    if (triggerMode === 'onDemand' && !this.isSessionActivated(sessionId)) {
+      throw new Error(`Workflow tools require /workflow command activation in this session (triggerMode: onDemand). Ask the user to run /workflow <instructions> first, or change Trigger Mode to alwaysOn in Workflow Settings.`);
+    }
   }
 
   changed() {
@@ -339,13 +471,27 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   }
 
   async resolveRoute(value: string | undefined, parent: Host): Promise<WorkflowRoute> {
+    const parentRoute = resolveSessionModelRoute(parent);
     if (!value) {
+      const configuredDefault = this.settingsStore.get().defaultSubagentModel?.trim();
+      if (configuredDefault) {
+        try {
+          return await this.resolveExplicitRoute(configuredDefault, parentRoute);
+        } catch (error) {
+          if (!parentRoute.provider || !parentRoute.model) throw error;
+          this.ctx?.logger?.warn?.(`Configured defaultSubagentModel "${configuredDefault}" is unavailable; inheriting parent model: ${messageOf(error)}`);
+        }
+      }
       return {
-        provider: parent.options?.provider ?? '',
-        model: parent.options?.model ?? '',
-        ...(parent.options?.reasoningEffort ? { reasoningEffort: parent.options.reasoningEffort } : {}),
+        provider: parentRoute.provider,
+        model: parentRoute.model,
+        ...(parentRoute.reasoningEffort ? { reasoningEffort: parentRoute.reasoningEffort } : {}),
       };
     }
+    return await this.resolveExplicitRoute(value, parentRoute);
+  }
+
+  private async resolveExplicitRoute(value: string, parentRoute: SessionModelRoute): Promise<WorkflowRoute> {
     const [selection, reasoningEffort] = value.split('$');
     const candidates: WorkflowRoute[] = [];
     for (const provider of await this.models()) {
@@ -355,8 +501,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         }
       }
     }
-    if (candidates.length !== 1) throw new Error(`Model ${value} is ${candidates.length ? 'ambiguous' : 'unavailable'}`);
-    return candidates[0]!;
+    if (candidates.length === 1) return candidates[0]!;
+    if (candidates.length > 1 && parentRoute.provider) {
+      const sameProvider = candidates.filter(candidate => candidate.provider === parentRoute.provider);
+      if (sameProvider.length === 1) return sameProvider[0]!;
+    }
+    throw new Error(`Model ${value} is ${candidates.length ? 'ambiguous' : 'unavailable'}`);
   }
 
   /**
@@ -543,6 +693,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const agent = typeof parent === 'string' ? this.parent(parent) : parent;
     const owner = typeof parent === 'string' ? parent : agent.id;
     const operation = (input?.operation ?? 'create') as ApprovalOperation;
+    if (this.settingsStore.get().approvalMode === 'alwaysAllow') return prepared;
     const policy = options.policy ?? needsApproval(operation, input, options.run, owner);
     if (!policy.ask) return prepared;
     if (policy.allowAlways === 'session' && this.sessionAllowed.has(sessionKey(owner, operation))) return prepared;
@@ -581,7 +732,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       ...(options.extras?.shadowing === undefined ? {} : { shadowing: options.extras.shadowing }),
     });
     const origin = options.opts?.origin ?? 'tool';
-    if (origin === 'tool' && this.approvalPort?.available() === true) {
+    // DSH's danger-full-access preset sets approval/policy='never', which makes ApprovalService.decide()
+    // immediately return 'rejected' before dispatching approval/request. When an interactive panel/turn card
+    // is subscribed, keep ZCode's confirmation card active via the in-memory approvals bridge instead.
+    const usePanelBypassForNeverPolicy =
+      this.hasPanelSubscribers() && isSessionApprovalPolicyNever(this.ctx, agent);
+    if (origin === 'tool' && this.approvalPort?.available() === true && !usePanelBypassForNeverPolicy) {
       const toolName = options.opts?.toolName ?? operation;
       const key = hostPendingKey(owner, toolName, options.opts?.toolCallId);
       const entry: HostPending = { key, owner, operation, payload, prepared, parent: agent, signal };
@@ -835,6 +991,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const options = normalizeOptions(opts);
     signal?.throwIfAborted?.();
     this.reconcile(parent);
+    if (options.origin === 'ui' && typeof parent?.id === 'string') {
+      this.activateSession(parent.id);
+    }
     const source = await this.resolveSource(parent, input);
     const draftName = input.name?.trim() || draftNameFromScript(source.script) || 'workflow';
     let draftPath: string | undefined;
@@ -861,6 +1020,11 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     if (source.sourcePath !== undefined) prepared.meta.source = source.sourcePath;
     if (source.bodyLineOffset !== undefined) prepared.meta.scriptLineOffset = source.bodyLineOffset;
     if (input.subagent_model !== undefined) prepared.meta.subagentModel = routeString(prepared.meta.defaultRoute);
+    if (input.subagent_permission !== undefined) {
+      const perm = normalizeSubagentPermissionMode(input.subagent_permission);
+      if (!perm) throw new Error(`Invalid subagent_permission: ${String(input.subagent_permission)}`);
+      prepared.meta.subagentPermission = perm;
+    }
     if (!confirmed) {
       prepared = await this.authorize(parent, { operation: 'create', input }, prepared, signal, {
         policy: needsApproval('create', input, undefined, parent.id),
@@ -1097,9 +1261,17 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   private async performAmend(parent: Host, input: any, signal: AbortSignal, options: ServiceCallOptions): Promise<CreateWorkflowOutput> {
     this.reconcile(parent);
+    if (options.origin === 'ui' && typeof parent?.id === 'string') {
+      this.activateSession(parent.id);
+    }
     let previous = this.runForProject(parent, input.run_id);
     let live = this.active.get(input.run_id);
-    const retuneOnly = input.script === undefined && input.path === undefined && input.subagent_model === undefined && input.name === undefined && input.max_concurrency !== undefined;
+    const retuneOnly = input.script === undefined
+      && input.path === undefined
+      && input.subagent_model === undefined
+      && input.subagent_permission === undefined
+      && input.name === undefined
+      && input.max_concurrency !== undefined;
     if (retuneOnly && live) {
       const next = input.max_concurrency === null ? this.defaultConcurrency : Math.max(1, Math.trunc(input.max_concurrency));
       const previousMax = previous.caps.maxConcurrency;
@@ -1136,7 +1308,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       sourcePath = read.absolutePath;
       bodyLineOffset = read.bodyLineOffset;
       const sameBytes = createHash('sha256').update(script).digest('hex') === previous.scriptHash;
-      if (sameBytes && input.max_concurrency === undefined && input.subagent_model === undefined) {
+      if (sameBytes && input.max_concurrency === undefined && input.subagent_model === undefined && input.subagent_permission === undefined) {
         return { ok: false, diagnostics: [], response: `script_unchanged: ${describeScriptPath(cwd, sourcePath)} holds the same bytes as run ${input.run_id}; nothing was amended.` };
       }
     } else if (input.script !== undefined) {
@@ -1192,6 +1364,15 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     if (nextModel === undefined) prepared.meta.subagentModel = oldMeta?.subagentModel;
     else if (nextModel === null) delete prepared.meta.subagentModel;
     else prepared.meta.subagentModel = routeString(prepared.meta.defaultRoute);
+    if (input.subagent_permission === undefined) {
+      if (oldMeta?.subagentPermission !== undefined) prepared.meta.subagentPermission = oldMeta.subagentPermission;
+    } else if (input.subagent_permission === null) {
+      delete prepared.meta.subagentPermission;
+    } else {
+      const perm = normalizeSubagentPermissionMode(input.subagent_permission);
+      if (!perm) throw new Error(`Invalid subagent_permission: ${String(input.subagent_permission)}`);
+      prepared.meta.subagentPermission = perm;
+    }
     const previousBindings = canonicalBindings(oldMeta);
     const nextBindings = { ...prepared.modelBindings };
     const defaultBinding = routeString(prepared.meta.defaultRoute);
@@ -1235,7 +1416,14 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     if (this.closed) throw new Error('Workflow service is closed');
     const cwd = await this.cwd(parent);
     const controller = new AbortController();
-    const world = new World(this.ctx, parent, cwd, path.join(this.home, 'dsh-workflow', 'artifacts'), controller.signal);
+    const effectiveSandboxMode = resolveEffectiveSandboxMode(
+      this.ctx,
+      parent,
+      prepared.meta.subagentPermission,
+      this.settingsStore.get().defaultSubagentPermission,
+    );
+    const world = new World(this.ctx, parent, cwd, path.join(this.home, 'dsh-workflow', 'artifacts'), controller.signal, effectiveSandboxMode);
+    const executor = new DshProgramExecutor(this.ctx, parent, cwd, effectiveSandboxMode);
     // 留白通知的事实表：官方载荷带 type/prompt/draftPath/line 与前后阶段（transcript-and-notifications）。
     const holeSites = (() => {
       try { return collectSites(createWorkflowProgram(prepared.compilation.script)).holes; }
@@ -1276,7 +1464,16 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       } else if (event.type === 'ask-finished') {
         this.withdrawQuestions(id, event.instance);
       }
-    }, (ask: any, question: string, signal: AbortSignal, context?: string) => this.escalate(parent, id, ask, question, signal, context), prepared.meta.defaultRoute as unknown as Record<string, string>, prepared.meta.modelBindings);
+    }, (ask: any, question: string, signal: AbortSignal, context?: string) => this.escalate(parent, id, ask, question, signal, context),
+      prepared.meta.defaultRoute as unknown as Record<string, string>,
+      prepared.meta.modelBindings,
+      {
+        subagentPermission: prepared.meta.subagentPermission ?? 'inherit',
+        getDefaultPermission: () => this.settingsStore.get().defaultSubagentPermission,
+        hasExplicitDefaultModel: Boolean(prepared.meta.subagentModel),
+        onSandboxChange: mode => executor.setSandboxMode(mode),
+      },
+    );
     const phases = collectPhaseNames(prepared.compilation.analysis.flow);
     const launch = {
       inputId: toolCallId ?? id,
@@ -1292,7 +1489,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       ...(toolCallId === undefined ? {} : { toolCallId }),
       ...(predecessor === undefined ? {} : { resumedFrom: predecessor, inheritedTokens: this.journal.getRun(predecessor)?.spentTokens ?? 0 }),
       ...(cache === undefined ? {} : { importedCache: cache }),
-      launch, signal: controller.signal, executor: new DshProgramExecutor(this.ctx, parent, cwd), makeDriver: createDriver,
+      launch, signal: controller.signal, executor, makeDriver: createDriver,
     });
     this.journal.setMetadata(id, prepared.meta);
     const driver = managed.driver as DshDriver;
@@ -1311,7 +1508,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       this.active.delete(id); this.publish();
       this.ctx.logger?.warn?.(`Workflow ${id}: ${String(error)}`);
     });
-    this.active.set(id, { engine: managed.engine, compilation: prepared.compilation, controller, driver, done, parent });
+    this.active.set(id, { engine: managed.engine, compilation: prepared.compilation, controller, driver, world, executor, done, parent });
     this.publish();
     return { runId: id };
   }
@@ -1333,6 +1530,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   async resume(parent: Host, runId: string, signal: AbortSignal, opts?: ServiceCallOptions | boolean): Promise<ResumeWorkflowRunOutput> {
     const options = normalizeOptions(opts);
     this.reconcile(parent);
+    if (options.origin === 'ui' && typeof parent?.id === 'string') {
+      this.activateSession(parent.id);
+    }
     const run = this.runForProject(parent, runId);
     if (run.supersededBy !== undefined || run.stopReason === 'superseded') {
       throw new Error(`workflow_run_superseded: run ${runId} was stopped by an AmendWorkflow and superseded${run.supersededBy === undefined ? '' : ` by ${run.supersededBy}`}. Read or amend the successor instead of resuming this run.`);
@@ -1536,11 +1736,147 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return this.toolSnapshot(owner, id);
   }
 
+  async configureRun(parent: Host, input: ConfigureRunInput): Promise<UiSnapshot> {
+    this.reconcile(parent);
+    const run = this.runForProject(parent, input.runId);
+    const meta = this.metaForRunSync(run) ?? await this.rebuildMeta(parent, run);
+    const nextMeta: WorkflowMeta = { ...meta, modelBindings: { ...meta.modelBindings } };
+    const active = this.active.get(run.runId);
+
+    if (input.maxConcurrency !== undefined) {
+      const nextMax = input.maxConcurrency === null
+        ? this.defaultConcurrency
+        : Math.max(1, Math.trunc(Number(input.maxConcurrency)));
+      if (!Number.isFinite(nextMax) || nextMax < 1) throw new Error('Invalid concurrency');
+      active?.engine.setMaxConcurrency(nextMax);
+      this.journal.updateRunCaps(run.runId, { ...run.caps, maxConcurrency: nextMax });
+    }
+
+    if (input.subagentModel !== undefined) {
+      const requested = typeof input.subagentModel === 'string' && input.subagentModel.trim() !== ''
+        ? input.subagentModel.trim()
+        : undefined;
+      const route = await this.resolveRoute(requested, parent);
+      nextMeta.defaultRoute = route;
+      if (requested === undefined) delete nextMeta.subagentModel;
+      else nextMeta.subagentModel = routeString(route);
+      if (active) {
+        active.driver.setDefaultRoute(route as unknown as Record<string, string>, requested !== undefined);
+      } else {
+        const canonical = routeString(route);
+        for (const actor of this.journal.listActors(run.runId, { withPersona: true })) {
+          const refKey = `${actor.siteId}@${actor.ordinal}`;
+          if ((actor.persona as any)?.model) continue;
+          const prev = this.journal.actorState<Record<string, unknown>>(run.runId, refKey);
+          if (prev) {
+            this.journal.setActorState(run.runId, refKey, {
+              ...prev,
+              route,
+              ...(canonical === undefined ? {} : { resolvedModel: canonical }),
+            });
+          }
+          this.journal.putActor({
+            ...actor,
+            ...(canonical === undefined ? {} : { resolvedModel: canonical }),
+          });
+        }
+      }
+    }
+
+    if (input.subagentPermission !== undefined) {
+      if (input.subagentPermission === null || input.subagentPermission === 'inherit') {
+        if (input.subagentPermission === null) delete nextMeta.subagentPermission;
+        else nextMeta.subagentPermission = 'inherit';
+      } else {
+        const perm = normalizeSubagentPermissionMode(input.subagentPermission);
+        if (!perm) throw new Error(`Invalid subagentPermission: ${String(input.subagentPermission)}`);
+        nextMeta.subagentPermission = perm;
+      }
+      const effective = resolveEffectiveSandboxMode(
+        this.ctx,
+        parent,
+        nextMeta.subagentPermission,
+        this.settingsStore.get().defaultSubagentPermission,
+      );
+      active?.world.setSandboxMode(effective);
+      active?.executor.setSandboxMode(effective);
+      active?.driver.setSubagentPermission(nextMeta.subagentPermission ?? 'inherit');
+    }
+
+    this.journal.setMetadata(run.runId, nextMeta);
+    this.publish();
+    return this.uiSnapshot(parent, run.runId);
+  }
+
+  async configureActor(parent: Host, input: ConfigureActorInput): Promise<UiSnapshot> {
+    this.reconcile(parent);
+    const run = this.runForProject(parent, input.runId);
+    const actor = this.journal.listActors(run.runId, { withPersona: true }).find(
+      candidate => candidate.sessionId === input.actorId
+        || `${candidate.siteId}@${candidate.ordinal}` === input.actorId
+        || candidate.name === input.actorId,
+    );
+    if (!actor) throw new Error(`Unknown workflow actor: ${input.actorId}`);
+    const meta = this.metaForRunSync(run) ?? await this.rebuildMeta(parent, run);
+
+    let route: WorkflowRoute | undefined;
+    let resolvedModel: string | undefined;
+    if (input.model !== undefined) {
+      const requested = typeof input.model === 'string' && input.model.trim() !== ''
+        ? input.model.trim()
+        : undefined;
+      route = requested === undefined
+        ? (meta.defaultRoute ?? await this.resolveRoute(undefined, parent))
+        : await this.resolveRoute(requested, parent);
+      resolvedModel = routeString(route);
+    }
+
+    let sandboxMode: SubagentPermissionMode | undefined;
+    if (input.subagentPermission !== undefined) {
+      if (input.subagentPermission === null) {
+        sandboxMode = 'inherit';
+      } else {
+        const perm = normalizeSubagentPermissionMode(input.subagentPermission);
+        if (!perm) throw new Error(`Invalid subagentPermission: ${String(input.subagentPermission)}`);
+        sandboxMode = perm;
+      }
+    }
+
+    const active = this.active.get(run.runId);
+    if (active) {
+      active.driver.configureActor(input.actorId, {
+        ...(route !== undefined ? { route: route as unknown as Record<string, string>, resolvedModel } : {}),
+        ...(sandboxMode !== undefined ? { sandboxMode } : {}),
+      });
+    } else {
+      const refKey = `${actor.siteId}@${actor.ordinal}`;
+      const prev = this.journal.actorState<Record<string, unknown>>(run.runId, refKey) ?? {
+        id: actor.sessionId ?? refKey,
+        ref: { siteId: actor.siteId, ordinal: actor.ordinal },
+        persona: actor.persona ?? {},
+      };
+      this.journal.setActorState(run.runId, refKey, {
+        ...prev,
+        ...(route !== undefined ? { route, resolvedModel } : {}),
+        ...(sandboxMode !== undefined ? { sandboxMode } : {}),
+      });
+      this.journal.putActor({
+        ...actor,
+        ...(resolvedModel !== undefined ? { resolvedModel } : {}),
+      });
+    }
+
+    this.publish();
+    return this.uiSnapshot(parent, run.runId);
+  }
+
   private snapshotSource(): SnapshotService {
     return {
       journal: this.journal,
       active: this.active as unknown as SnapshotService['active'],
       defaultConcurrency: this.defaultConcurrency,
+      ctx: this.ctx,
+      getDefaultPermission: () => this.settingsStore.get().defaultSubagentPermission,
       cwdOf: parent => this.cwdOf(parent),
       sessionIdOf: parent => (typeof parent === 'string' ? parent : (parent as Host)?.id ?? ''),
       liveQuestions: runId => this.liveQuestions(runId),
@@ -1613,7 +1949,13 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         ...(last === undefined ? {} : { lastEvent: { type: last.event.type, at: last.timeCreated ?? 0 } }),
       };
     });
-    return { cursor: this.sequence(), runs: uiRows, approvals: this.pendingApprovals(owner), ...(truncated ? { truncated: true } : {}) };
+    return {
+      cursor: this.sequence(),
+      runs: uiRows,
+      approvals: this.pendingApprovals(owner),
+      settings: this.settingsStore.get(),
+      ...(truncated ? { truncated: true } : {}),
+    };
   }
 
   async reportItems(parent: Host, runId: string, artifactId: string) {
@@ -1737,11 +2079,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     try {
       const compiled = compile(script);
       const cwd = await this.cwd(parent);
-      const world = new World(this.ctx, parent, cwd, path.join(this.home, 'dsh-workflow', 'artifacts'), combined);
+      const sandboxMode = resolveSessionSandboxMode(this.ctx, parent);
+      const world = new World(this.ctx, parent, cwd, path.join(this.home, 'dsh-workflow', 'artifacts'), combined, sandboxMode);
       const managed = startManagedRun({
         compilation: compiled, runId: evalRunId, scriptText: script, scriptHash: compiled.hash,
         caps: { maxConcurrency: 1 }, cwd, parentSessionId: parent.id, signal: combined,
-        executor: new DshProgramExecutor(this.ctx, parent, cwd),
+        executor: new DshProgramExecutor(this.ctx, parent, cwd, sandboxMode),
         makeDriver: () => ({
           journal: transient,
           emit: () => {},
@@ -1916,6 +2259,11 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     this.hostPending.clear();
     this.approvalPreviews.clear();
     this.rejectedFills.clear();
+    for (const disposer of this.sessionRestrictionDisposers.values()) {
+      try { disposer(); } catch { /* ignore */ }
+    }
+    this.sessionRestrictionDisposers.clear();
+    this.activatedSessions.clear();
     for (const question of [...this.questions.values()]) question.reject(new Error('Workflow plugin unloaded'));
     this.questions.clear();
     for (const run of this.active.values()) run.controller.abort('interrupted');

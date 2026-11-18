@@ -878,4 +878,139 @@ describe('DSH managed transport interruption', () => {
     expect(record?.stopReason).toBe('interrupted');
     expect(record?.failure?.code).toBe('Interrupted');
   });
+
+  it('syncs cwd, sandbox/mode, and model/selection from main session and live run/actor controls', async () => {
+    const createdListeners: ((payload: any) => unknown)[] = [];
+    const sessionEventListeners: ((session: any, event: any) => unknown)[] = [];
+    const cwdSets: { id: string; dir: string }[] = [];
+    const childEvents: any[] = [];
+    const childSelects: any[] = [];
+    const parentSession = {
+      id: 'parent-session',
+      header: { id: 'parent-session', cwd: '/project/root', delegationDepth: 0 },
+      events: [{ type: 'sandbox/mode', data: { mode: 'read-only' } }] as any[],
+    };
+    const parent: any = {
+      id: 'parent-session',
+      options: { provider: 'prov-a', model: 'model-1' },
+      session: parentSession,
+      model: { current: () => ({ provider: 'prov-a', model: 'model-1' }) },
+    };
+    const ctx: any = {
+      on: vi.fn((name: string, listener: (...args: any[]) => unknown) => {
+        if (name === 'agent/created') createdListeners.push(listener);
+        if (name === 'session/event') sessionEventListeners.push(listener);
+        return () => {};
+      }),
+      logger: { warn: vi.fn(), info: vi.fn() },
+      workingDirectory: {
+        get: (target: any) => target?.session?.header?.cwd,
+        set: vi.fn(async (agent: any, dir: string) => {
+          cwdSets.push({ id: agent.id, dir });
+          if (agent?.session?.header) agent.session.header.cwd = dir;
+        }),
+      },
+      sandboxPolicy: {
+        overrideOf: (session: any) => {
+          const ev = [...(session?.events ?? [])].reverse().find((e: any) => e.type === 'sandbox/mode');
+          return ev?.data?.mode;
+        },
+        resolve: ({ session, mode }: any) => ({ mode: mode ?? 'workspace-write', sessionId: session?.id }),
+      },
+      sandbox: { confine: vi.fn(async (argv: string[]) => ({ argv })) },
+      subprocess: { resolveExecutable: vi.fn(), spawn: vi.fn() },
+      fs: {},
+      sessionPersistence: { stat: vi.fn(async () => undefined), flush: async () => undefined },
+      sessionQuery: { observeSession: async () => ({ events: [], [Symbol.dispose]() {} }) },
+      subagents: {
+        resolveMaxDepth: () => 1,
+        startActivation: vi.fn(async () => ({ result: Promise.resolve({ stopReason: 'completed' }) })),
+        drainChildren: vi.fn(async () => undefined),
+      },
+      workflowStallAfterMs: 60_000,
+    };
+
+    const { World } = await import('../src/driver/world.js');
+    const { SqliteJournal } = await import('../src/journal/sqlite.js');
+    const world = new World(ctx, parent, '/project/root', '/tmp/artifacts', new AbortController().signal, 'read-only');
+    const journal = new SqliteJournal(':memory:');
+    journal.createRun({
+      runId: 'run-sync',
+      parentSessionId: 'parent-session',
+      cwd: '/project/root',
+      caps: { maxConcurrency: 2 },
+      spentTokens: 0,
+      status: 'running',
+      scriptText: 'return 1;',
+      scriptHash: 'h',
+      args: {},
+    });
+    const sink: any = {
+      askTurnStarted: vi.fn(), askTurnEnded: vi.fn(), askStats: vi.fn(),
+      askFailed: vi.fn(), askWaiting: vi.fn(), askExecuting: vi.fn(), askProgress: vi.fn(),
+      askSubmitAttempted: vi.fn(), runStalled: vi.fn(),
+    };
+    const driver = new DshDriver(
+      ctx,
+      parent,
+      'run-sync',
+      journal as any,
+      sink,
+      world,
+      new NativeActorBackend(ctx),
+      vi.fn(),
+      vi.fn(async () => ''),
+      { provider: 'prov-a', model: 'model-1' },
+      {},
+      { subagentPermission: 'inherit', hasExplicitDefaultModel: false },
+    );
+
+    const sessionRef = await driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'reviewer' });
+    const childAgent: any = {
+      id: sessionRef.id,
+      options: { provider: 'prov-a', model: 'model-1' },
+      session: {
+        id: sessionRef.id,
+        header: { id: sessionRef.id },
+        events: childEvents,
+        append: vi.fn((type: string, data: any) => { childEvents.push({ type, data }); }),
+      },
+      model: {
+        current: () => childSelects.at(-1) ?? { provider: 'prov-a', model: 'model-1' },
+        select: vi.fn((sel: any) => { childSelects.push(sel); }),
+      },
+      whenIdle: async () => undefined,
+      cancel: vi.fn(),
+      ctx: {
+        tools: { register: () => () => {}, guard: () => () => {}, restrict: () => () => {}, view: () => ({ restrictableNames: new Set() }), get: () => undefined },
+        on: () => () => {},
+        systemPrompt: { section: vi.fn(), getSectionOrder: () => 1 },
+      },
+    };
+    driver.actors.get(sessionRef.id)!.agent = childAgent;
+    for (const listener of createdListeners) await listener({ agent: childAgent });
+
+    // Inherited cwd & parent's sandbox/mode ('read-only') on child creation.
+    expect(cwdSets).toContainEqual({ id: sessionRef.id, dir: '/project/root' });
+    expect(childEvents).toContainEqual({ type: 'sandbox/mode', data: { mode: 'read-only' } });
+
+    // Main session permission preset switch propagates dynamically to world and resident child actors.
+    parentSession.events.push({ type: 'permission/preset', data: { preset: 'danger-full-access' } });
+    parentSession.events.push({ type: 'sandbox/mode', data: { mode: 'danger-full-access' } });
+    for (const listener of sessionEventListeners) listener(parentSession, { type: 'sandbox/mode', data: { mode: 'danger-full-access' } });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(world.getSandboxMode()).toBe('danger-full-access');
+    expect(childEvents.at(-1)).toEqual({ type: 'sandbox/mode', data: { mode: 'danger-full-access' } });
+
+    // Main session model change & explicit per-actor override sync via agent.model.select + sandbox/mode.
+    driver.configureActor(sessionRef.id, {
+      route: { provider: 'prov-b', model: 'model-2' },
+      resolvedModel: 'prov-b/model-2',
+      sandboxMode: 'workspace-write',
+    });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(childSelects.at(-1)).toEqual({ provider: 'prov-b', model: 'model-2' });
+    expect(childEvents.at(-1)).toEqual({ type: 'sandbox/mode', data: { mode: 'workspace-write' } });
+    driver.dispose();
+  });
 });

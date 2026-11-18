@@ -7,7 +7,7 @@
   "loading": "Carregando…",
   "refresh": "Atualizar",
   "session": { "select": "Conversa", "none": "Escolher uma conversa", "noneTitle": "Selecionar uma conversa", "noneBody": "O histórico de fluxos e as definições salvas pertencem a uma conversa." },
-  "view": { "runs": "Execuções", "saved": "Salvos", "timeline": "Linha do tempo", "actors": "Atores", "steps": "Etapas", "events": "Eventos", "artifacts": "Artefatos", "source": "Código-fonte" },
+  "view": { "runs": "Execuções", "saved": "Salvos", "settings": "Configurações", "timeline": "Linha do tempo", "actors": "Atores", "steps": "Etapas", "events": "Eventos", "artifacts": "Artefatos", "source": "Código-fonte" },
   "status": { "running": "Em execução", "waiting": "Aguardando", "pending": "Pendente", "completed": "Concluído", "stopped": "Interrompido", "errored": "Com erro" },
   "a11y": { "runStatus": "Status da execução: {status}" },
   "runs": { "empty": "Nenhuma execução de fluxo", "emptyHint": "Crie uma em uma conversa usando /workflow.", "select": "Escolher uma execução", "selectHint": "Selecione uma execução de fluxo para inspecionar sua linha do tempo e atividade." },
@@ -30,7 +30,7 @@
     "defaultModel": "Padrão da sessão",
     "noStations": "Este script não possui fases ou etapas de agente; revise o código-fonte abaixo.",
     "operation": { "create": "Criar", "amend": "Emendar", "fill": "Preencher lacuna", "save": "Salvar", "resume": "Retomar", "eval": "Avaliar", "retune": "Reajustar" },
-    "adjust": { "model": "Modelo do subagente", "concurrency": "Paralelismo", "decrease": "Diminuir paralelismo", "increase": "Aumentar paralelismo", "apply": "Aplicar ajuste", "applied": "Ajuste preparado; entra em vigor após Permitir uma vez no cartão de aprovação nativo." },
+    "adjust": { "model": "Modelo do subagente", "permission": "Permissão do subagente", "concurrency": "Paralelismo", "decrease": "Diminuir paralelismo", "increase": "Aumentar paralelismo", "apply": "Aplicar ajuste", "applied": "Ajuste preparado; entra em vigor após Permitir uma vez no cartão de aprovação nativo." },
     "nativeHint": "Use o cartão nativo de aprovação no chat para permitir ou recusar.",
     "save": { "path": "Salvar em", "overwrite": "Já existe um arquivo neste caminho e ele será sobrescrito.", "hidesGlobal": "Este fluxo de projeto oculta o fluxo global de mesmo nome.", "hiddenByProject": "Já existe um fluxo de projeto com este nome ocultando este salvamento global." }
   },
@@ -41,6 +41,8 @@
     "resume": "Retomar",
     "save": "Salvar",
     "inspector": "Visualizações do inspetor",
+    "configure": "Configurar execução e subagentes",
+    "sandbox": "Sandbox: {mode}",
     "parallelism": "Paralelismo",
     "tokens": "tokens",
     "tools": "chamadas de ferramenta",
@@ -230,6 +232,40 @@
     "toolError": "Erro da ferramenta",
     "turn": "Turno",
     "noContent": "(sem texto)"
+  },
+  "settings": {
+    "nav": "Fluxos",
+    "title": "Configurações de fluxo",
+    "subtitle": "Controle o acionamento, a confirmação e a herança de sandbox e modelo da sessão principal.",
+    "saved": "Salvo",
+    "apply": "Aplicar",
+    "resetInherit": "Seguir sessão principal",
+    "trigger": {
+      "title": "Modo de acionamento",
+      "description": "Define quando as ferramentas de fluxo ficam ativas nas conversas.",
+      "alwaysOn": { "label": "Modelo e comando", "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos." },
+      "onDemand": { "label": "Somente comando (/workflow)", "desc": "As ferramentas ficam inativas até executar /workflow." },
+      "disabled": { "label": "Nunca acionar", "desc": "Desativa /workflow e todas as ferramentas de fluxo." }
+    },
+    "approval": {
+      "title": "Fluxo de confirmação",
+      "description": "Exigir revisão antes de iniciar ou alterar um fluxo.",
+      "ask": { "label": "Perguntar antes de iniciar", "desc": "Mostrar o cartão de confirmação estilo ZCode antes de executar." },
+      "alwaysAllow": { "label": "Sempre permitir (sem perguntar)", "desc": "Pular confirmações e iniciar fluxos diretamente." }
+    },
+    "permission": {
+      "title": "Permissão sandbox padrão do subagente",
+      "description": "Por padrão, subagentes compartilham o sandbox e o diretório da sessão principal.",
+      "inherit": { "label": "Seguir sessão principal", "desc": "Espelha sempre o modo sandbox ativo da conversa." },
+      "read-only": { "label": "Somente leitura", "desc": "Restringir subagentes ao acesso somente leitura." },
+      "workspace-write": { "label": "Escrita no workspace", "desc": "Permitir edição de arquivos no diretório do projeto." },
+      "danger-full-access": { "label": "Acesso total", "desc": "Permitir acesso completo ao sandbox." }
+    },
+    "model": {
+      "title": "Modelo padrão do subagente",
+      "description": "Deixe vazio para acompanhar o modelo da conversa principal.",
+      "inherit": "Seguir modelo da conversa principal"
+    }
   },
   "errors": { "title": "Falha na solicitação", "default": "A solicitação de fluxo falhou.", "remote": "O host de fluxos rejeitou a solicitação.", "loading": "Não foi possível carregar os dados do fluxo.", "action": "A ação falhou.", "sessionClosedTitle": "Conversa não aberta", "sessionClosedBody": "Esta execução pertence a uma conversa fechada. Abra-a para carregá-la; o histórico é preservado.", "openSession": "Abrir conversa" }
 }

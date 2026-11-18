@@ -14,6 +14,7 @@ export interface ApprovalCardProps {
   onChanged?: () => void | Promise<void>;
   onError?: (message: string) => void;
   disabled?: boolean;
+  defaultPermission?: string;
   /**
    * `detail` = 嵌在 dsh 原生审批卡（或原生预览）里的富详情：只暂存模型/并发调整，
    * 允许/拒绝仍由 dsh 的卡裁决。默认 `decision` 是工作流中心自己的完整审批卡。
@@ -41,6 +42,7 @@ function modelBindingLines(bindings: unknown): string[] {
 export interface ApprovalDraft {
   concurrency: number;
   model: string;
+  permission?: string;
 }
 
 /**
@@ -54,9 +56,11 @@ export function approvalAdjustment(approval: any, draft: ApprovalDraft): Record<
   const canAdjustConcurrency = Number.isFinite(adjustable.concurrency_ceiling);
   const initialConcurrency = Number(approval?.maxConcurrency ?? approval?.defaultConcurrency ?? 1) || 1;
   const initialModel = typeof approval?.subagentModel === 'string' ? approval.subagentModel : '';
+  const initialPermission = typeof approval?.subagentPermission === 'string' ? approval.subagentPermission : 'inherit';
   const adjustment: Record<string, unknown> = {};
   if (canAdjustConcurrency && draft.concurrency !== initialConcurrency) adjustment.max_concurrency = draft.concurrency;
   if (canAdjustModel && draft.model.trim() && draft.model.trim() !== initialModel) adjustment.subagent_model = draft.model.trim();
+  if (canAdjustModel && draft.permission && draft.permission !== initialPermission) adjustment.subagent_permission = draft.permission;
   return Object.keys(adjustment).length > 0 ? adjustment : undefined;
 }
 
@@ -65,7 +69,7 @@ export function approvalAdjustment(approval: any, draft: ApprovalDraft): Record<
  * scripts show the script instead), and the four decisions. Errors stay inline —
  * the host message is the detail, never a browser alert.
  */
-export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = false, variant }: ApprovalCardProps) {
+export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = false, defaultPermission, variant }: ApprovalCardProps) {
   const detail = variant === 'detail' || approval?.native === true;
   const holes: any[] = approval.holes ?? [];
   const graph = approval.graph;
@@ -75,6 +79,9 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const defaultConcurrency = Number(approval.defaultConcurrency ?? approval.maxConcurrency ?? 1) || 1;
   const initialConcurrency = Number(approval.maxConcurrency ?? defaultConcurrency) || 1;
   const initialModel = typeof approval.subagentModel === 'string' ? approval.subagentModel : '';
+  const baselinePermission = typeof approval.subagentPermission === 'string'
+    ? approval.subagentPermission
+    : (typeof defaultPermission === 'string' && defaultPermission ? defaultPermission : 'inherit');
   // 官方 SaveWorkflow 的 `shadowing` 是枚举，不是对象；未知值一律不渲染（fail closed）。
   const shadowing: 'hides_global' | 'hidden_by_project' | undefined =
     approval.shadowing === 'hides_global' || approval.shadowing === 'hidden_by_project'
@@ -99,16 +106,18 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const [adjusted, setAdjusted] = useState(false);
   const [concurrency, setConcurrency] = useState(initialConcurrency);
   const [model, setModel] = useState(initialModel);
+  const [permission, setPermission] = useState(baselinePermission);
 
   useEffect(() => { setSourceOpen(!hasStations); }, [hasStations, approval.id]);
   useEffect(() => {
     setConcurrency(Number(approval.maxConcurrency ?? approval.defaultConcurrency ?? 1) || 1);
     setModel(typeof approval.subagentModel === 'string' ? approval.subagentModel : '');
+    setPermission(baselinePermission);
     setFeedback('');
     setRefining(false);
     setError('');
     setAdjusted(false);
-  }, [approval.id]);
+  }, [approval.id, baselinePermission]);
 
   const holeLabels = useMemo(() => new Map(holes.map((hole: any) => [hole.siteId, { name: hole.name, type: hole.type }])), [holes]);
   const timelineSnapshot = useMemo(() => ({ nodes: [], actors: [], events: [], pendingQuestions: [], holes }), [holes]);
@@ -129,7 +138,11 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
     setError('');
     setAdjusted(false);
     try {
-      const adjustment = approvalAdjustment(approval, { concurrency, model });
+      const adjustment = approvalAdjustment(approval, {
+        concurrency,
+        model,
+        ...(permission !== baselinePermission ? { permission } : {}),
+      });
       await rpc('approve', {
         id: approval.id,
         decision,
@@ -148,7 +161,11 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const phases = approval.phases?.length ?? graph?.phases?.length ?? 0;
   const agents = graph?.participants?.length ?? graph?.steps?.length ?? 0;
   const op = operationLabel(approval.operation, t);
-  const pendingAdjustment = approvalAdjustment(approval, { concurrency, model });
+  const pendingAdjustment = approvalAdjustment(approval, {
+    concurrency,
+    model,
+    ...(permission !== baselinePermission ? { permission } : {}),
+  });
   const adjustableNow = canAdjustModel || canAdjustConcurrency;
   // The native chat card constrains its body (max-height + scroll); the full measured
   // timeline belongs in the WorkflowCenter. The detail variant shows a compact phase/step
@@ -181,6 +198,22 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
         ? <input className="dwf-input dwf-approval-model-input" aria-label={t('approval.adjust.model')} value={model} placeholder={t('approval.defaultModel')} onChange={event => setModel(event.target.value)} disabled={busy} />
         : <code>{approval.subagentModel || t('approval.defaultModel')}</code>}
     </div>
+    {canAdjustModel && <div className="dwf-approval-model" data-testid="approval-permission-control">
+      <SlidersHorizontal size={14} />
+      <span>{t('approval.adjust.permission')}:</span>
+      <select
+        className="dwf-select dwf-approval-model-input"
+        aria-label={t('approval.adjust.permission')}
+        value={permission}
+        disabled={busy}
+        onChange={event => setPermission(event.target.value)}
+      >
+        <option value="inherit">{t('settings.permission.inherit.label')}</option>
+        <option value="read-only">{t('settings.permission.read-only.label')}</option>
+        <option value="workspace-write">{t('settings.permission.workspace-write.label')}</option>
+        <option value="danger-full-access">{t('settings.permission.danger-full-access.label')}</option>
+      </select>
+    </div>}
     {bindings.length > 0 && <div className="dwf-approval-bindings">{bindings.map(line => <span className="dwf-pill" key={line}>{line}</span>)}</div>}
 
     {canAdjustConcurrency

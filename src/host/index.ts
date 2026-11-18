@@ -242,6 +242,10 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
     if (!service.hasPanelSubscribers()) return next();
     const outcome: HostApprovalOutcome = await service.presentApprovalRequest(request);
     return outcome;
+  }, { prepend: true });
+
+  ctx.on('agent/created', ({ agent }: any) => {
+    service.syncSessionToolGate(agent);
   });
 
   for (const toolName of WORKFLOW_TOOL_NAMES) {
@@ -257,6 +261,7 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
       },
       async execute(args: unknown, exec: any) {
         if (!exec.agent) throw new Error('Workflow tools require a live DSH session');
+        service.assertToolExecutionAllowed(exec.agent, toolName);
         // 入参冲突在进 service 之前就抛：这是模型调用错误，不是编译结果，不能折叠成 ok:false。
         validateToolInput(toolName, args);
         if (needsSkill(toolName, args) && !loaded.has(exec.agent.id)) throw new Error(skillNotLoaded(toolName));
@@ -272,6 +277,10 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
     }));
   }
 
+  for (const existingAgent of (typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : [])) {
+    service.syncSessionToolGate(existingAgent);
+  }
+
   const existing = ctx.commands.find?.(undefined, 'workflow');
   if (existing) {
     ctx.logger.warn('dsh-workflow: a /workflow command is already registered in this profile; skipping the workflow command to avoid replacing it');
@@ -281,8 +290,17 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
       description: 'Design and launch a typed workflow',
       input: { hint: '<instructions>' },
       handler: async ({ agent, rawInput }: any) => {
+        if (service.getSettings().triggerMode === 'disabled') {
+          return {
+            kind: 'success',
+            text: 'Workflow trigger mode is disabled in settings (triggerMode: disabled). Switch Trigger Mode in Workflow Settings to re-enable /workflow.',
+          };
+        }
         if (!String(rawInput ?? '').trim()) {
           return { kind: 'success', text: WORKFLOW_COMMAND_USAGE };
+        }
+        if (typeof agent?.id === 'string') {
+          service.activateSession(agent.id);
         }
         await agent.followup(createUserMessage({
           content: [{ type: 'text', text: WORKFLOW_COMMAND_BODY(String(rawInput)) }],
