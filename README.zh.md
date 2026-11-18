@@ -228,7 +228,7 @@ flowchart TD
 
 ### 当前验收基线与已知未验收范围
 
-仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 510 passed / 0 skipped**，契约快照 `9a05cb0f5128`）；**2026-11-17** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖最小上下文打包安装校验、真实 `ApprovalService` 审批瀑布流、Desktop GUI 主链路、Web GUI 多版本产物/跨会话恢复/420px 窄屏/键盘导航、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析与 `VACUUM INTO` 日志备份恢复。当前状态**不得称为“完整复刻”**。
+仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 513 passed / 0 skipped**，契约快照 `3cc8ddc3ab3f`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖最小上下文打包安装校验、真实 `ApprovalService` 审批瀑布流、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；`danger-full-access` 下 `approval: 'never'` 按契约 fail closed 拒绝工具审批）。当前状态**不得称为“完整复刻”**。
 
 以下范围**尚未验收**：
 

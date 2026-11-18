@@ -171,6 +171,8 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
     const hint = 'The packed dist may predate src/host/skill-body.ts; run npm run build before packing.';
     expect(registeredSkills, hint).toHaveLength(1);
     expect(registeredSkills[0].name).toBe('dynamic-workflows');
+    expect(typeof registeredSkills[0].source).toBe('string');
+    expect((registeredSkills[0].source as string).length).toBeGreaterThan(0);
     expect(registeredSkills[0].content).toContain('.dsh/workflows');
     expect(registeredSkills[0].content).not.toContain('.zcode/workflows');
     expect(registeredSkills[0].content.length).toBeGreaterThan(1000);

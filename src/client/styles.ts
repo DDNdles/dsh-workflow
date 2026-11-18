@@ -1,21 +1,29 @@
 export const ZCODE_CSS = `
-:root, .dsh-plugin-dsh-workflow {
+/* DSH defines --dsw-alias-* on body / body[data-ds-dark-theme], not :root; scoping
+   --dwf-* tokens onto plugin roots ensures Light & Dark theme inheritance works. */
+.dwf,
+.dwf-turncard-list,
+.dwf-approval,
+.dwf-run-detail,
+.dwf-tl-wrap,
+.dwf-spine-wrap,
+.dwf-artifacts-sec {
   --dwf-bg: var(--dsw-alias-bg-base, #141416);
-  --dwf-panel: var(--dsw-alias-bg-layer-1, #19191d);
+  --dwf-panel: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-1, #19191d));
   --dwf-card-bg: var(--dsw-alias-bg-layer-1, #19191d);
-  --dwf-surface: var(--dsw-alias-bg-layer-2, #242429);
-  --dwf-pill-bg: var(--dsw-alias-bg-layer-2, #26262b);
-  --dwf-pill-hover: var(--dsw-alias-interactive-bg-hover, #2f2f36);
-  --dwf-surface-hover: var(--dsw-alias-interactive-bg-hover, rgba(255, 255, 255, 0.06));
-  --dwf-border: var(--dsw-alias-border-l2, rgba(255, 255, 255, 0.1));
-  --dwf-border-subtle: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.07));
+  --dwf-surface: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2, #242429));
+  --dwf-pill-bg: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2, #26262b));
+  --dwf-pill-hover: var(--dsw-alias-interactive-bg-hover-solid, var(--dsw-alias-interactive-bg-hover, #2f2f36));
+  --dwf-surface-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.08));
+  --dwf-border: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.22));
+  --dwf-border-subtle: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.14));
   --dwf-text: var(--dsw-alias-label-primary, #f4f4f5);
   --dwf-text-subtle: var(--dsw-alias-label-secondary, #a1a1aa);
   --dwf-text-subtlest: var(--dsw-alias-label-tertiary, #71717a);
   --dwf-success: var(--dsw-alias-state-success-primary, #30a46c);
   --dwf-warning: var(--dsw-alias-state-warn-primary, #f59e0b);
   --dwf-danger: var(--dsw-alias-state-error-primary, #ef4444);
-  --dwf-accent: var(--dsw-alias-brand-primary, #4d6bfe);
+  --dwf-accent: var(--dsw-alias-state-business-primary, #4d6bfe);
   --dwf-avatar-ring: var(--dwf-card-bg);
 }
 
@@ -121,7 +129,9 @@ export const ZCODE_CSS = `
    Pills & Roster Components (Screenshot 1 & 2)
    ============================================================ */
 
-.dwf-pill {
+/* Keep plain .dwf-pill as compact metadata badge; apply row-pill chrome only to sized actor pills. */
+.dwf-pill.dwf-pill-md,
+.dwf-pill.dwf-pill-row {
   position: relative;
   display: flex;
   align-items: center;
@@ -140,31 +150,31 @@ export const ZCODE_CSS = `
   --dwf-avatar-ring: var(--dwf-pill-bg);
 }
 
-.dwf-pill-md {
+.dwf-pill.dwf-pill-md {
   height: 32px;
   padding: 0 10px 0 8px;
   font-size: 12.5px;
 }
 
-.dwf-pill-row {
+.dwf-pill.dwf-pill-row {
   height: 30px;
   padding: 0 10px 0 8px;
   font-size: 12.5px;
 }
 
-.dwf-pill-openable {
+.dwf-pill.dwf-pill-openable {
   cursor: pointer;
 }
 
-.dwf-pill-openable:hover {
+.dwf-pill.dwf-pill-openable:hover {
   background: var(--dwf-pill-hover);
   border-color: var(--dwf-border);
   --dwf-avatar-ring: var(--dwf-pill-hover);
 }
 
-.dwf-pill-selected {
+.dwf-pill.dwf-pill-selected {
   border-color: var(--dwf-accent);
-  background: rgba(77, 107, 254, 0.14);
+  background: color-mix(in srgb, var(--dwf-accent) 14%, transparent);
 }
 
 .dwf-pill-name {
@@ -311,7 +321,7 @@ export const ZCODE_CSS = `
   padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--dwf-border-subtle);
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--dwf-text) 3%, transparent);
 }
 
 .dwf-roll-group-label {
@@ -842,7 +852,7 @@ button.dwf-tl-head-btn {
 .dwf-run-detail {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 100%;
   background: var(--dwf-bg);
   color: var(--dwf-text);
   font-size: 13px;
@@ -1681,7 +1691,7 @@ button.dwf-tl-head-btn {
   flex-direction: column;
   padding: 3px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--dwf-text) 5%, transparent);
 }
 
 .dwf-preview-metric-val {
@@ -1706,7 +1716,7 @@ button.dwf-tl-head-btn {
   color: var(--dwf-text-subtle);
   padding: 2px 4px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--dwf-text) 4%, transparent);
 }
 
 .dwf-preview-table-cell,
@@ -1732,7 +1742,7 @@ button.dwf-tl-head-btn {
   padding: 7px;
   border-radius: 6px;
   border: 1px solid var(--dwf-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--dwf-text) 4%, transparent);
 }
 
 .dwf-sheet-line {
@@ -1945,8 +1955,9 @@ button.dwf-tl-head-btn {
   margin: 0;
   padding: 12px;
   border-radius: 8px;
-  border: 1px solid var(--dwf-border-subtle);
+  border: 1px solid var(--dwf-border);
   background: var(--dwf-panel);
+  color: var(--dwf-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -1962,6 +1973,22 @@ button.dwf-tl-head-btn {
   gap: 6px;
 }
 
+.dwf-step {
+  border-radius: 8px;
+  border: 1px solid var(--dwf-border-subtle);
+  background: var(--dwf-panel);
+  overflow: hidden;
+}
+
+.dwf-step > .dwf-step-row {
+  border: none;
+  background: transparent;
+}
+
+.dwf-step > :not(summary) {
+  padding: 0 10px 8px;
+}
+
 .dwf-step-row,
 .dwf-event-row {
   display: flex;
@@ -1972,6 +1999,7 @@ button.dwf-tl-head-btn {
   border-radius: 8px;
   border: 1px solid var(--dwf-border-subtle);
   background: var(--dwf-panel);
+  color: var(--dwf-text);
   font-size: 12.5px;
 }
 

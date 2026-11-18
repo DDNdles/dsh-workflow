@@ -229,7 +229,7 @@ Tool definitions are prefix-stable while the plugin is mounted. Inside `AmendWor
 
 ### Verification baseline & unverified scope
 
-Verified by `node scripts/verify.mjs` on **2026-11-18** (**21 test files / 510 passed / 0 skipped**, parity snapshot `9a05cb0f5128`), with real-host acceptance recorded on **2026-11-17** in [parity-report.md](docs/parity-report.md) covering real `ApprovalService` waterfall, Desktop GUI flows, Web GUI cross-session/reload/420px layout/keyboard navigation, ACP stdio `allow_once` end-to-end, `@vscode/ripgrep` runtime resolution, and SQLite `VACUUM INTO` backup/restore. The current state **must not** be described as a complete clone ("完整复刻").
+Verified by `node scripts/verify.mjs` on **2026-11-18** (**21 test files / 513 passed / 0 skipped**, parity snapshot `3cc8ddc3ab3f`), with real-host acceptance recorded on **2026-11-17** and **2026-11-18** in [parity-report.md](docs/parity-report.md) covering real `ApprovalService` waterfall, Desktop GUI flows, Web GUI (`dwf-web`) light/dark themes, cross-session artifacts/transcripts, skill loading, TurnCard/right-sidebar tabs, mobile layout, ACP stdio `allow_once` end-to-end, `@vscode/ripgrep` runtime resolution, and SQLite `VACUUM INTO` backup/restore. Live `workspace-write` PTC execution inside console-less Windows subprocesses hits DSH's `windows-acl` console limitation (`STATUS_DLL_INIT_FAILED` / `worker-exit`), while `danger-full-access` sets `approval: 'never'` so `ctx.approval.request()` fails closed as designed. The current state **must not** be described as a complete clone ("完整复刻").
 
 The following areas remain **unverified**:
 

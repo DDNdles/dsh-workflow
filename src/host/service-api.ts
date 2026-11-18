@@ -170,6 +170,7 @@ export interface UiRunProgress {
 
 /** 侧栏列表行：工具行之外再带 progress / 演员摘要 / 计数 / 最近事件。 */
 export interface UiListWorkflowRunsRun extends ListWorkflowRunsRun {
+  ownerSessionId?: string;
   scriptHash?: string;
   progress: UiRunProgress;
   actorsSummary: { name: string; state: string }[];

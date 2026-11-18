@@ -250,4 +250,16 @@ describe('ui snapshot projection', () => {
     (service.active as Map<string, any>).set(run.runId, { engine: { openHoles: () => [{ siteId: hole.id, ordinal: 1, name: 'decision', since: 9 }] } });
     expect(rebuildHoles(service, run, index)).toEqual([{ siteId: hole.id, ordinal: 1, name: 'decision', type: 'string', state: 'waiting', since: expect.any(Number) }]);
   });
+
+  it('deduplicates re-reached hole instances after stop and resume', () => {
+    const run = createRun();
+    const hole = collectSites(createWorkflowProgram(SCRIPT)).holes[0]!;
+    event(run.runId, { type: 'hole-reached', instance: { siteId: hole.id, ordinal: 1 }, name: 'decision' });
+    event(run.runId, { type: 'run-settled', status: 'stopped', stopReason: 'user' });
+    event(run.runId, { type: 'run-started', runId: run.runId, caps: { maxConcurrency: 4 } });
+    event(run.runId, { type: 'hole-reached', instance: { siteId: hole.id, ordinal: 1 }, name: 'decision' });
+    const events = journal.listEvents(run.runId, { types: 'all', reportItems: { limit: 0 } });
+    const index = indexEvents(events, 8);
+    expect(rebuildHoles(service, run, index)).toHaveLength(1);
+  });
 });

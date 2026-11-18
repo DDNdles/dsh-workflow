@@ -195,7 +195,8 @@ export function computeLedges(
   const rightHidden: number[] = [];
   for (let i = 0; i < stations.length; i++) {
     const mx = markX(i);
-    if (mx < scrollLeft + 20) leftHidden.push(i);
+    // Do not mark the first station hidden when scrolled to the start edge (markX(0) === 17).
+    if (scrollLeft > 0 && mx < scrollLeft + 4) leftHidden.push(i);
     else if (mx > scrollLeft + viewportWidth - 24) rightHidden.push(i);
   }
   const toDots = (list: number[]): WhaleAvatarStatus[] =>

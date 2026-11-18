@@ -211,6 +211,7 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
       name: 'dynamic-workflows',
       description: skill.description,
       ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
+      source: 'bundled',
       content,
       resourceBase: { kind: 'directory', path: path.join(base, 'skills/dynamic-workflows') },
     }));

@@ -48,6 +48,7 @@ export interface RunDetailProps {
   snapshot: any;
   t: Translator;
   rpc: Rpc;
+  readRpc?: Rpc;
   onChanged?: () => void | Promise<void>;
   onOpenRun?: (runId: string) => void;
   onOpenSession?: (sessionId: string) => void;
@@ -89,12 +90,23 @@ function formatJson(value: unknown): string {
 
 function ResultBody({ value, t }: { value: unknown; t: Translator }) {
   if (value === undefined) return <div className="dwf-message">{t('run.noResult')}</div>;
+  let resolved: unknown = value;
   if (typeof value === 'string') {
-    return value.trim() ? <MarkdownText text={value} /> : <div className="dwf-message">{t('run.noResult')}</div>;
+    const trimmed = value.trim();
+    if (!trimmed) return <div className="dwf-message">{t('run.noResult')}</div>;
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed !== null && typeof parsed === 'object') resolved = parsed;
+      } catch {
+        // Keep plain non-JSON string as markdown text.
+      }
+    }
+    if (typeof resolved === 'string') return <MarkdownText text={resolved} />;
   }
-  if (Array.isArray(value)) return <pre className="dwf-pre">{formatJson(value)}</pre>;
-  if (typeof value === 'object' && value !== null) {
-    const rows = Object.entries(value as Record<string, unknown>);
+  if (Array.isArray(resolved)) return <pre className="dwf-pre">{formatJson(resolved)}</pre>;
+  if (typeof resolved === 'object' && resolved !== null) {
+    const rows = Object.entries(resolved as Record<string, unknown>);
     return (
       <table className="dwf-kvtable">
         <tbody>
@@ -102,9 +114,11 @@ function ResultBody({ value, t }: { value: unknown; t: Translator }) {
             <tr key={key}>
               <th>{key}</th>
               <td>
-                {typeof cell === 'string' || typeof cell === 'number' || typeof cell === 'boolean'
-                  ? String(cell)
-                  : formatJson(cell)}
+                {typeof cell === 'string'
+                  ? (cell.includes('\n') ? <MarkdownText text={cell} /> : cell)
+                  : typeof cell === 'number' || typeof cell === 'boolean'
+                    ? String(cell)
+                    : <pre className="dwf-pre">{formatJson(cell)}</pre>}
               </td>
             </tr>
           ))}
@@ -112,7 +126,7 @@ function ResultBody({ value, t }: { value: unknown; t: Translator }) {
       </table>
     );
   }
-  return <div className="dwf-message">{String(value)}</div>;
+  return <div className="dwf-message">{String(resolved)}</div>;
 }
 
 function deriveArtifacts(snapshot: any): ArtifactSummaryItem[] {
@@ -222,6 +236,7 @@ export function RunDetail({
   snapshot,
   t,
   rpc,
+  readRpc,
   onChanged,
   onOpenRun,
   onOpenSession,
@@ -232,6 +247,7 @@ export function RunDetail({
   loadErrorCode,
   ownerSessionId,
 }: RunDetailProps) {
+  const assetRpc = readRpc ?? rpc;
   const [section, setSection] = useState<RunSection>(initialSection);
   const [inspectorOpen, setInspectorOpen] = useState(initialSection !== 'timeline');
   const [timelineMode, setTimelineMode] = useState<'spine' | 'horizontal'>('spine');
@@ -273,9 +289,13 @@ export function RunDetail({
       : (snapshot?.nodes ?? []).filter((n: any) => n.status === 'completed' || n.status === 'failed').length;
   const actors: any[] = snapshot?.actors ?? [];
   const waitingHolesCount = (snapshot?.holes ?? []).filter((h: any) => h.state === 'waiting').length;
-  const waitingQuestionsCount = (snapshot?.questions ?? []).filter(
-    (q: any) => q && q.live !== false && (q.status === undefined || q.status === 'waiting'),
-  ).length;
+  const waitingQuestions = useMemo(
+    () => (snapshot?.questions ?? []).filter(
+      (q: any) => q && q.live !== false && (q.status === undefined || q.status === 'waiting'),
+    ),
+    [snapshot?.questions],
+  );
+  const waitingQuestionsCount = waitingQuestions.length;
 
   const canStop = (runStatus === 'running' || runStatus === 'pending') && access?.stop !== false;
   const canResume =
@@ -689,7 +709,7 @@ export function RunDetail({
                         await rpc('answer', { qid, answer });
                         await onChanged?.();
                       }}
-                      questions={snapshot.questions}
+                      questions={waitingQuestions}
                       t={t}
                     />
                   </div>
@@ -742,7 +762,7 @@ export function RunDetail({
                 </div>
                 <LiveActorTranscript
                   actorId={selectedActor.id}
-                  rpc={rpc}
+                  rpc={assetRpc}
                   runId={runId}
                   t={t}
                 />
@@ -791,7 +811,7 @@ export function RunDetail({
                             onSnippet={(id, snip) =>
                               setSnippets((prev) => (prev[id] === snip ? prev : { ...prev, [id]: snip }))
                             }
-                            rpc={rpc}
+                            rpc={assetRpc}
                             runId={runId}
                             snapshot={snapshot}
                           />
@@ -815,7 +835,7 @@ export function RunDetail({
                           preview={
                             <WorkflowArtifactTilePreview
                               artifact={artifact}
-                              rpc={rpc}
+                              rpc={assetRpc}
                               runId={runId}
                               snapshot={snapshot}
                             />
@@ -856,7 +876,7 @@ export function RunDetail({
               ) : null}
             </div>
             {activeArtifact ? (
-              <ArtifactView artifact={activeArtifact} rpc={rpc} runId={runId} snapshot={snapshot} t={t} />
+              <ArtifactView artifact={activeArtifact} rpc={assetRpc} runId={runId} snapshot={snapshot} t={t} />
             ) : (
               <div className="dwf-empty-subtle">{t('artifacts.empty')}</div>
             )}
@@ -897,7 +917,7 @@ export function RunDetail({
             {selectedActor ? (
               <LiveActorTranscript
                 actorId={selectedActor.id}
-                rpc={rpc}
+                rpc={assetRpc}
                 runId={runId}
                 t={t}
               />
@@ -933,7 +953,7 @@ export function RunDetail({
                         const defaultOpen = st === 'running' || st === 'errored';
                         return (
                           <details
-                            className="dwf-step dwf-step-row"
+                            className="dwf-step"
                             key={`${node.siteId}@${node.ordinal}-${idx}`}
                             open={defaultOpen}
                           >

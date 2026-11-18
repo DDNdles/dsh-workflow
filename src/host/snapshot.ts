@@ -462,15 +462,16 @@ export function rebuildHoles(
   const compiled = compiledHoles(run.scriptText);
   const byId = new Map(compiled.map(hole => [hole.siteId, hole]));
   const byName = new Map(compiled.map(hole => [hole.name, hole]));
-  const out: GetWorkflowRunHole[] = [];
+  const byInstance = new Map<string, GetWorkflowRunHole>();
   for (const { event, at } of index.holeReached) {
-    if (out.length >= limit) break;
     const { siteId, ordinal } = event.instance;
+    const instanceKey = key(siteId, ordinal);
     const filled = index.holeFilled.get(siteId);
-    const isWaiting = live ? waiting.has(key(siteId, ordinal)) : filled === undefined;
+    const isWaiting = live ? waiting.has(instanceKey) : filled === undefined;
     if (!isWaiting && filled === undefined) continue;
+    if (!byInstance.has(instanceKey) && byInstance.size >= limit) break;
     const info = byId.get(siteId) ?? byName.get(event.name);
-    out.push({
+    byInstance.set(instanceKey, {
       siteId,
       ordinal,
       name: event.name,
@@ -480,7 +481,7 @@ export function rebuildHoles(
         : { state: 'filled' as const, ...(filled?.filledAt === undefined ? {} : { filledAt: filled.filledAt }), ...(filled?.filledBy === undefined ? {} : { filledBy: filled.filledBy }) }),
     });
   }
-  return out;
+  return [...byInstance.values()];
 }
 
 function compiledHoles(scriptText: string | undefined): { siteId: string; name: string; type: string; line: number; open: boolean }[] {

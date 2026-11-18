@@ -328,11 +328,13 @@ describe('list projection', () => {
     expect(tool.cursor).toBeUndefined();
     expect(tool.approvals).toBeUndefined();
     expect(tool.runs[0].progress).toBeUndefined();
+    expect(tool.runs[0].ownerSessionId).toBeUndefined();
     const owned = Object.fromEntries(tool.runs.map((row: any) => [row.runId, row.ownedByThisSession]));
     expect(owned).toEqual({ 'run-a': true, 'run-b': false });
     const ui = await service.list(parent(), { projection: 'ui' }) as any;
     expect(ui.cursor).toBeTypeOf('number');
     expect(ui.approvals).toEqual([]);
+    expect(ui.runs.find((r: any) => r.runId === 'run-b')?.ownerSessionId).toBe('sibling');
     expect(ui.runs[0].progress).toMatchObject({ nodesObserved: 1, nodesRunning: 1 });
     expect(ui.runs[0].actorsSummary).toEqual([{ name: 'Worker', state: 'executing' }]);
     expect(ui.runs[0].lastEvent).toMatchObject({ type: 'log' });
@@ -583,5 +585,39 @@ describe('read and control surfaces', () => {
   it('handles non-JSON values safely in snippetArtifactOversize', () => {
     expect(snippetArtifactOversize(() => 'ignored')).toBeUndefined();
     expect(snippetArtifactOversize(Symbol('x'))).toBeUndefined();
+  });
+
+  it('resolves actor transcripts by site@ordinal or sessionId and handles missing sessions', async () => {
+    const service = newService();
+    const observeSession = vi.fn(async (id: string) => ({
+      events: [
+        { type: 'turn/start', turn: 1 },
+        { type: 'user/message', content: `hi ${id}` },
+        { type: 'assistant/message', content: 'ok' },
+      ],
+      [Symbol.dispose]() {},
+    }));
+    (service as any).ctx = { ...(service as any).ctx, sessionQuery: { observeSession } };
+    service.journal.createRun(runRecord({ runId: 'tx-run' }));
+    service.journal.putActor({ runId: 'tx-run', siteId: 'actor#1', ordinal: 1, name: 'Writer', sessionId: 'session-1', persona: { name: 'Writer' } });
+    service.journal.putActor({ runId: 'tx-run', siteId: 'actor#2', ordinal: 1, name: 'Unstarted', persona: { name: 'Unstarted' } });
+
+    const byKey = await service.transcript('parent', 'tx-run', 'actor#1@1');
+    expect(byKey).toEqual({
+      sessionId: 'session-1',
+      events: [
+        { type: 'user/message', content: 'hi session-1' },
+        { type: 'assistant/message', content: 'ok' },
+      ],
+    });
+    const bySession = await service.transcript('parent', 'tx-run', 'session-1');
+    expect(bySession.sessionId).toBe('session-1');
+    expect(observeSession).toHaveBeenCalledTimes(2);
+    expect(observeSession).toHaveBeenCalledWith('session-1', { projectionMode: 'none' });
+
+    await expect(service.transcript('parent', 'tx-run', 'actor#2@1')).resolves.toEqual({ sessionId: 'actor#2@1', events: [] });
+    expect(observeSession).toHaveBeenCalledTimes(2);
+
+    await expect(service.transcript('parent', 'tx-run', 'missing')).rejects.toThrow('Actor does not belong to this workflow');
   });
 });

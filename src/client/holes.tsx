@@ -70,7 +70,7 @@ export function HoleList({ holes, disabled = false, now = Date.now(), onFill, t 
       const draft = drafts.get(hole.siteId);
       const waited = formatWaited(hole.since, now);
       const waiting = hole.state === 'waiting' || hole.state === 'open' || hole.state === undefined;
-      return <section className="dwf-card dwf-hole" key={hole.siteId} data-hole={hole.siteId} data-state={hole.state}>
+      return <section className="dwf-card dwf-hole" key={`${hole.siteId}@${hole.ordinal ?? 0}`} data-hole={hole.siteId} data-state={hole.state}>
         <div className="dwf-question-head">
           <strong><PenLine size={14} /> {hole.name ?? hole.siteId}</strong>
           <span className="dwf-question-meta">

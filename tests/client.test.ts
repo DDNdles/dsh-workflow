@@ -6,6 +6,8 @@ import * as client from '../src/client/index.js';
 import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores, __resetLastRunTabs } from '../src/client/index.js';
 import { ApprovalCard, ApprovalDetail, approvalAdjustment } from '../src/client/approval.js';
 import { WorkflowTimeline, timelineRun, statusLabel } from '../src/client/timeline.js';
+import { computeLedges } from '../src/client/timeline-geometry.js';
+import { ZCODE_CSS } from '../src/client/styles.js';
 import { DEEPSEEK_WHALE_PATH, WHALE_COLORS, WorkflowWhaleAvatar, agentColor } from '../src/client/whale-avatar.js';
 import { WorkflowRunPhaseList } from '../src/client/spine.js';
 import { WorkflowArtifactIndex, WorkflowArtifactRow, WorkflowArtifactStrip, ArtifactSheetGlyph } from '../src/client/artifacts-ui.js';
@@ -95,6 +97,8 @@ describe('Harness client activation', () => {
     expect(registrations.has('sidebar.right.pane.tab:dsh-workflow-run')).toBe(true);
     expect(registrations.has('sidebar.right.pane.tab.title:dsh-workflow-run')).toBe(true);
     expect(appendStyle).toHaveBeenCalledOnce();
+    const styleSheet = (appendStyle.mock.calls as unknown as Array<[{ textContent?: string }]>)[0]?.[0]?.textContent;
+    expect(styleSheet).toContain(':where(.dwf button,');
     expect(locale.register).toHaveBeenCalledWith('dsh-workflow', {
       en: expect.objectContaining({ 'view.runs': 'Runs', 'session.select': 'Conversation', 'status.errored': 'Errored' }),
       zh: expect.objectContaining({ 'view.runs': '\u8fd0\u884c', 'session.select': '\u4f1a\u8bdd', 'status.errored': '\u51fa\u9519' }),
@@ -1104,5 +1108,35 @@ describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
       t,
     }));
     expect(idxHtml).toContain('Build Progress');
+  });
+
+  it('does not mark station 0 left-hidden at scrollLeft 0 and formats JSON result strings', () => {
+    const stations = [
+      { id: 's0', naming: { id: 'intake' }, pills: [], status: 'pending' as const },
+      { id: 's1', naming: { id: 'brief' }, pills: [], status: 'running' as const },
+      { id: 's2', naming: { id: 'done' }, pills: [], status: 'pending' as const },
+    ];
+    expect(computeLedges(stations, 0, 600)).toEqual({});
+    expect(computeLedges(stations, 24, 600).left).toMatchObject({ side: 'left', overflowCount: 1, targetIndex: 0 });
+    expect(ZCODE_CSS).not.toContain(':root,');
+    expect(ZCODE_CSS).toContain('.dwf-pill.dwf-pill-md');
+
+    const resultHtml = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-res', label: 'Result Format', status: 'completed' },
+      snapshot: {
+        runId: 'dwfrun-res',
+        status: 'completed',
+        result: JSON.stringify({ result: '### Log\n\n- Entry 1' }),
+        actors: [],
+        nodes: [],
+        events: [],
+        questions: [],
+        holes: [],
+      },
+      t,
+      rpc: async () => ({}),
+    }));
+    expect(resultHtml).toContain('<h5 class="dwf-md-heading">Log</h5>');
+    expect(resultHtml).toContain('<li>Entry 1</li>');
   });
 });

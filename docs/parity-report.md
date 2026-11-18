@@ -518,3 +518,17 @@ node -e "const fs=require('fs'),path=require('path');let total=0,hit=0;function 
 - **2KB 是硬上限还是观测值？** 代码是 `truncateText(text, 2048)`，按 `.length` 截断 2048 个字符，是硬上限，不是字节数；中文按字符计，实际字节可能超过 2KB。Create/Amend 的 response 承诺 final output 在 `src/host/service.ts:271-275`，与通知的摘要形状不一致，见 §5.2。
 
 Run: dwfrun-7822e897-3ddd-4612-bff8-170f2ae0ce1a
+
+### 4.10 Web GUI（`dwf-web` / `dsh 0.2.2-rc.3`）三轮真机验证与修复（2026-11-18）
+
+- 安装包 `dsh-workflow-0.1.0-web16.tgz` 到 scratch profile `dwf-web`，`node scripts/verify-profile.mjs --profile dwf-web` 通过。
+- **修复并真机验证通过**：
+  1. **浅/深色主题与窄屏布局**：将 `--dwf-*` 变量从 `:root` 移至插件根容器以正确继承 `body` / `body[data-ds-dark-theme]` 上的 `--dsw-alias-*`，改用 `color-mix` 与主题化高亮 token；将 32px 整行 pill 规则限定于 `.dwf-pill-md` / `.dwf-pill-row`；修复 `<=520px` 窄屏与 `390x844` 移动端头部换行。
+  2. **禁用主按钮可读性**：将 `.dwf button` 等 reset 包装为 `:where(...)`，避免 `(0,1,1)` 覆盖 `(0,1,0)` `.dwf-btn-primary`；真机检查 `GUI 留白等待` 中禁用的 `补全留白` 按钮在浅/深色主题下清晰可读。
+  3. **时间线首站误溢出与留白去重**：`computeLedges` 仅在 `scrollLeft > 0` 时判定左侧溢出，消除 `intake` 上的虚假 `+1` 徽标；`rebuildHoles` 按 `${siteId}@${ordinal}` 去重；时间线水平视图统一过滤 `waitingQuestions`。
+  4. **跨会话预览与多行结果格式**：`ui` 列表投影补充 `ownerSessionId`，`RunDetail` 用拥有会话 ID 代理读取 `LiveActorTranscript` 与 `WorkflowArtifactTilePreview`；`ResultBody` 对字符串化 JSON 与多行文本分别解析或按 Markdown 渲染；清理 `details.dwf-step` 重复边框。
+  5. **Actor 抄本定位**：`WorkflowService.transcript()` 同时匹配 `sessionId` 与 UI 传入的 `${siteId}@${ordinal}`（未分配子会话时返回空事件列表）；真机点击 `GUI 长任务` 的 `writer` 完整渲染 15,011 字符会话且零报错。
+  6. **技能注册 `source`**：`ctx.skills.register` 显式传入 `source: 'bundled'`；真机 `/workflow` 会话调用 `skill({"name":"dynamic-workflows"})` 成功加载，未再出现 `source must be a string`。
+- **端到端审批与运行时边界观测**：
+  - `工作区内修改` 模式下，真机弹出 `CreateWorkflow` 富审批详情（`1 个阶段`、`1 个代理`、`并发数: 14`）并可点 `允许一次`，TurnCard 与右侧栏 `工作流运行` tab 正常打开并展示停止原因；但因无控制台 Windows 进程树触发 DSH 内置 `windows-acl` 限制（`STATUS_DLL_INIT_FAILED` / `worker-exit: Node process exited (1, signal null)`），`workspace-write` 下 `ptcRuntime` 未能完成实跑（在直接调测中 `danger-full-access` 可返回 `value: 3`）。
+  - 切换为 `完全权限`（`danger-full-access`）时，`dsh-permission-presets` 同捆设置 `approval: 'never'`，DSH `ApprovalService.decide()` 按 fail-closed 契约确定性拒绝 `CreateWorkflow`（`Workflow declined by the user`）。

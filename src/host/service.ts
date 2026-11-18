@@ -1535,6 +1535,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       const counts = countNodeStatuses(nodes);
       return {
         ...run,
+        ownerSessionId: record.parentSessionId,
         ...(record.scriptHash === undefined ? {} : { scriptHash: record.scriptHash }),
         progress: {
           nodesObserved: counts.observed,
@@ -1576,11 +1577,13 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   async transcript(owner: string, id: string, actorId: string) {
     this.assertRun(owner, id);
-    const actor = this.journal.listActors(id, { withPersona: true }).find(candidate => candidate.sessionId === actorId);
+    const actor = this.journal.listActors(id, { withPersona: true })
+      .find(candidate => candidate.sessionId === actorId || `${candidate.siteId}@${candidate.ordinal}` === actorId);
     if (actor === undefined) throw new Error('Actor does not belong to this workflow');
-    const observation = await this.ctx.sessionQuery.observeSession(actorId, { projectionMode: 'none' });
+    if (!actor.sessionId) return { sessionId: actorId, events: [] };
+    const observation = await this.ctx.sessionQuery.observeSession(actor.sessionId, { projectionMode: 'none' });
     try {
-      return { sessionId: actorId, events: observation.events.filter((event: any) => ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end'].includes(event.type)) };
+      return { sessionId: actor.sessionId, events: observation.events.filter((event: any) => ['user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end'].includes(event.type)) };
     } finally { observation[Symbol.dispose](); }
   }
 
