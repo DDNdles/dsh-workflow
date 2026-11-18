@@ -25,10 +25,16 @@ async function host(): Promise<ApplyHost> {
 let callSequence = 0;
 
 /** 通过真实注册面执行一个模型工具：技能门、参数校验与 applyToolBudget 全部生效。 */
-async function executeTool(h: ApplyHost, name: string, args: unknown, callId = `accept-${++callSequence}`): Promise<any> {
+async function executeTool(
+  h: ApplyHost,
+  name: string,
+  args: unknown,
+  callId = `accept-${++callSequence}`,
+  signal = new AbortController().signal,
+): Promise<any> {
   const tool = h.tools.registered.get(name);
   if (tool?.execute === undefined) throw new Error(`tool ${name} is not registered`);
-  return await tool.execute(args, { agent: h.agent, signal: new AbortController().signal, callId });
+  return await tool.execute(args, { agent: h.agent, signal, callId });
 }
 
 async function waitForRun(
@@ -291,5 +297,31 @@ if (realApproval === undefined) {
     expect(saved.ok, saved.response).toBe(true);
     expect(saved.path).toContain('real-approval-save.dwf.ts');
     expect(asked).toEqual(['SaveWorkflow']);
+  });
+
+  it('rejects and cancels plugin approvals fail-closed through the real ApprovalService', async () => {
+    const h = await createApplyHost({ realApproval });
+    hosts.push(h);
+    markSkillLoaded(h.ctx, h.agent);
+    let mode: 'rejected' | 'wait' = 'rejected';
+    (h.ctx as any).on('approval/request', async (request: any) => {
+      if (mode === 'rejected') return 'rejected';
+      return await new Promise<string>(resolve => {
+        request.signal.addEventListener('abort', () => resolve('cancelled'), { once: true });
+      });
+    });
+
+    await expect(executeTool(h, 'SaveWorkflow', {
+      name: 'real-reject-save', description: 'reject fixture', scope: 'project',
+      script: trivialScript('real-reject-save'),
+    })).rejects.toThrow('Workflow declined by the user');
+
+    mode = 'wait';
+    const controller = new AbortController();
+    const pending = executeTool(h, 'CreateWorkflow', {
+      name: 'real-cancel-create', script: trivialScript('real-cancel-create'),
+    }, 'accept-cancel', controller.signal);
+    controller.abort(new Error('operator cancelled'));
+    await expect(pending).rejects.toThrow();
   });
 }

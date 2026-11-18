@@ -104,7 +104,7 @@ describe('saved workflow files', () => {
     }
   });
 
-  it('refuses a workflows directory that symlinks outside the workspace root', async () => {
+  it('refuses a workflows directory that symlinks outside the workspace root', async (context) => {
     const outside = path.join(root, 'outside-workflows');
     await fs.mkdir(outside, { recursive: true });
     await fs.writeFile(path.join(outside, 'escape.dwf.ts'), `${SAVED_WORKFLOW_SENTINEL}\ndescription: Outside\n*/\n${SCRIPT}`, 'utf8');
@@ -113,7 +113,7 @@ describe('saved workflow files', () => {
     let linked = false;
     try { await fs.symlink(outside, directory); linked = true; }
     catch { try { await fs.symlink(outside, directory, 'junction'); linked = true; } catch { /* no symlink privilege */ } }
-    if (!linked) return;
+    if (!linked) { context.skip(); return; }
     // 包含检查的根是工作区，不是 `.dsh/workflows` 的 realpath：目录整棵指向外面也要被拒。
     await expect(workflows.get(cwd, 'escape', 'project')).rejects.toThrow('escapes');
     const listed = await workflows.list(cwd);

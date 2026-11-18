@@ -2,6 +2,7 @@ import { analyzeWorkflowScript } from '@zcode/dynamic-workflow';
 import type { Diagnostic } from '../core/compile.js';
 import { canonicalRoute, type PreparedWorkflow, type WorkflowMeta, type WorkflowRoute } from './approval-policy.js';
 import { describeScriptPath } from './drafts.js';
+import { formatWorkflowHoleNotification } from './notifications.js';
 import type { ServiceCallOptions } from './service-api.js';
 import type { SqliteJournal } from '../journal/sqlite.js';
 import { boundCausalityGraph } from '../../vendor/zcode/presentation/core/tool/handlers/create-workflow-graph-bounds.js';
@@ -60,6 +61,26 @@ export function canonicalBindings(meta: WorkflowMeta | undefined): Record<string
 export function normalizeSnippetTimeout(value: number | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return SNIPPET_DEFAULT_TIMEOUT_MS;
   return Math.max(SNIPPET_MIN_TIMEOUT_MS, Math.min(SNIPPET_MAX_TIMEOUT_MS, Math.trunc(value)));
+}
+
+/** Validate `EvalWorkflowSnippet` bounds per ZCode's Zod schema (min string length 1, timeout 1000..600000 int). */
+export function validateEvalInput(input: { code?: unknown; path?: unknown; timeoutMs?: unknown }): void {
+  if (input.code !== undefined && (typeof input.code !== 'string' || input.code.length === 0)) {
+    throw new Error('`code` must be a non-empty string.');
+  }
+  if (input.path !== undefined && (typeof input.path !== 'string' || input.path.length === 0)) {
+    throw new Error('`path` must be a non-empty string.');
+  }
+  if (input.timeoutMs !== undefined) {
+    if (
+      typeof input.timeoutMs !== 'number'
+      || !Number.isInteger(input.timeoutMs)
+      || input.timeoutMs < SNIPPET_MIN_TIMEOUT_MS
+      || input.timeoutMs > SNIPPET_MAX_TIMEOUT_MS
+    ) {
+      throw new Error(`\`timeoutMs\` must be an integer between ${SNIPPET_MIN_TIMEOUT_MS} and ${SNIPPET_MAX_TIMEOUT_MS}.`);
+    }
+  }
 }
 
 /** `log()` 捕获：至多 100 条、每条 2048 字符；截断时由调用方在响应里说明。 */
@@ -149,6 +170,7 @@ export function backgroundedResponse(runId: string, prepared: PreparedWorkflow):
 /** 洞通知的正文（官方 `<workflow-hole>` 载荷）。 */
 export function holeNotification(input: {
   runId: string;
+  runLabel?: string;
   siteId: string;
   name: string;
   type?: string;
@@ -158,14 +180,18 @@ export function holeNotification(input: {
   after?: string;
   prompt?: string;
 }): string {
-  const facts = [
-    input.type === undefined ? '' : `type ${input.type}`,
-    input.line === undefined ? '' : `line ${input.line}${input.draftPath === undefined ? '' : ` of ${input.draftPath}`}`,
-    input.before === undefined ? '' : `phase before ${input.before}`,
-    input.after === undefined ? '' : `phase after ${input.after}`,
-  ].filter(fact => fact !== '').join(', ');
-  const prompt = input.prompt === undefined ? '' : ` Prompt: ${input.prompt}`;
-  return `Workflow ${input.runId} is waiting at hole "${input.name}" (${input.siteId})${facts === '' ? '' : ` — ${facts}`}. Review the results, then call FillWorkflowHole with hole_id ${input.siteId}.${prompt}`;
+  return formatWorkflowHoleNotification({
+    runId: input.runId,
+    runLabel: input.runLabel ?? input.runId,
+    holeId: input.siteId,
+    name: input.name,
+    type: input.type ?? 'unknown',
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+    ...(input.draftPath === undefined ? {} : { draftPath: input.draftPath }),
+    ...(input.line === undefined ? {} : { line: input.line }),
+    ...(input.before === undefined ? {} : { before: input.before }),
+    ...(input.after === undefined ? {} : { after: input.after }),
+  });
 }
 
 export function normalizeOptions(value: ServiceCallOptions | string | boolean | undefined): ServiceCallOptions {
@@ -202,14 +228,37 @@ export function draftNameFromScript(script: string): string | undefined {
   return undefined;
 }
 
-export function compileFailureResponse(draftPath: string | undefined, cwd: string, diagnostics: readonly Diagnostic[], lineOffset = 0): string {
+export type CompileFailureTarget =
+  | string
+  | { kind: 'draft' | 'path'; path?: string }
+  | undefined;
+
+export function compileFailureResponse(
+  target: CompileFailureTarget,
+  cwd: string,
+  diagnostics: readonly Diagnostic[],
+  lineOffset = 0,
+): string {
+  const kind = typeof target === 'object' && target !== null ? target.kind : 'draft';
+  const file = typeof target === 'object' && target !== null ? target.path : target;
+  const described = file === undefined ? undefined : describeScriptPath(cwd, file);
   const lines = [
     'The workflow script has errors:',
-    ...diagnostics.map(diagnostic => `L${diagnostic.line + lineOffset}:C${diagnostic.column} ${diagnostic.message}`),
+    ...diagnostics.map(diagnostic => {
+      const coord = `L${diagnostic.line + lineOffset}:C${diagnostic.column}`;
+      return `${described === undefined ? coord : `${described}:${coord}`} ${diagnostic.message}`;
+    }),
     '',
   ];
-  if (draftPath !== undefined) lines.push(`The draft is saved at ${describeScriptPath(cwd, draftPath)}. Edit that file in place and call CreateWorkflow with \`path\` once it compiles.`);
-  else lines.push('Fix the errors above and call CreateWorkflow again with the corrected script.');
+  if (described !== undefined) {
+    lines.push(
+      kind === 'path'
+        ? `The script file is ${described}. Edit that file in place and call the tool again with \`path: "${described}"\` once it compiles.`
+        : `The draft is saved at ${described}. Edit that file in place and call CreateWorkflow with \`path\` once it compiles.`,
+    );
+  } else {
+    lines.push('Fix the errors above and call CreateWorkflow again with the corrected script.');
+  }
   return lines.join('\n');
 }
 

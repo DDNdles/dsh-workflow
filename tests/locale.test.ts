@@ -1,32 +1,51 @@
 import { describe, expect, it } from 'vitest';
+import de from '../locale/de.json' with { type: 'json' };
 import en from '../locale/en.json' with { type: 'json' };
+import es from '../locale/es.json' with { type: 'json' };
+import fr from '../locale/fr.json' with { type: 'json' };
+import ja from '../locale/ja.json' with { type: 'json' };
+import pt from '../locale/pt.json' with { type: 'json' };
+import ru from '../locale/ru.json' with { type: 'json' };
 import zh from '../locale/zh.json' with { type: 'json' };
 import { flattenDictionary } from '../src/client/locale.js';
 
-const flatEn = flattenDictionary(en);
-const flatZh = flattenDictionary(zh);
+const ALL_LOCALES = {
+  de: flattenDictionary(de),
+  en: flattenDictionary(en),
+  es: flattenDictionary(es),
+  fr: flattenDictionary(fr),
+  ja: flattenDictionary(ja),
+  pt: flattenDictionary(pt),
+  ru: flattenDictionary(ru),
+  zh: flattenDictionary(zh),
+};
+const flatEn = ALL_LOCALES.en;
 
 describe('workflow locale', () => {
-  it('keeps the en/zh key sets identical', () => {
-    expect(Object.keys(flatZh).sort()).toEqual(Object.keys(flatEn).sort());
+  it('keeps all eight DSH locale key sets identical', () => {
+    const expected = Object.keys(flatEn).sort();
+    for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
+      expect(Object.keys(dict).sort(), lang).toEqual(expected);
+    }
   });
 
   it('has no empty strings', () => {
-    for (const [key, value] of Object.entries(flatEn)) expect(value.trim(), key).not.toBe('');
-    for (const [key, value] of Object.entries(flatZh)) expect(value.trim(), key).not.toBe('');
+    for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
+      for (const [key, value] of Object.entries(dict)) expect(value.trim(), `${lang}:${key}`).not.toBe('');
+    }
   });
 
   it('covers the status / stopReason vocabulary and removes the retired keys', () => {
     const statuses = ['completed', 'errored', 'pending', 'running', 'stopped', 'waiting'];
-    for (const locale of [flatEn, flatZh]) {
+    for (const [lang, locale] of Object.entries(ALL_LOCALES)) {
       const keys = Object.keys(locale).filter(key => key.startsWith('status.')).map(key => key.slice('status.'.length));
-      expect(keys.sort()).toEqual([...statuses].sort());
-      for (const removed of ['failed', 'error', 'accepted']) expect(locale[`status.${removed}`]).toBeUndefined();
+      expect(keys.sort(), lang).toEqual([...statuses].sort());
+      for (const removed of ['failed', 'error', 'accepted']) expect(locale[`status.${removed}`], lang).toBeUndefined();
     }
     const reasons = ['user', 'model', 'provider', 'interrupted', 'superseded'];
-    for (const locale of [flatEn, flatZh]) {
+    for (const [lang, locale] of Object.entries(ALL_LOCALES)) {
       const keys = Object.keys(locale).filter(key => key.startsWith('run.stopReason.')).map(key => key.slice('run.stopReason.'.length));
-      expect(keys.sort()).toEqual([...reasons].sort());
+      expect(keys.sort(), lang).toEqual([...reasons].sort());
     }
   });
 
@@ -43,18 +62,20 @@ describe('workflow locale', () => {
       'approval.allowSession', 'approval.allowSessionHint',
       'saved.argRequired', 'saved.argInvalidNumber', 'saved.argInvalidJson', 'saved.invalidCount',
     ];
-    for (const key of required) expect(flatEn[key], key).toBeTruthy();
-    for (const key of required) expect(flatZh[key], key).toBeTruthy();
-    for (const locale of [flatEn, flatZh]) {
-      const adjust = Object.keys(locale).filter(key => key.startsWith('approval.adjust.')).map(key => key.slice('approval.adjust.'.length));
-      expect(adjust.sort()).toEqual(['applied', 'apply', 'concurrency', 'decrease', 'increase', 'model']);
+    for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
+      for (const key of required) expect(dict[key], `${lang}:${key}`).toBeTruthy();
+      const adjust = Object.keys(dict).filter(key => key.startsWith('approval.adjust.')).map(key => key.slice('approval.adjust.'.length));
+      expect(adjust.sort(), lang).toEqual(['applied', 'apply', 'concurrency', 'decrease', 'increase', 'model']);
     }
   });
 
-  it('keeps template placeholders aligned between languages', () => {
+  it('keeps template placeholders aligned across all eight languages', () => {
     const placeholders = (value: string) => [...value.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
     for (const key of Object.keys(flatEn)) {
-      expect(placeholders(flatZh[key]), key).toEqual(placeholders(flatEn[key]));
+      const expected = placeholders(flatEn[key]);
+      for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
+        expect(placeholders(dict[key]), `${lang}:${key}`).toEqual(expected);
+      }
     }
   });
 });

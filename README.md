@@ -159,7 +159,7 @@ flowchart TD
 | --- | --- |
 | [`src/host/index.ts`](src/host/index.ts) | Cordis entry (`apply`), skill/command/tool registration, compaction re-gating, `approval/request` bridge |
 | [`src/host/tool-contracts.ts`](src/host/tool-contracts.ts) | Single source of truth for the 10 model-facing tool schemas, budgets, and formatting |
-| [`src/host/service.ts`](src/host/service.ts) | Run orchestration, `hostPending` approval bridge, draft/hole/amend/save/snippet execution |
+| [`src/host/service.ts`](src/host/service.ts), [`src/host/notifications.ts`](src/host/notifications.ts) | Run orchestration, ZCode XML task/hole/escalation/stall notifications (`120,000`-char cap), `hostPending` approval bridge, draft/hole/amend/save/snippet execution |
 | [`src/host/service-api.ts`](src/host/service-api.ts) | Host contracts (`ApprovalView`, `UiSnapshot`, `UiHole`, `WorkflowServiceApi`, `WorkflowApprovalBridge`) |
 | [`src/host/approval-policy.ts`](src/host/approval-policy.ts) | Confirmation rules, `isOwnedPredecessor`, provider introduction checks, approval payload builder |
 | [`src/host/drafts.ts`](src/host/drafts.ts), [`src/host/saved.ts`](src/host/saved.ts) | Draft/fill file management, `.dwf.ts` metadata parsing, workspace `realpath` containment |
@@ -173,7 +173,7 @@ flowchart TD
 | [`src/client/`](src/client/index.tsx) | React client slots, Workflow Center, timeline & spine views, artifacts, holes, questions, saved forms, a11y |
 | [`skills/dynamic-workflows/`](skills/dynamic-workflows/SKILL.md) | Bundled workflow authoring skill, patterns, and examples |
 | [`vendor/zcode/`](vendor/zcode/SOURCE.json) | Vendored ZCode `3.18.2` core, runtime, and presentation timeline model |
-| [`locale/`](locale/en.json) | `en.json` and `zh.json` UI dictionaries (1:1 key parity) |
+| [`locale/`](locale/en.json) | 8 UI language dictionaries (`de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `zh`; 1:1 key parity) |
 
 </details>
 
@@ -213,7 +213,7 @@ The plugin adds no permanent system-prompt prefix of its own; skill text is appe
 
 #### What the model sees
 
-The main model sees the 10 workflow tool schemas (`CreateWorkflow` .. `EvalWorkflowSnippet`), JSON outputs capped at `24,000` bytes (`400,000` bytes for `GetWorkflowRun`), and concise run completion or hole-waiting notifications (`truncateText(..., 2048)`). Each workflow actor runs in an isolated child session with its own `submit_result` and `escalate` tools; intermediate child transcripts stay out of the parent conversation unless inspected.
+The main model sees the 10 workflow tool schemas (`CreateWorkflow` .. `EvalWorkflowSnippet`), JSON outputs capped at `24,000` bytes (`400,000` bytes for `GetWorkflowRun`), and structured ZCode-format notifications (`<task-notification>`, `<workflow-hole>`, `<workflow-escalation>`, `<workflow-stall>`) bounded at `120,000` characters (`TASK_NOTIFICATION_MAX_CHARS`, suppressing spurious notices for `superseded` runs). Each workflow actor runs in an isolated child session with its own `submit_result` and `escalate` (optional `context`) tools; intermediate child transcripts stay out of the parent conversation unless inspected.
 
 #### Token effect
 
@@ -229,25 +229,23 @@ Tool definitions are prefix-stable while the plugin is mounted. Inside `AmendWor
 
 ### Verification baseline & unverified scope
 
-Verified by `node scripts/verify.mjs` on **2026-11-18** (**21 test files / 513 passed / 0 skipped**, parity snapshot `3cc8ddc3ab3f`), with real-host acceptance recorded on **2026-11-17** and **2026-11-18** in [parity-report.md](docs/parity-report.md) covering real `ApprovalService` waterfall, Desktop GUI flows, Web GUI (`dwf-web`) light/dark themes, cross-session artifacts/transcripts, skill loading, TurnCard/right-sidebar tabs, mobile layout, ACP stdio `allow_once` end-to-end, `@vscode/ripgrep` runtime resolution, and SQLite `VACUUM INTO` backup/restore. Live `workspace-write` PTC execution inside console-less Windows subprocesses hits DSH's `windows-acl` console limitation (`STATUS_DLL_INIT_FAILED` / `worker-exit`), while `danger-full-access` sets `approval: 'never'` so `ctx.approval.request()` fails closed as designed. The current state **must not** be described as a complete clone ("完整复刻").
+Verified by `node scripts/verify.mjs` on **2026-11-18** (**21 test files / 524 passed / 0 skipped**, parity snapshot `3cc8ddc3ab3f`) and `node scripts/install-profile.mjs --context` (`10 passed`), with real-host acceptance recorded on **2026-11-17** and **2026-11-18** in [parity-report.md](docs/parity-report.md) covering real `ApprovalService` waterfall/allow/reject/cancel, Desktop GUI flows, Web GUI (`dwf-web`) light/dark themes, cross-session artifacts/transcripts, skill loading, TurnCard/right-sidebar tabs, mobile layout, ACP stdio `allow_once` end-to-end, `@vscode/ripgrep` runtime resolution, all 8 UI locales (`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`), and SQLite `VACUUM INTO` backup/restore. Live `workspace-write` PTC execution inside console-less Windows subprocesses hits DSH's `windows-acl` console limitation (`STATUS_DLL_INIT_FAILED` / `worker-exit`), while `danger-full-access` sets `approval: 'never'` so `ctx.approval.request()` fails closed as designed. The current state **must not** be described as a complete clone ("完整复刻").
 
-The following areas remain **unverified**:
+The following areas remain **unverified** (or host-constrained):
 
 - **Desktop automated install / uninstall** (`--uninstall` on a real Desktop profile; Desktop installation requires Desktop's CLI or Plugin Manager).
 - **Real Narrator audio capture** on Desktop Electron (UIA3 confirms `LiveSetting=1` and run-detail tablist keyboard navigation works, while Narrator ETW capture requires administrator privileges).
-- **ACP reject / cancel branches & Streamable HTTP MCP variants** (only ACP stdio `allow_once` has been verified end-to-end).
-- **Official tool-artifact store semantics** (binary multipart attachments and paginated/incremental snapshots).
+- **Live ACP reject / cancel transport & Streamable HTTP MCP variants** (plugin-side real `ApprovalService` reject/cancel fail-closed paths are verified in `tests/acceptance.test.ts`, while live ACP transport only ran stdio `allow_once` end-to-end).
+- **Official tool-artifact store semantics & host display/TUI channels** (binary multipart attachments, paginated incremental snapshots, and DSH host UI framing are governed by the DSH host rather than plugin code).
 - **Multi-process journal leases & hot replacement** (assumes one active Host process per `journal.sqlite`).
-- **Six non-`en`/`zh` locales** (only `en` and `zh` dictionaries are registered).
 - **Full green upstream suite (`node scripts/test-upstream.mjs`)** (`child-source-bundled` passes with `%TEMP%` redirected, while `convergence.test.ts` exceeds its 10s wall-clock assertion on this machine).
 
 ### Known local differences from ZCode `3.18.2`
 
 - **Draft and fill filenames**: Inline drafts use `<slug>-<hash8>.ts` (instead of `<slug>.dwf.ts` with `-2` suffixing) and hole fills use `fill-<runId>-<holeId>.ts` (instead of `<run-slug>.<hole-slug>.dwf.ts`), rewriting the run draft in place upon fill.
-- **Workspace realpath containment**: All `path` sources (`CreateWorkflow`, `AmendWorkflow`, `FillWorkflowHole`, `SaveWorkflow`, `EvalWorkflowSnippet`) enforce workspace `realpath` containment and reject paths outside the workspace (intentional hardening).
+- **Workspace realpath containment**: All `path` sources (`CreateWorkflow`, `AmendWorkflow`, `FillWorkflowHole`, `SaveWorkflow`, `EvalWorkflowSnippet`) enforce workspace `realpath` containment and reject paths outside the workspace (intentional hardening; `FillWorkflowHole` `path` otherwise reads UTF-8 verbatim without stripping `/* zcode-workflow` blocks and rejects empty files with `workflow_fill_file_unreadable`).
 - **Narrowed `SaveWorkflow` & `CreateWorkflow.saved` schemas**: `overwrite` and `shadowing` are server-derived by `SavedWorkflows.plan()` rather than passed by the model; `saved.path` is omitted.
-- **Conditional `AmendWorkflow` approval & live retune**: Same-session owned runs (not user-stopped, no new provider) skip confirmation, and in-flight `max_concurrency`-only amendments retune without an approval prompt.
-- **Ordering, escalations, notifications, and snippet clamping**: `ListWorkflowRuns` orders by `rowid DESC` with event-derived `updatedAt`; `escalate` omits upstream's `context` field; completion/hole notifications truncate at 2048 characters; `EvalWorkflowSnippet` clamps out-of-range `timeoutMs` instead of rejecting; `GetWorkflowRun.artifacts` does not sort `primary` first.
+- **Conditional offline `AmendWorkflow` approval**: Same-session owned offline runs (not user-stopped, no new provider) skip confirmation; live `max_concurrency`-only retuning matches ZCode `3.18.2` by skipping the prompt in-flight while refusing non-owned/`user`-stopped settled fallbacks with `workflow_run_settled`.
 
 <a id="dev-note"></a>
 ### Dev Note

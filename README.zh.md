@@ -158,7 +158,7 @@ flowchart TD
 | --- | --- |
 | [`src/host/index.ts`](src/host/index.ts) | Cordis 入口（`apply`）、技能/命令/工具注册、compaction 重置门控、`approval/request` 桥接 |
 | [`src/host/tool-contracts.ts`](src/host/tool-contracts.ts) | 10 个模型面工具 Schema、字节预算与渲染契约唯一事实源 |
-| [`src/host/service.ts`](src/host/service.ts) | 运行编排、`hostPending` 状态机、创建/修订/补全/保存/片段求值逻辑 |
+| [`src/host/service.ts`](src/host/service.ts), [`src/host/notifications.ts`](src/host/notifications.ts) | 运行编排、ZCode 结构化 XML 通知（`120,000` 字符上限）、`hostPending` 状态机、创建/修订/补全/保存/片段求值逻辑 |
 | [`src/host/service-api.ts`](src/host/service-api.ts) | Host 服务契约类型（`ApprovalView`、`UiSnapshot`、`UiHole`、`WorkflowApprovalBridge`） |
 | [`src/host/approval-policy.ts`](src/host/approval-policy.ts) | 审批规则、`isOwnedPredecessor`、新增 provider 检测与载荷构造 |
 | [`src/host/drafts.ts`](src/host/drafts.ts), [`src/host/saved.ts`](src/host/saved.ts) | 草稿与 `.dwf.ts` 元数据读写、工作区 `realpath` 防逃逸校验 |
@@ -172,7 +172,7 @@ flowchart TD
 | [`src/client/`](src/client/index.tsx) | React 客户端插槽、工作流中心、时间线与阶段清单、产物视图、留白/提问、已保存表单与无障碍导航 |
 | [`skills/dynamic-workflows/`](skills/dynamic-workflows/SKILL.md) | 随包分发的动态工作流创作指南、常见模式与示例 |
 | [`vendor/zcode/`](vendor/zcode/SOURCE.json) | 固定基线 ZCode `3.18.2` 核心引擎、运行时与时间线展示模型 |
-| [`locale/`](locale/en.json) | `en.json` 与 `zh.json` 1:1 对齐语言包 |
+| [`locale/`](locale/en.json) | 8 套 UI 多语言字典（`de`、`en`、`es`、`fr`、`ja`、`pt`、`ru`、`zh`；1:1 键名对齐） |
 
 </details>
 
@@ -212,7 +212,7 @@ flowchart TD
 
 #### 模型看到什么
 
-主代理可见 10 个工具定义（`CreateWorkflow` 至 `EvalWorkflowSnippet`），输出受 `24,000` 字节（`GetWorkflowRun` 为 `400,000` 字节）预算约束，并以 2048 字符截断的运行完成/留白通知回收状态。每个演员运行在独立子会话中并持有专属 `submit_result` / `escalate` 工具，中间消息不污染主会话上下文。
+主代理可见 10 个工具定义（`CreateWorkflow` 至 `EvalWorkflowSnippet`），输出受 `24,000` 字节（`GetWorkflowRun` 为 `400,000` 字节）预算约束，并以对齐 ZCode `3.18.2` 的结构化通知（`<task-notification>`、`<workflow-hole>`、`<workflow-escalation>`、`<workflow-stall>`，上限 `120,000` 字符并抑制 `superseded` 冗余完成通知）回收状态。每个演员运行在独立子会话中并持有专属 `submit_result` / `escalate`（支持可选 `context`）工具，中间消息不污染主会话上下文。
 
 #### Token 影响
 
@@ -228,25 +228,23 @@ flowchart TD
 
 ### 当前验收基线与已知未验收范围
 
-仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 513 passed / 0 skipped**，契约快照 `3cc8ddc3ab3f`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖最小上下文打包安装校验、真实 `ApprovalService` 审批瀑布流、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；`danger-full-access` 下 `approval: 'never'` 按契约 fail closed 拒绝工具审批）。当前状态**不得称为“完整复刻”**。
+仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 524 passed / 0 skipped**，契约快照 `3cc8ddc3ab3f`）及 `node scripts/install-profile.mjs --context`（`10 passed`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖真实 `ApprovalService` 瀑布流（含允许、拒绝与取消 fail-closed 分支）、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析、8 套完整 UI locale（`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`）与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；`danger-full-access` 下 `approval: 'never'` 按契约 fail closed 拒绝工具审批）。当前状态**不得称为“完整复刻”**。
 
-以下范围**尚未验收**：
+以下范围**尚未验收**（或受宿主边界约束）：
 
 - **Desktop 自动安装 / 卸载**（真实 Desktop profile 的 `--uninstall`；Desktop 安装需经 Desktop 命令运行时或 Plugin Manager 手工完成）。
 - **Desktop Electron 下真实 Narrator 朗读音频录制**（UIA3 已核对 `LiveSetting=1` 与运行详情 tablist 键盘导航；Narrator ETW 捕获需管理员权限）。
-- **ACP 拒绝/取消分支与 Streamable HTTP MCP 变体**（仅 ACP stdio `allow_once` 分支已验收）。
-- **官方 tool-artifact store 语义**（二进制 multipart 附件上传与分页增量 snapshot）。
+- **真实 ACP 拒绝/取消传输分支与 Streamable HTTP MCP 变体**（插件侧真实 `ApprovalService` 的拒绝与取消 fail-closed 分支已在 `tests/acceptance.test.ts` 通过，真实 ACP 传输仅验收了 stdio `allow_once`）。
+- **官方 tool-artifact store 语义与宿主 display/TUI 通道**（二进制 multipart 附件、分页增量 snapshot 及 DSH 宿主 UI 外壳由宿主层决定，插件无法越界重写）。
 - **多进程 / 多实例共享 journal 租约与热替换**（默认单 Desktop profile 单 Host 进程）。
-- **en/zh 之外的 6 种 locale**（当前只注册英文与中文词典）。
 - **上游 2,148 项全绿（`node scripts/test-upstream.mjs`）**（Windows 重定向 `%TEMP%` 后 `child-source-bundled` 通过，但 `convergence.test.ts` 的 10s 时间断言在本机仍超时失败）。
 
 ### 已知本地差异（对比 ZCode `3.18.2`）
 
 - **草稿与留白文件名**：内联草稿使用 `<slug>-<hash8>.ts`（官方为 `<slug>.dwf.ts` + `-2` 顺延）；留白文件使用 `fill-<runId>-<holeId>.ts`（官方为 `<run-slug>.<hole-slug>.dwf.ts`），补全成功后原地重写 run 草稿。
-- **工作区 `realpath` 包含检查**：所有脚本 `path` 来源（Create/Amend/Fill/Save/Eval）均强制校验位于工作区内并拒绝外部路径（有意安全加固；官方接受任意绝对路径）。
+- **工作区 `realpath` 包含检查**：所有脚本 `path` 来源（Create/Amend/Fill/Save/Eval）均强制校验位于工作区内并拒绝外部路径（有意安全加固；`FillWorkflowHole` `path` 已按官方语义逐字节读取、不剥 `/* zcode-workflow` 注释块，并在空文件时拒绝 `workflow_fill_file_unreadable`）。
 - **收窄的 `SaveWorkflow` 与 `CreateWorkflow.saved` Schema**：`overwrite` 与 `shadowing` 由服务端 `SavedWorkflows.plan()` 派生，不接受模型传入；`saved.path` 不暴露。
-- **条件化 `AmendWorkflow` 审批与运行中并发热调**：本会话拥有且非用户停止、且不引入新 provider 时免问；运行中仅改 `max_concurrency` 时原地热调不弹审批。
-- **排序、提问上下文、通知与求值差异**：`ListWorkflowRuns` 按 `rowid DESC` 排序并由事件首末时间推导 `updatedAt`；`escalate` 暂不含 `context` 字段；完成/留白通知按 2048 字符截断；`EvalWorkflowSnippet` 越界 `timeoutMs` 做钳制而非拒绝；`GetWorkflowRun.artifacts` 未按 `primary` 置顶排序。
+- **离线 `AmendWorkflow` 条件化审批**：本会话拥有且非用户停止、且不引入新 provider 时免问；运行中仅改 `max_concurrency` 时原地热调不弹审批（与 ZCode `3.18.2` 原生 live retune 一致，并在已结算竞态且非本会话拥有或用户已停止时拒绝 `workflow_run_settled`）。
 
 <a id="dev-note"></a>
 ### 开发备注

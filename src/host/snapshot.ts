@@ -9,6 +9,7 @@ import type {
 } from './service-api.js';
 import type { SqliteJournal } from '../journal/sqlite.js';
 import { describeScriptPath } from './drafts.js';
+import { primaryFirstArtifacts } from './notifications.js';
 
 const LOG_TAIL_LIMIT = 20;
 const SUBAGENT_LIMIT = 64;
@@ -287,7 +288,7 @@ export function projectError(run: RunRecord): GetWorkflowRunOutput['error'] {
 
 export function projectArtifacts(index: EventIndex): GetWorkflowRunArtifact[] | undefined {
   if (index.artifacts.size === 0) return undefined;
-  return [...index.artifacts.values()].map(artifact => ({
+  return primaryFirstArtifacts([...index.artifacts.values()].map(artifact => ({
     id: artifact.id,
     kind: artifact.kind as GetWorkflowRunArtifact['kind'],
     ...(artifact.title === undefined ? {} : { title: artifact.title }),
@@ -297,7 +298,7 @@ export function projectArtifacts(index: EventIndex): GetWorkflowRunArtifact[] | 
     ...(artifact.sourcePath === undefined ? {} : { sourcePath: artifact.sourcePath }),
     itemCount: index.reportCounts.get(artifact.id) ?? 0,
     ...(artifact.primary === true ? { primary: true as const } : {}),
-  }));
+  })));
 }
 
 export function projectPhases(run: RunRecord, index: EventIndex, nodes: readonly NodeRecord[], status: RunStatus): GetWorkflowRunPhase[] | undefined {
@@ -563,8 +564,9 @@ function buildToolSnapshot(
   const phases = projectPhases(run, index, ledger.nodes, run.status);
   const subagents = projectSubagents(run, index, ledger.actors, ledger.nodes, live.map(question => ({ qid: question.qid, actor: question.actor })));
   const artifacts = projectArtifacts(index);
-  const createdAt = service.journal.firstEventTime(run.runId) ?? 0;
-  const updatedAt = service.journal.lastEventTime(run.runId) ?? createdAt;
+  const runTimes = typeof service.journal.runTimes === 'function' ? service.journal.runTimes(run.runId) : undefined;
+  const createdAt = runTimes?.createdAt ?? service.journal.firstEventTime(run.runId) ?? 0;
+  const updatedAt = runTimes?.updatedAt ?? service.journal.lastEventTime(run.runId) ?? createdAt;
   const ownedByThisSession = run.parentSessionId !== undefined && run.parentSessionId === service.sessionIdOf(parent);
   const base: Omit<GetWorkflowRunOutput, 'summary'> = {
     runId: run.runId,

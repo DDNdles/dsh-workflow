@@ -13,12 +13,21 @@ import { DshDriver, NativeActorBackend } from '../driver/dsh.js';
 import { DshProgramExecutor, World } from '../driver/world.js';
 import { startManagedRun } from '../runtime/managed.js';
 import { SAVED_WORKFLOW_SENTINEL, SavedWorkflows, analyzeSavedScript, resolveArguments } from './saved.js';
-import { describeScriptPath, readWorkflowScriptFile, rewriteDraftScript, writeFillDraft, writeWorkflowDraft } from './drafts.js';
+import { describeScriptPath, readFillScriptFile, readWorkflowScriptFile, rewriteDraftScript, writeFillDraft, writeWorkflowDraft } from './drafts.js';
 import {
-  applyAdjustment, buildApprovalPayload, introducesProviders, needsApproval,
+  applyAdjustment, buildApprovalPayload, introducesProviders, isOwnedPredecessor, needsApproval,
   type ApprovalOperation, type ApprovalPolicyDecision, type PreparedWorkflow,
   type WorkflowMeta, type WorkflowRoute, type WorkflowSettingsAdjustment,
 } from './approval-policy.js';
+import {
+  buildWorkflowArtifactsNotificationSection,
+  buildWorkflowReportsNotificationSection,
+  formatLocalWorkflowTaskNotification,
+  formatWorkflowEscalationNotification,
+  formatWorkflowStallNotification,
+  serializeWorkflowResult,
+  truncateTaskNotification,
+} from './notifications.js';
 import {
   countNodeStatuses, deriveLabel, holesForApproval, projectSubagents, rebuildHoles,
   toolSnapshot as projectToolSnapshot, uiSnapshot as projectUiSnapshot, indexEvents, type SnapshotService,
@@ -55,8 +64,8 @@ import {
   routeString,
   sessionKey,
   snippetArtifactOversize,
-  truncateText,
   tryBoundGraph,
+  validateEvalInput,
 } from './service-helpers.js';
 
 export {
@@ -309,7 +318,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const run = this.journal.getRun(runId);
     if (!run) throw new Error(`Workflow run ${runId} was not found`);
     if (this.isSessionClosed(parent)) return run;
-    if (run.cwd !== undefined && run.cwd !== this.cwdOf(parent)) throw new Error('Workflow run belongs to another project');
+    if (run.cwd !== this.cwdOf(parent)) throw new Error('Workflow run belongs to another project');
     return run;
   }
 
@@ -836,7 +845,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       return {
         ok: false,
         diagnostics: resolved.diagnostics,
-        response: compileFailureResponse(draftPath, source.cwd, resolved.diagnostics, source.bodyLineOffset ?? 0),
+        response: compileFailureResponse(
+          { kind: source.kind === 'path' ? 'path' : 'draft', path: draftPath ?? source.sourcePath },
+          source.cwd,
+          resolved.diagnostics,
+          source.bodyLineOffset ?? 0,
+        ),
         ...(resolved.causalityGraph === undefined ? {} : { causalityGraph: resolved.causalityGraph }),
       };
     }
@@ -949,7 +963,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     let body: string;
     let fillFile: string | undefined;
     if (hasPath) {
-      const read = await readWorkflowScriptFile(writableCwd, input.path!);
+      const read = await readFillScriptFile(writableCwd, input.path!);
       body = read.script;
       fillFile = read.absolutePath;
       if (this.rejectedFills.get(key) === body) {
@@ -1083,23 +1097,30 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   private async performAmend(parent: Host, input: any, signal: AbortSignal, options: ServiceCallOptions): Promise<CreateWorkflowOutput> {
     this.reconcile(parent);
-    const previous = this.runForProject(parent, input.run_id);
-    const live = this.active.get(input.run_id);
+    let previous = this.runForProject(parent, input.run_id);
+    let live = this.active.get(input.run_id);
     const retuneOnly = input.script === undefined && input.path === undefined && input.subagent_model === undefined && input.name === undefined && input.max_concurrency !== undefined;
     if (retuneOnly && live) {
       const next = input.max_concurrency === null ? this.defaultConcurrency : Math.max(1, Math.trunc(input.max_concurrency));
       const previousMax = previous.caps.maxConcurrency;
-      if (next === previousMax) return { ok: false, diagnostics: [], response: `Run ${input.run_id} already runs with max_concurrency ${next}; nothing changed.` };
+      if (next === previousMax) return { ok: false, diagnostics: [], response: `workflow_retune_unchanged: Run ${input.run_id} already runs with max_concurrency ${next}; nothing changed.` };
       const changed = live.engine.setMaxConcurrency(next);
-      if (!changed) return { ok: false, diagnostics: [], response: `Run ${input.run_id} settled before the new parallelism limit could take hold; nothing changed.` };
-      this.journal.updateRunCaps(input.run_id, { maxConcurrency: next });
-      this.publish();
-      return {
-        ok: true,
-        diagnostics: [],
-        response: `Run ${input.run_id} now runs with max_concurrency ${next} (was ${previousMax}; default ${this.defaultConcurrency}). Nothing was stopped, created or replayed.`,
-        retuned: { runId: input.run_id, maxConcurrency: next, previous: previousMax, defaultConcurrency: this.defaultConcurrency },
-      };
+      if (changed) {
+        this.journal.updateRunCaps(input.run_id, { maxConcurrency: next });
+        this.publish();
+        return {
+          ok: true,
+          diagnostics: [],
+          response: `Run ${input.run_id} now runs with max_concurrency ${next} (was ${previousMax}; default ${this.defaultConcurrency}). Nothing was stopped, created or replayed.`,
+          retuned: { runId: input.run_id, maxConcurrency: next, previous: previousMax, defaultConcurrency: this.defaultConcurrency },
+        };
+      }
+      await live.done;
+      live = undefined;
+      previous = this.runForProject(parent, input.run_id);
+      if (!isOwnedPredecessor(previous, parent.id)) {
+        return { ok: false, diagnostics: [], response: `workflow_run_settled: Run ${input.run_id} settled before the new parallelism limit could take hold; nothing changed.` };
+      }
     }
     if (input.script !== undefined && input.path !== undefined) throw new Error('Provide at most one revised script: `path` or `script`, never both.');
     this.preflightAmend(previous);
@@ -1114,16 +1135,30 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       script = read.script;
       sourcePath = read.absolutePath;
       bodyLineOffset = read.bodyLineOffset;
-      if (createHash('sha256').update(script).digest('hex') === previous.scriptHash) {
+      const sameBytes = createHash('sha256').update(script).digest('hex') === previous.scriptHash;
+      if (sameBytes && input.max_concurrency === undefined && input.subagent_model === undefined) {
         return { ok: false, diagnostics: [], response: `script_unchanged: ${describeScriptPath(cwd, sourcePath)} holds the same bytes as run ${input.run_id}; nothing was amended.` };
       }
     } else if (input.script !== undefined) {
       script = input.script;
       draftPath = (await writeWorkflowDraft(cwd, { name: input.name ?? previous.name ?? 'workflow', source: script }))?.path;
     } else {
-      if (previous.scriptText === undefined) throw new Error(`run ${input.run_id} has no stored script to amend`);
+      if (previous.scriptText === undefined) throw new Error(`workflow_amend_script_unavailable: run ${input.run_id} has no stored script to amend`);
       script = previous.scriptText;
-      sourcePath = oldMeta?.scriptPath;
+      if (oldMeta?.scriptPath !== undefined) {
+        try {
+          const kept = await readWorkflowScriptFile(cwd, oldMeta.scriptPath);
+          if (kept.script === script) {
+            sourcePath = kept.absolutePath;
+            bodyLineOffset = kept.bodyLineOffset;
+          }
+        } catch {
+          sourcePath = undefined;
+        }
+      }
+      if (sourcePath === undefined) {
+        draftPath = (await writeWorkflowDraft(cwd, { name: input.name ?? previous.name ?? 'workflow', source: script }))?.path;
+      }
     }
     const nextModel = input.subagent_model === undefined ? undefined : input.subagent_model;
     const maxInput = input.max_concurrency === undefined ? previous.caps.maxConcurrency : input.max_concurrency;
@@ -1137,7 +1172,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       return {
         ok: false,
         diagnostics: resolved.diagnostics,
-        response: compileFailureResponse(draftPath ?? sourcePath, cwd, resolved.diagnostics, bodyLineOffset ?? oldMeta?.scriptLineOffset ?? 0),
+        response: compileFailureResponse(
+          { kind: draftPath !== undefined ? 'draft' : 'path', path: draftPath ?? sourcePath },
+          cwd,
+          resolved.diagnostics,
+          bodyLineOffset ?? oldMeta?.scriptLineOffset ?? 0,
+        ),
         ...(resolved.causalityGraph === undefined ? {} : { causalityGraph: resolved.causalityGraph }),
       };
     }
@@ -1204,6 +1244,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const holePhases = collectPhaseNames(prepared.compilation.analysis.flow);
     const holeLineOffset = prepared.meta.scriptLineOffset ?? 0;
     const draftPath = prepared.scriptPath === undefined ? undefined : describeScriptPath(cwd, prepared.scriptPath);
+    const runLabel = prepared.name || id;
     const createDriver = (sink: any) => new DshDriver(this.ctx, parent, id, this.journal, sink, world, this.backend, (event: any) => {
       this.publish();
       if (event.type === 'hole-reached') {
@@ -1213,6 +1254,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         const phaseIndex = holePhases.phaseNames.indexOf(name);
         this.notify(parent, holeNotification({
           runId: id,
+          runLabel,
           siteId,
           name,
           ...(site?.typeText === undefined ? {} : { type: site.typeText }),
@@ -1222,10 +1264,19 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
           ...(phaseIndex >= 0 && holePhases.phaseNames[phaseIndex + 1] !== undefined ? { after: holePhases.phaseNames[phaseIndex + 1] } : {}),
           ...(typeof event.prompt === 'string' && event.prompt !== '' ? { prompt: event.prompt } : {}),
         }));
+      } else if (event.type === 'run-stalled') {
+        const sinceMs = typeof event.sinceMs === 'number' && Number.isFinite(event.sinceMs) ? event.sinceMs : 0;
+        this.notify(parent, formatWorkflowStallNotification({
+          runLabel,
+          runId: id,
+          sinceMs,
+          ...(typeof event.reason === 'string' && event.reason.length > 0 ? { reason: event.reason } : {}),
+          ...(typeof event.cap === 'number' && Number.isFinite(event.cap) ? { cap: event.cap } : {}),
+        }));
       } else if (event.type === 'ask-finished') {
         this.withdrawQuestions(id, event.instance);
       }
-    }, (ask: any, question: string, signal: AbortSignal) => this.escalate(parent, id, ask, question, signal), prepared.meta.defaultRoute as unknown as Record<string, string>, prepared.meta.modelBindings);
+    }, (ask: any, question: string, signal: AbortSignal, context?: string) => this.escalate(parent, id, ask, question, signal, context), prepared.meta.defaultRoute as unknown as Record<string, string>, prepared.meta.modelBindings);
     const phases = collectPhaseNames(prepared.compilation.analysis.flow);
     const launch = {
       inputId: toolCallId ?? id,
@@ -1249,8 +1300,10 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       try { driver.dispose(); await driver.drained(); }
       catch (error) { this.ctx.logger?.warn?.(`Workflow ${id} release: ${String(error)}`); }
       this.active.delete(id); this.publish();
-      this.journal.markNotice(id, 'pending');
-      this.notifyCompletion(parent, id);
+      if (this.journal.getRun(id)?.stopReason !== 'superseded') {
+        this.journal.markNotice(id, 'pending');
+        this.notifyCompletion(parent, id);
+      }
       this.journal.markNotice(id, 'delivered');
       return result;
     }).catch(error => {
@@ -1397,7 +1450,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   // ——————————————————————————————— 问题 ———————————————————————————————
 
-  private escalate(parent: Host, runId: string, ask: any, question: string, signal: AbortSignal): Promise<string> {
+  private escalate(parent: Host, runId: string, ask: any, question: string, signal: AbortSignal, context?: string): Promise<string> {
     const id = `dwfq-${randomUUID()}`;
     const actorSiteId = ask.actor?.ref?.siteId ?? ask.actor?.siteId ?? '';
     const actorOrdinal = ask.actor?.ref?.ordinal ?? ask.actor?.ordinal ?? 0;
@@ -1408,10 +1461,20 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       id, qid: id, runId, actor,
       ...(actorName === undefined ? {} : { actorName }),
       question,
+      ...(context !== undefined && context.length > 0 ? { context } : {}),
       askedAt, createdAt: askedAt, status: 'waiting', actorSiteId, actorOrdinal,
     };
     this.journal.putQuestion(id, runId, record);
-    this.notify(parent, `Workflow ${runId}: subagent ${actorName ?? actor} asks: ${question}\nAnswer with ResolveWorkflowQuestion using question_id ${id}.`);
+    const run = this.journal.getRun(runId);
+    const runLabel = run ? deriveLabel(run).label : runId;
+    this.notify(parent, formatWorkflowEscalationNotification({
+      runLabel,
+      runId,
+      qid: id,
+      actor: actorName ?? actor,
+      question,
+      ...(context !== undefined && context.length > 0 ? { context } : {}),
+    }));
     this.publish();
     return new Promise<string>((resolve, reject) => {
       const abort = () => {
@@ -1503,8 +1566,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const page = truncated ? rows.slice(0, limit) : rows;
     const runs = page.map(run => {
       const label = deriveLabel(run);
-      const createdAt = this.journal.firstEventTime(run.runId) ?? 0;
-      const updatedAt = this.journal.lastEventTime(run.runId) ?? createdAt;
+      const times = typeof this.journal.runTimes === 'function' ? this.journal.runTimes(run.runId) : undefined;
+      const createdAt = times?.createdAt ?? this.journal.firstEventTime(run.runId) ?? 0;
+      const updatedAt = times?.updatedAt ?? this.journal.lastEventTime(run.runId) ?? createdAt;
       const owned = run.parentSessionId === owner;
       return {
         runId: run.runId,
@@ -1606,6 +1670,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const started = Date.now();
     this.reconcile(parent);
     const request: EvalWorkflowSnippetInput = typeof input === 'string' ? { code: input } : input;
+    validateEvalInput(request);
     const hasCode = request.code !== undefined;
     const hasPath = request.path !== undefined;
     if (!hasCode && !hasPath) {
@@ -1793,20 +1858,41 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     void (async () => {
       try {
         const run = this.journal.getRun(runId);
-        if (!run) return;
+        if (!run || run.stopReason === 'superseded') return;
         const projection = await projectToolSnapshot(this.snapshotSource(), parent, run).catch(() => undefined);
-        const summary = projection?.summary ?? `${run.status}${run.stopReason === undefined ? '' : ` (${run.stopReason})`}`;
-        this.notify(parent, `Workflow ${runId} ${run.status}${run.stopReason === undefined ? '' : ` (${run.stopReason})`}. ${truncateText(summary, 1900)} Read GetWorkflowRun for reports, artifacts and usage.`);
+        const runStatus = (run.status === 'errored' || run.status === 'stopped') ? run.status : 'completed';
+        const reportItems = this.journal.listNodes(runId, { kinds: ['report'], withResult: true, limit: 256 }).map(node => node.result);
+        const reportCount = this.journal.countNodes(runId, 'report');
+        const reports = buildWorkflowReportsNotificationSection(reportItems, reportCount);
+        const artifacts = buildWorkflowArtifactsNotificationSection(projection?.artifacts);
+        const result = run.status === 'completed' ? serializeWorkflowResult(run.result) : undefined;
+        const meta = this.metaForRunSync(run);
+        const rawScriptPath = meta?.scriptPath;
+        const scriptPath = rawScriptPath === undefined ? undefined : describeScriptPath(this.cwdOf(parent), rawScriptPath);
+        const text = formatLocalWorkflowTaskNotification({
+          runId,
+          runStatus,
+          ...(run.stopReason === undefined ? {} : { stopReason: run.stopReason }),
+          ...(run.toolCallId === undefined ? {} : { toolUseId: run.toolCallId }),
+          description: projection?.label ?? deriveLabel(run).label,
+          ...(result === undefined ? {} : { result }),
+          ...(projection?.error === undefined ? {} : { error: projection.error.message, failure: projection.error }),
+          ...(reports === undefined ? {} : { reports }),
+          ...(artifacts === undefined ? {} : { artifacts }),
+          ...(scriptPath === undefined ? {} : { scriptPath }),
+          deliveryGuidance: true,
+        });
+        this.notify(parent, text);
       } catch (error) { this.ctx.logger?.warn?.(`Workflow ${runId} notice: ${String(error)}`); }
     })();
   }
 
   /**
    * 用户可见的通知：优先用 dsh 的 `createUserMessage`（身份/来源一致）；宿主没装那个包时
-   * 退回同形对象（测试与最小宿主）。消息截到 2KB——完成摘要不是又一份报告。
+   * 退回同形对象（测试与最小宿主）。按官方 ZCode 契约在 `120_000` 字符处封顶。
    */
   notify(parent: Host, text: string): void {
-    const content = [{ type: 'text', text: truncateText(text, 2048) }];
+    const content = [{ type: 'text', text: truncateTaskNotification(text) }];
     const source = { kind: 'agent-message', form: 'relay', senderSessionId: parent?.id };
     void (async () => {
       try {

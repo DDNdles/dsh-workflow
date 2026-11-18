@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ChevronRight, ExternalLink, Maximize2, Play, RefreshCw, Square, Workflow } from 'lucide-react';
+import de from '../../locale/de.json' with { type: 'json' };
 import en from '../../locale/en.json' with { type: 'json' };
+import es from '../../locale/es.json' with { type: 'json' };
+import fr from '../../locale/fr.json' with { type: 'json' };
+import ja from '../../locale/ja.json' with { type: 'json' };
+import pt from '../../locale/pt.json' with { type: 'json' };
+import ru from '../../locale/ru.json' with { type: 'json' };
 import zh from '../../locale/zh.json' with { type: 'json' };
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
 import { flattenDictionary } from './locale.js';
@@ -683,7 +689,16 @@ const css = `
 ` + ZCODE_CSS;
 
 export function apply(ctx: any) {
-  ctx.effect(() => ctx.locale.register(NS, { en: flattenDictionary(en), zh: flattenDictionary(zh) }));
+  ctx.effect(() => ctx.locale.register(NS, {
+    de: flattenDictionary(de),
+    en: flattenDictionary(en),
+    es: flattenDictionary(es),
+    fr: flattenDictionary(fr),
+    ja: flattenDictionary(ja),
+    pt: flattenDictionary(pt),
+    ru: flattenDictionary(ru),
+    zh: flattenDictionary(zh),
+  }));
   const t = ctx.locale.bind(NS);
   ctx.effect(() => {
     const style = document.createElement('style');

@@ -94,7 +94,13 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
     for (const relative of [
       'dist/host/index.js',
       'dist/client.js',
+      'locale/de.json',
       'locale/en.json',
+      'locale/es.json',
+      'locale/fr.json',
+      'locale/ja.json',
+      'locale/pt.json',
+      'locale/ru.json',
       'locale/zh.json',
       'skills/dynamic-workflows/SKILL.md',
       'vendor/zcode/dynamic-workflow/dist/index.js',

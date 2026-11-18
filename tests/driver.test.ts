@@ -162,11 +162,11 @@ function setup(options: {
     stopRun: vi.fn(), runStalled: vi.fn(),
   };
   const onEvent = vi.fn();
-  let onQuestionImpl: (state: any, question: string, signal: AbortSignal) => Promise<string> = async () => 'main-agent answer';
+  let onQuestionImpl: (state: any, question: string, signal: AbortSignal, context?: string) => Promise<string> = async () => 'main-agent answer';
   const driver = new DshDriver(
     ctx, parent, 'run-test', journal, sink,
     { cwd: 'C:/project', read: vi.fn(), publish: vi.fn() } as any,
-    new NativeActorBackend(ctx), onEvent, (state, question, signal) => onQuestionImpl(state, question, signal), { provider: 'test-provider', model: 'test-model' },
+    new NativeActorBackend(ctx), onEvent, (state, question, signal, context) => onQuestionImpl(state, question, signal, context), { provider: 'test-provider', model: 'test-model' },
   );
 
   function createScope(id: string) {
@@ -294,7 +294,7 @@ function setup(options: {
     get createdListenerCount() { return createdListeners.length; },
     set autoRun(value: boolean) { autoRun = value; },
     set failActivations(value: number) { failActivations = value; },
-    set onQuestion(value: (state: any, question: string, signal: AbortSignal) => Promise<string>) { onQuestionImpl = value; },
+    set onQuestion(value: (state: any, question: string, signal: AbortSignal, context?: string) => Promise<string>) { onQuestionImpl = value; },
     push(script: TurnScript) { scripts.push(script); },
     ensureAgent,
     openTurn,
@@ -498,6 +498,28 @@ describe('DSH workflow actor lifecycle', () => {
     await drain(host.driver);
     expect(host.onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'ask-finished' }));
     expect(host.sink.askFailed).not.toHaveBeenCalled();
+  });
+
+  it('forwards optional escalate context to onQuestion', async () => {
+    const host = setup();
+    host.autoRun = false;
+    const actor = await host.driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'analyst' });
+    host.persisted.add(actor.id);
+    const agent = await host.ensureAgent(actor.id);
+    const seen: Array<{ question: string; context?: string }> = [];
+    host.onQuestion = async (_state, question, _signal, context) => {
+      seen.push({ question, ...(context === undefined ? {} : { context }) });
+      return 'answer';
+    };
+    host.driver.startAsk(actor, { siteId: 'ask-ctx', ordinal: 1 }, { instructions: 'escalate', typed: false });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    host.openTurn(agent);
+    const escalate = agent.ctx.toolsByName.get('escalate');
+    expect(escalate.parameters.properties).toHaveProperty('context');
+    await expect(escalate.execute({ question: 'Which branch?', context: 'Tried branch A and hit 404.' })).resolves.toBe('answer');
+    expect(seen).toEqual([{ question: 'Which branch?', context: 'Tried branch A and hit 404.' }]);
+    await host.finishTurn(agent, { text: 'done' });
+    await drain(host.driver);
   });
 
   it('counts read+bash as two world tool calls and keeps counts across a nudge', async () => {

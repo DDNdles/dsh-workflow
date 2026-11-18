@@ -1288,5 +1288,34 @@ describe('question and resume contract edges', () => {
       inFlight: { inputHash: 'h2', messageBoundary: 5 },
     });
   });
+
+  it('forwards driver run-stalled events into structured <workflow-stall> notifications', async () => {
+    const h = await host();
+    const created = await h.service.create(h.agent, { name: 'Stall watch', script: holeScript('wait') }, new AbortController().signal);
+    expect(created.ok).toBe(true);
+    const runId = created.backgroundTaskId!;
+    await waitForHole(h, runId);
+
+    const active = h.service.active.get(runId)!;
+    active.driver.emit({ type: 'run-stalled', sinceMs: 45_000, reason: 'ask timeout', cap: 3 });
+
+    const stallText = await waitFor(() => {
+      for (const notice of h.notices as any[]) {
+        const text = notice?.content?.[0]?.text;
+        if (typeof text === 'string' && text.includes('<workflow-stall>')) return text;
+      }
+      return undefined;
+    }, { timeout: 5_000, label: 'workflow stall notification' });
+
+    expect(stallText).toContain(`<run-id>${runId}</run-id>`);
+    expect(stallText).toContain('<run>Stall watch</run>');
+    expect(stallText).toContain('<since-ms>45000</since-ms>');
+    expect(stallText).toContain('<dominant-reason>ask timeout</dominant-reason>');
+    expect(stallText).toContain('<cap>3</cap>');
+    expect(stallText).toContain('It is still running and needs nothing from you.');
+
+    await h.service.stop(h.agent.id, runId);
+    await active.done.catch(() => undefined);
+  });
 });
 

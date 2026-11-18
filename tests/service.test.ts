@@ -9,6 +9,7 @@ import { WorkflowService } from '../src/host/service.js';
 import {
   captureSnippetLog, collectSnippetLogs, holeNotification, normalizeSnippetTimeout, snippetArtifactOversize,
 } from '../src/host/service.js';
+import { TASK_NOTIFICATION_MAX_CHARS, formatLocalWorkflowTaskNotification } from '../src/host/notifications.js';
 
 let root: string;
 let cwd: string;
@@ -255,19 +256,34 @@ describe('snippet evaluation', () => {
 });
 
 describe('hole notifications', () => {
-  it('names the site id, draft path, line, prompt and neighbouring phases', () => {
+  it('formats official <workflow-hole> XML, context instructions, and 4000-char prompt bound', () => {
     const text = holeNotification({
-      runId: 'dwfrun-1', siteId: 'hole#21b40fca', name: 'pick', type: 'string', line: 12,
+      runId: 'dwfrun-1', runLabel: 'Review run', siteId: 'hole#21b40fca', name: 'pick', type: 'string', line: 12,
       draftPath: '.dsh/workflow-drafts/review-abc.ts', before: 'plan', after: 'review', prompt: 'Pick one',
     });
-    expect(text).toContain('"pick"');
-    expect(text).toContain('hole#21b40fca');
-    expect(text).toContain('type string');
-    expect(text).toContain('line 12 of .dsh/workflow-drafts/review-abc.ts');
-    expect(text).toContain('phase before plan');
-    expect(text).toContain('phase after review');
-    expect(text).toContain('FillWorkflowHole with hole_id hole#21b40fca');
-    expect(text).toContain('Prompt: Pick one');
+    expect(text).toContain('[SYSTEM NOTIFICATION - NOT USER INPUT]');
+    expect(text).toContain('<workflow-hole>');
+    expect(text).toContain('<run>Review run</run>');
+    expect(text).toContain('<hole-id>hole#21b40fca</hole-id>');
+    expect(text).toContain('<name>pick</name>');
+    expect(text).toContain('<type>string</type>');
+    expect(text).toContain('<prompt>Pick one</prompt>');
+    expect(text).toContain('<draft>.dsh/workflow-drafts/review-abc.ts</draft>');
+    expect(text).toContain('<line>12</line>');
+    expect(text).toContain('<before>plan</before>');
+    expect(text).toContain('<after>review</after>');
+    expect(text).toContain('between phases "plan" and "review"');
+    expect(text).toContain('Read the draft at .dsh/workflow-drafts/review-abc.ts (the hole is on line 12)');
+    expect(text).toContain('call FillWorkflowHole with run_id="dwfrun-1" and hole_id="hole#21b40fca"');
+    expect(text).toContain('must return a value of type `string`');
+    expect(text).toContain('Write only the statements');
+
+    const clipped = holeNotification({
+      runId: 'dwfrun-1', siteId: 'hole#21b40fca', name: 'pick', prompt: 'p'.repeat(5000),
+    });
+    const match = /<prompt>([\s\S]*?)<\/prompt>/.exec(clipped);
+    expect(match?.[1]?.length).toBe(4000);
+    expect(match?.[1]?.endsWith('…')).toBe(true);
   });
 });
 
@@ -334,10 +350,11 @@ describe('list projection', () => {
     const ui = await service.list(parent(), { projection: 'ui' }) as any;
     expect(ui.cursor).toBeTypeOf('number');
     expect(ui.approvals).toEqual([]);
-    expect(ui.runs.find((r: any) => r.runId === 'run-b')?.ownerSessionId).toBe('sibling');
-    expect(ui.runs[0].progress).toMatchObject({ nodesObserved: 1, nodesRunning: 1 });
-    expect(ui.runs[0].actorsSummary).toEqual([{ name: 'Worker', state: 'executing' }]);
-    expect(ui.runs[0].lastEvent).toMatchObject({ type: 'log' });
+    const siblingRow = ui.runs.find((r: any) => r.runId === 'run-b');
+    expect(siblingRow?.ownerSessionId).toBe('sibling');
+    expect(siblingRow?.progress).toMatchObject({ nodesObserved: 1, nodesRunning: 1 });
+    expect(siblingRow?.actorsSummary).toEqual([{ name: 'Worker', state: 'executing' }]);
+    expect(siblingRow?.lastEvent).toMatchObject({ type: 'log' });
   });
 
   it('clamps limit to 1..50, defaults to 20, and reports truncated', async () => {
@@ -522,14 +539,15 @@ describe('read and control surfaces', () => {
     await expect(service.resume(parent(), 'broken', new AbortController().signal)).rejects.toThrow('compile_failed');
   });
 
-  it('notifies with a bounded user message even when the host lacks dsh-llm', async () => {
+  it('notifies with a bounded user message at the 120k ZCode limit even when the host lacks dsh-llm', async () => {
     const service = newService();
     const followup = vi.fn();
-    service.notify({ ...parent(), followup }, 'x'.repeat(3000));
+    service.notify({ ...parent(), followup }, 'x'.repeat(TASK_NOTIFICATION_MAX_CHARS + 5000));
     await vi.waitFor(() => expect(followup).toHaveBeenCalledOnce());
     const message = followup.mock.calls[0]![0];
     expect(message.role).toBe('user');
-    expect(message.content[0].text.length).toBe(2048);
+    expect(message.content[0].text.length).toBe(TASK_NOTIFICATION_MAX_CHARS + '\n[truncated]'.length);
+    expect(message.content[0].text.endsWith('\n[truncated]')).toBe(true);
     expect(message.source).toMatchObject({ kind: 'agent-message', senderSessionId: 'parent' });
   });
 
@@ -619,5 +637,181 @@ describe('read and control surfaces', () => {
     expect(observeSession).toHaveBeenCalledTimes(2);
 
     await expect(service.transcript('parent', 'tx-run', 'missing')).rejects.toThrow('Actor does not belong to this workflow');
+  });
+
+  it('emits structured <task-notification> with <result>, <reports>, <artifacts> and deliveryGuidance on completion', async () => {
+    const service = newService();
+    const followup = vi.fn();
+    const owner = { ...parent(), followup };
+    service.journal.createRun(runRecord({
+      runId: 'done-run', status: 'completed', name: 'Final report', result: { verdict: 'ok' },
+    }));
+    service.journal.appendEvent('done-run', { type: 'run-started', runId: 'done-run', caps: { maxConcurrency: 2 } });
+    service.journal.putNode({ runId: 'done-run', siteId: 'rep#1', ordinal: 1, kind: 'report', inputHash: 'h', status: 'completed', result: 'step one finding' });
+    service.journal.appendEvent('done-run', { type: 'artifact-published', instance: { siteId: 'art#1', ordinal: 1 }, artifact: { id: 'sec', kind: 'markdown', version: 1, title: 'Secondary' } });
+    service.journal.appendEvent('done-run', { type: 'artifact-published', instance: { siteId: 'art#2', ordinal: 1 }, artifact: { id: 'main', kind: 'markdown', version: 2, title: 'Primary Doc', primary: true } });
+    service.journal.setMetadata('done-run', { graph: {}, modelBindings: {}, defaultRoute: { provider: '', model: '' }, createdAt: 1, scriptPath: path.join(cwd, 'workflow.ts') });
+
+    (service as any).notifyCompletion(owner, 'done-run');
+    await vi.waitFor(() => expect(followup).toHaveBeenCalledOnce());
+    const text = followup.mock.calls[0]![0].content[0].text as string;
+    expect(text).toContain('<task-notification>');
+    expect(text).toContain('<task-id>done-run</task-id>');
+    expect(text).toContain('<status>completed</status>');
+    expect(text).toContain('<result>');
+    expect(text).toContain('&quot;verdict&quot;: &quot;ok&quot;');
+    expect(text).toContain('<reports count="1">');
+    expect(text).toContain('[1] step one finding');
+    expect(text).toContain('<artifacts count="2">');
+    expect(text.indexOf('- main (markdown, primary, v2')).toBeLessThan(text.indexOf('- sec (markdown, v1'));
+    expect(text).toContain('The workflow completed.');
+
+    const erroredText = formatLocalWorkflowTaskNotification({
+      runId: 'err-run',
+      runStatus: 'stopped',
+      stopReason: 'provider',
+      scriptPath: 'workflow.ts',
+      failure: {
+        code: 'ProviderStop',
+        message: 'quota hit',
+        providerStop: { kind: 'quota', reason: 'quota', providerId: 'openai', modelId: 'gpt-5' },
+      },
+      deliveryGuidance: true,
+    });
+    expect(erroredText).toContain('<stop-reason>provider</stop-reason>');
+    expect(erroredText).toContain('quota is exhausted');
+    expect(erroredText).toContain('ResumeWorkflowRun');
+
+    const followupSuperseded = vi.fn();
+    service.journal.createRun(runRecord({ runId: 'sup-run', status: 'stopped', stopReason: 'superseded', supersededBy: 'next' }));
+    (service as any).notifyCompletion({ ...parent(), followup: followupSuperseded }, 'sup-run');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(followupSuperseded).not.toHaveBeenCalled();
+  });
+
+  it('forwards escalation context into QuestionRecord, <workflow-escalation> notice, and snapshots', async () => {
+    const service = newService();
+    const followup = vi.fn();
+    const owner = { ...parent(), followup };
+    service.journal.createRun(runRecord({ runId: 'esc-run', status: 'running', name: 'Triage' }));
+    const controller = new AbortController();
+    const parked = (service as any).escalate(
+      owner,
+      'esc-run',
+      { actor: { ref: { siteId: 'actor#1', ordinal: 1 }, persona: { name: 'Investigator' } } },
+      'Which config?',
+      controller.signal,
+      'Checked .env and found two ports',
+    );
+    await vi.waitFor(() => expect(followup).toHaveBeenCalledOnce());
+    const notice = followup.mock.calls[0]![0].content[0].text as string;
+    expect(notice).toContain('<workflow-escalation>');
+    expect(notice).toContain('<question>Which config?</question>');
+    expect(notice).toContain('<context>Checked .env and found two ports</context>');
+
+    const tool = await service.toolSnapshot(owner, 'esc-run');
+    expect(tool.pendingQuestions?.[0]?.context).toBe('Checked .env and found two ports');
+    const ui = await service.uiSnapshot(owner, 'esc-run');
+    expect(ui.questions[0]?.context).toBe('Checked .env and found two ports');
+    controller.abort();
+    await expect(parked).rejects.toBeDefined();
+  });
+
+  it('names the submitted path file and line coordinate when CreateWorkflow path compilation fails', async () => {
+    const service = newService();
+    stubApproval(service);
+    const file = path.join(cwd, 'broken.ts');
+    await fs.writeFile(file, 'const x: = 1;\nreturn x;', 'utf8');
+    const result = await service.create(parent(), { path: 'broken.ts' }, new AbortController().signal);
+    expect(result.ok).toBe(false);
+    expect(result.response).toContain('broken.ts:L');
+    expect(result.response).toContain('The script file is broken.ts.');
+    expect(result.response).toContain('`path: "broken.ts"`');
+  });
+
+  it('reads FillWorkflowHole path verbatim without stripping metadata blocks and rejects empty files', async () => {
+    const service = newService();
+    stubApproval(service);
+    const script = 'const out = await hole<string>("decide");\nreturn out;';
+    const compilation = compile(script);
+    const hole = (await import('@zcode/dynamic-workflow')).collectSites((await import('@zcode/dynamic-workflow')).createWorkflowProgram(script)).holes[0]!;
+    service.journal.createRun(runRecord({ runId: 'fill-raw', status: 'running', scriptText: script, scriptHash: compilation.hash }));
+    const fillHole = vi.fn(() => ({ ok: true }));
+    (service.active as any).set('fill-raw', {
+      engine: { fillHole, openHoles: () => [], filledHoles: () => [] },
+      compilation, controller: new AbortController(), driver: {}, done: Promise.resolve(), parent: parent(),
+    });
+
+    const emptyFile = path.join(cwd, 'empty-fill.ts');
+    await fs.writeFile(emptyFile, '', 'utf8');
+    await expect(service.fill(parent(), { runId: 'fill-raw', holeId: hole.id, path: 'empty-fill.ts' }, new AbortController().signal))
+      .rejects.toThrow('workflow_fill_file_unreadable');
+
+    const sentinelFill = path.join(cwd, 'sentinel-fill.ts');
+    const bodyWithSentinel = '/* zcode-workflow\nnot-metadata: true\n*/\nreturn "verbatim";';
+    await fs.writeFile(sentinelFill, bodyWithSentinel, 'utf8');
+    const ok = await service.fill(parent(), { runId: 'fill-raw', holeId: hole.id, path: 'sentinel-fill.ts' }, new AbortController().signal);
+    expect(ok.ok).toBe(true);
+    expect(fillHole).toHaveBeenCalledWith(expect.objectContaining({
+      code: expect.stringContaining('not-metadata: true'),
+    }));
+  });
+
+  it('aligns AmendWorkflow same-byte path settings override, modified kept path fallback, and settled retune gating', async () => {
+    const service = newService();
+    stubApproval(service);
+    const launch = stubLaunch(service);
+    const script = 'return 1;';
+    const compilation = compile(script);
+    const scriptFile = path.join(cwd, 'draft-orig.ts');
+    await fs.writeFile(scriptFile, script, 'utf8');
+    service.journal.createRun(runRecord({ runId: 'amend-same', status: 'completed', scriptText: script, scriptHash: compilation.hash }));
+    service.journal.setMetadata('amend-same', {
+      graph: {}, modelBindings: {}, defaultRoute: { provider: 'provider-a', model: 'model-a' }, createdAt: 1, scriptPath: await fs.realpath(scriptFile),
+    });
+
+    const settingsChanged = await service.amend(parent(), { run_id: 'amend-same', path: scriptFile, max_concurrency: 6 }, new AbortController().signal);
+    expect(settingsChanged.ok).toBe(true);
+    expect(launch).toHaveBeenCalledTimes(1);
+
+    // Omitting script/path after the draft on disk changed must NOT bind the stale modified path to the new run.
+    await fs.writeFile(scriptFile, 'return 999;', 'utf8');
+    const omitted = await service.amend(parent(), { run_id: 'amend-same', max_concurrency: null }, new AbortController().signal);
+    expect(omitted.ok).toBe(true);
+    const omittedPrepared = launch.mock.calls[1]![1];
+    expect(omittedPrepared.scriptPath).not.toBe(await fs.realpath(scriptFile));
+
+    // A live retune settlement race must refuse non-owned / user-stopped runs instead of starting unapproved work.
+    service.journal.createRun(runRecord({ runId: 'foreign-live', parentSessionId: 'other', status: 'stopped', stopReason: 'user', scriptText: script, scriptHash: compilation.hash }));
+    const setMaxConcurrency = vi.fn(() => false);
+    (service.active as any).set('foreign-live', {
+      engine: { setMaxConcurrency, openHoles: () => [] },
+      compilation, controller: new AbortController(), driver: {}, done: Promise.resolve(), parent: parent('other'),
+    });
+    const refused = await service.amend(parent(), { run_id: 'foreign-live', max_concurrency: 3 }, new AbortController().signal);
+    expect(refused.ok).toBe(false);
+    expect(refused.response).toContain('workflow_run_settled');
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('orders ListWorkflowRuns by time_updated DESC, rejects NULL cwd on live runForProject, and validates Eval bounds', async () => {
+    const service = newService();
+    service.journal.createRun(runRecord({ runId: 'r-old', status: 'completed' }));
+    service.journal.createRun(runRecord({ runId: 'r-new', status: 'completed' }));
+    await new Promise(resolve => setTimeout(resolve, 15));
+    service.journal.updateRunStatus('r-old', 'stopped', { stopReason: 'user' });
+    const list = await service.list(parent(), { projection: 'tool' }) as any;
+    expect(list.runs.map((r: any) => r.runId).slice(0, 2)).toEqual(['r-old', 'r-new']);
+
+    const orphan = runRecord({ runId: 'null-cwd' });
+    delete orphan.cwd;
+    service.journal.createRun(orphan);
+    expect(() => service.runForProject(parent(), 'null-cwd')).toThrow('another project');
+
+    await expect(service.snippet(parent(), { code: '' }, new AbortController().signal)).rejects.toThrow('non-empty string');
+    await expect(service.snippet(parent(), { path: '' }, new AbortController().signal)).rejects.toThrow('non-empty string');
+    await expect(service.snippet(parent(), { code: 'return 1;', timeoutMs: 500 }, new AbortController().signal)).rejects.toThrow('between 1000 and 600000');
+    await expect(service.snippet(parent(), { code: 'return 1;', timeoutMs: 600_001 }, new AbortController().signal)).rejects.toThrow('between 1000 and 600000');
+    await expect(service.snippet(parent(), { code: 'return 1;', timeoutMs: 1500.5 }, new AbortController().signal)).rejects.toThrow('integer');
   });
 });

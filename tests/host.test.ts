@@ -228,6 +228,11 @@ describe('workflow skill gate', () => {
     await expect(registeredTool(harness, 'AmendWorkflow').execute({ run_id: 'run-1', script: 'return 1;', path: 'a.ts' }, agent)).rejects.toThrow('at most one revised script');
     await expect(registeredTool(harness, 'FillWorkflowHole').execute({ run_id: 'run-1', hole_id: 'hole#1', script: 'return 1;', path: 'a.ts' }, agent)).rejects.toThrow('exactly one body source');
     await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', path: 'a.ts' }, agent)).rejects.toThrow('exactly one snippet source');
+    await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: '' }, agent)).rejects.toThrow('non-empty string');
+    await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ path: '' }, agent)).rejects.toThrow('non-empty string');
+    await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 999 }, agent)).rejects.toThrow('between 1000 and 600000');
+    await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 600_001 }, agent)).rejects.toThrow('between 1000 and 600000');
+    await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 1200.5 }, agent)).rejects.toThrow('integer');
     await expect(registeredTool(harness, 'SaveWorkflow').execute({ name: 'n', description: 'd', scope: 'project' }, agent)).rejects.toThrow('exactly one script source');
     expect(mocks.lastService.create).not.toHaveBeenCalled();
     expect(mocks.lastService.amend).not.toHaveBeenCalled();

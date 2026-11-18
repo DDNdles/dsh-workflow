@@ -16,7 +16,7 @@ export class SqliteJournal implements JournalStorePort {
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
       INSERT INTO schema_version SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
-      CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, owner TEXT, cwd TEXT, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, owner TEXT, cwd TEXT, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS actors(id INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL REFERENCES runs(id), site TEXT NOT NULL, ordinal INTEGER NOT NULL, name TEXT, data TEXT NOT NULL, UNIQUE(run,site,ordinal));
       CREATE TABLE IF NOT EXISTS nodes(id INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL REFERENCES runs(id), site TEXT NOT NULL, ordinal INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(run,site,ordinal));
       CREATE INDEX IF NOT EXISTS nodes_kind ON nodes(run,kind,id);
@@ -28,8 +28,27 @@ export class SqliteJournal implements JournalStorePort {
       CREATE TABLE IF NOT EXISTS notices(run TEXT PRIMARY KEY REFERENCES runs(id), state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL);
     `);
+    this.ensureRunTimestampColumns();
     const version = this.db.prepare('SELECT version FROM schema_version').get() as { version: number };
     if (version.version !== 1) throw new Error(`Unsupported journal schema ${version.version}`);
+  }
+  private ensureRunTimestampColumns() {
+    const columns = new Set(
+      (this.db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map(column => column.name),
+    );
+    const addedCreated = !columns.has('time_created');
+    const addedUpdated = !columns.has('time_updated');
+    if (addedCreated) this.db.exec('ALTER TABLE runs ADD COLUMN time_created INTEGER');
+    if (addedUpdated) this.db.exec('ALTER TABLE runs ADD COLUMN time_updated INTEGER');
+    if (addedCreated || addedUpdated) {
+      const fallback = Date.now();
+      this.db.prepare(`
+        UPDATE runs SET
+          time_created = coalesce(time_created, (SELECT min(time) FROM events WHERE run = runs.id), ?),
+          time_updated = coalesce(time_updated, (SELECT max(time) FROM events WHERE run = runs.id), ?)
+      `).run(fallback, fallback);
+    }
+    this.db.exec('CREATE INDEX IF NOT EXISTS runs_cwd_updated ON runs(cwd, time_updated DESC)');
   }
   transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -37,11 +56,22 @@ export class SqliteJournal implements JournalStorePort {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   createRun(record: RunRecord) {
-    this.db.prepare('INSERT INTO runs(id,owner,cwd,data) VALUES(?,?,?,?)').run(record.runId, record.parentSessionId ?? null, record.cwd ?? null, encode(record));
+    const now = Date.now();
+    this.db.prepare('INSERT INTO runs(id,owner,cwd,time_created,time_updated,data) VALUES(?,?,?,?,?,?)').run(
+      record.runId, record.parentSessionId ?? null, record.cwd ?? null, now, now, encode(record),
+    );
   }
   getRun(id: string) { return decode<RunRecord>(this.db.prepare('SELECT data FROM runs WHERE id=?').get(id)); }
   listRuns(owner?: string, cwd?: string) {
-    return this.db.prepare(`SELECT data FROM runs WHERE (? IS NULL OR owner=?) AND (? IS NULL OR cwd=?) ORDER BY rowid DESC`).all(owner ?? null, owner ?? null, cwd ?? null, cwd ?? null).map(row => decode<RunRecord>(row)!);
+    return this.db.prepare(`SELECT data FROM runs WHERE (? IS NULL OR owner=?) AND (? IS NULL OR cwd=?) ORDER BY coalesce(time_updated,0) DESC, rowid DESC`).all(owner ?? null, owner ?? null, cwd ?? null, cwd ?? null).map(row => decode<RunRecord>(row)!);
+  }
+  /** Authoritative run creation/update timestamps stored on `runs` (epoch ms). */
+  runTimes(runId: string): { createdAt: number; updatedAt: number } | undefined {
+    const row = this.db.prepare('SELECT time_created, time_updated FROM runs WHERE id=?').get(runId) as { time_created: number | null; time_updated: number | null } | undefined;
+    if (!row) return undefined;
+    const createdAt = row.time_created ?? this.firstEventTime(runId) ?? 0;
+    const updatedAt = row.time_updated ?? this.lastEventTime(runId) ?? createdAt;
+    return { createdAt, updatedAt };
   }
   /**
    * 非终态的 run（`pending` / `running`）。收敛只在 owner 自己的会话上执行，owner 缺席时
@@ -70,7 +100,12 @@ export class SqliteJournal implements JournalStorePort {
     return row ? decode<T>(row) : undefined;
   }
   private update(id: string, mutate: (record: RunRecord) => void) {
-    this.transaction(() => { const record = this.getRun(id); if (!record) throw new Error(`Unknown run ${id}`); mutate(record); this.db.prepare('UPDATE runs SET data=? WHERE id=?').run(encode(record), id); });
+    this.transaction(() => {
+      const record = this.getRun(id);
+      if (!record) throw new Error(`Unknown run ${id}`);
+      mutate(record);
+      this.db.prepare('UPDATE runs SET time_updated=?, data=? WHERE id=?').run(Date.now(), encode(record), id);
+    });
   }
   updateRunStatus(id: string, status: RunStatus, settlement?: RunSettlementRecord) {
     this.update(id, record => {
@@ -121,6 +156,7 @@ export class SqliteJournal implements JournalStorePort {
       const sequence = (this.db.prepare('SELECT coalesce(max(seq),-1)+1 AS n FROM events WHERE run=?').get(run) as { n: number }).n;
       const timeCreated = Date.now();
       this.db.prepare('INSERT INTO events VALUES(?,?,?,?,?)').run(run, sequence, event.type, timeCreated, encode(event));
+      this.db.prepare('UPDATE runs SET time_updated=CASE WHEN time_updated IS NULL OR time_updated<? THEN ? ELSE time_updated END WHERE id=?').run(timeCreated, timeCreated, run);
       return { sequence, timeCreated, event: structuredClone(event) };
     });
   }

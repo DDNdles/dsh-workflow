@@ -169,6 +169,37 @@ export async function readWorkflowScriptFile(
 }
 
 /**
+ * Read a fill body verbatim inside the workspace without stripping `/* zcode-workflow` blocks.
+ * Preserves workspace realpath containment while matching ZCode's `workflow_fill_file_unreadable` error shape.
+ */
+export async function readFillScriptFile(
+  cwd: string,
+  inputPath: string,
+): Promise<{ script: string; absolutePath: string }> {
+  const absolute = path.isAbsolute(inputPath) ? inputPath : path.resolve(cwd, inputPath);
+  let root: string;
+  let real: string;
+  try {
+    [root, real] = await Promise.all([fs.realpath(cwd), fs.realpath(absolute)]);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`workflow_fill_file_unreadable: ${describeScriptPath(cwd, absolute)} could not be read: ${reason}. Nothing was filled.`);
+  }
+  assertContained(root, real);
+  let script: string;
+  try {
+    script = await fs.readFile(real, 'utf8');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`workflow_fill_file_unreadable: ${describeScriptPath(cwd, real)} could not be read: ${reason}. Nothing was filled.`);
+  }
+  if (script.length === 0) {
+    throw new Error(`workflow_fill_file_unreadable: ${describeScriptPath(cwd, real)} is empty. Nothing was filled.`);
+  }
+  return { script, absolutePath: real };
+}
+
+/**
  * 脚本文件在模型面的写法：工作区内给相对路径（统一 `/`），否则保留绝对路径。
  * 模型接下来要 `Edit` 这个文件，而它别处用的就是这种写法。
  */

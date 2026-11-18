@@ -11,6 +11,7 @@ import { transformSkillBody } from './skill-body.js';
 import { WORKFLOW_COMMAND_BODY, WORKFLOW_COMMAND_USAGE } from './command.js';
 import { dispatch, type WorkflowHostService } from './dispatch.js';
 import type { ApprovalPort, HostApprovalOutcome, ServiceCallOptions } from './service-api.js';
+import { validateEvalInput } from './service-helpers.js';
 import { CompileError } from '../core/compile.js';
 import {
   WORKFLOW_TOOL_NAMES,
@@ -68,6 +69,7 @@ function validateToolInput(toolName: WorkflowToolName, args: unknown): void {
       if (present(['script', 'path']).length !== 1) throw new Error(SOURCE_MESSAGES.fillConflict);
       return;
     case 'EvalWorkflowSnippet':
+      validateEvalInput(input);
       if (present(['code', 'path']).length !== 1) throw new Error(SOURCE_MESSAGES.evalConflict);
       return;
     case 'SaveWorkflow':

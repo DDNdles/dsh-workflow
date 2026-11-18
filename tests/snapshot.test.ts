@@ -135,6 +135,18 @@ describe('tool snapshot projection', () => {
     expect(snapshot.summary).toContain('Deliverable: Trend (chart, primary)');
   });
 
+  it('orders primary artifacts first while preserving publication order among non-primary items', async () => {
+    const run = createRun({ runId: 'art-order', status: 'completed' });
+    event(run.runId, { type: 'run-started', runId: run.runId, caps: { maxConcurrency: 4 } });
+    event(run.runId, { type: 'artifact-published', instance: { siteId: 'a1', ordinal: 1 }, artifact: { id: 'first', kind: 'markdown', version: 1, title: 'First' } });
+    event(run.runId, { type: 'artifact-published', instance: { siteId: 'a2', ordinal: 1 }, artifact: { id: 'second', kind: 'markdown', version: 1, title: 'Second' } });
+    event(run.runId, { type: 'artifact-published', instance: { siteId: 'a3', ordinal: 1 }, artifact: { id: 'deliverable', kind: 'markdown', version: 1, title: 'Primary', primary: true } });
+    event(run.runId, { type: 'run-settled', status: 'completed' });
+
+    const snapshot = await toolSnapshot(service, { id: 'parent' }, run);
+    expect(snapshot.artifacts?.map(entry => entry.id)).toEqual(['deliverable', 'first', 'second']);
+  });
+
   it('passes the real dsh output validator without a top-level spentTokens', async (context) => {
     const validate = await loadDshOutputValidator();
     if (validate === undefined) {

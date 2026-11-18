@@ -89,6 +89,29 @@ describe('SqliteJournal lifecycle', () => {
     // 不传 cwd 时才是不限项目的全量读面。
     expect(journal.listRuns().map(entry => entry.runId).sort()).toEqual(['with-cwd', 'without-cwd']);
   });
+
+  it('migrates legacy runs tables without timestamps and advances time_updated on status or cap updates', async () => {
+    const { file } = temporaryJournal();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const legacy = new DatabaseSync(file);
+    legacy.exec(`
+      CREATE TABLE schema_version(version INTEGER NOT NULL);
+      INSERT INTO schema_version VALUES(1);
+      CREATE TABLE runs(id TEXT PRIMARY KEY, owner TEXT, cwd TEXT, data TEXT NOT NULL);
+      CREATE TABLE events(run TEXT NOT NULL REFERENCES runs(id), seq INTEGER NOT NULL, type TEXT NOT NULL, time INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(run,seq));
+    `);
+    legacy.prepare('INSERT INTO runs(id,owner,cwd,data) VALUES(?,?,?,?)').run('legacy-1', 'parent', '/workspace', JSON.stringify(run('legacy-1', 'parent')));
+    legacy.prepare('INSERT INTO events VALUES(?,?,?,?,?)').run('legacy-1', 0, 'run-started', 12345, JSON.stringify({ type: 'run-started', runId: 'legacy-1', caps: { maxConcurrency: 2 } }));
+    legacy.close();
+
+    const journal = new SqliteJournal(file);
+    opened.push(journal);
+    expect(journal.runTimes('legacy-1')).toEqual({ createdAt: 12345, updatedAt: 12345 });
+    journal.createRun(run('newer', 'parent'));
+    await new Promise(resolve => setTimeout(resolve, 15));
+    journal.updateRunCaps('legacy-1', { maxConcurrency: 6 });
+    expect(journal.listRuns(undefined, '/workspace').map(entry => entry.runId)).toEqual(['legacy-1', 'newer']);
+  });
 });
 
 const temporaryDirectories: string[] = [];

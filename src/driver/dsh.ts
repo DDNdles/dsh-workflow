@@ -329,7 +329,7 @@ export class DshDriver implements WorkflowDriver {
     readonly world: World,
     readonly backend: NativeActorBackend,
     readonly onEvent: (event: any) => void,
-    readonly onQuestion: (ask: AskState, question: string, signal: AbortSignal) => Promise<string>,
+    readonly onQuestion: (ask: AskState, question: string, signal: AbortSignal, context?: string) => Promise<string>,
     readonly defaultRoute: Record<string, string> = {},
     routes: Record<string, Record<string, string>> = {},
   ) {
@@ -790,16 +790,35 @@ export class DshDriver implements WorkflowDriver {
   private registerEscalate(actor: ActorState, scope: Dsh) {
     scope.tools.register({
       name: 'escalate',
-      description: 'Ask the main agent a question and wait for its answer.',
-      parameters: { type: 'object', properties: { question: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['question'], additionalProperties: false },
+      description: [
+        'Escalate a blocking question to the main agent and wait for its answer.',
+        'Ask ONE focused question answerable in a sentence, and pass what you tried and where you are stuck in `context`.',
+      ].join(' '),
+      parameters: {
+        type: 'object',
+        properties: {
+          question: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000,
+            description: 'The single focused question that unblocks you.',
+          },
+          context: {
+            type: 'string',
+            description: 'What you already tried and where exactly you are stuck — the evidence the answerer needs.',
+          },
+        },
+        required: ['question'],
+        additionalProperties: false,
+      },
       output: { schema: { type: 'string' }, render: (_args: unknown, value: unknown) => [{ type: 'text', text: String(value) }] },
-      execute: async (args: { question: string }) => {
+      execute: async (args: { question: string; context?: string }) => {
         const state = actor.current;
         if (state === undefined || state.cancelled) return 'No ask is in flight, so there is nowhere to park this question.';
         if (state.escalationsUsed >= MAX_ESCALATIONS_PER_ASK) return ESCALATION_BUDGET_EXHAUSTED;
         state.escalationsUsed += 1;
         try {
-          return await this.onQuestion(state, args.question, state.controller.signal);
+          return await this.onQuestion(state, args.question, state.controller.signal, args.context);
         } catch (error) {
           // ask 已结束 / 被取消后宿主撤回了问题：没有听众了，回一条普通结果而不是把迟到拒绝
           // 抛成未处理异常（真实执行器会捕获它，直接调 handler 的宿主不会）。

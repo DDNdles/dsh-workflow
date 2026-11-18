@@ -155,7 +155,7 @@ run_id?: string        # 仅溯源，不是正文来源
 
 ```text
 runId, label, labelSource, status, stopReason?, resumedFrom?, supersededBy?,
-ownedByThisSession, possiblyInterrupted?, createdAt, updatedAt, spentTokens,
+ownedByThisSession, possiblyInterrupted?, createdAt, updatedAt,
 summary (≤400), generatedAt,
 usage {spentTokens, nodesObserved, nodesRunning, nodesCompleted, nodesFailed},
 maxConcurrency?, subagentModel?, modelBindings?, scriptPath?,

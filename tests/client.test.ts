@@ -100,7 +100,13 @@ describe('Harness client activation', () => {
     const styleSheet = (appendStyle.mock.calls as unknown as Array<[{ textContent?: string }]>)[0]?.[0]?.textContent;
     expect(styleSheet).toContain(':where(.dwf button,');
     expect(locale.register).toHaveBeenCalledWith('dsh-workflow', {
+      de: expect.objectContaining({ 'view.runs': 'Läufe', 'session.select': 'Konversation', 'status.errored': 'Fehlgeschlagen' }),
       en: expect.objectContaining({ 'view.runs': 'Runs', 'session.select': 'Conversation', 'status.errored': 'Errored' }),
+      es: expect.objectContaining({ 'view.runs': 'Ejecuciones', 'session.select': 'Conversación', 'status.errored': 'Con error' }),
+      fr: expect.objectContaining({ 'view.runs': 'Exécutions', 'session.select': 'Conversation', 'status.errored': 'En erreur' }),
+      ja: expect.objectContaining({ 'view.runs': '実行', 'session.select': '会話', 'status.errored': 'エラー' }),
+      pt: expect.objectContaining({ 'view.runs': 'Execuções', 'session.select': 'Conversa', 'status.errored': 'Com erro' }),
+      ru: expect.objectContaining({ 'view.runs': 'Запуски', 'session.select': 'Диалог', 'status.errored': 'Ошибка' }),
       zh: expect.objectContaining({ 'view.runs': '\u8fd0\u884c', 'session.select': '\u4f1a\u8bdd', 'status.errored': '\u51fa\u9519' }),
     });
     await fiber.dispose();
