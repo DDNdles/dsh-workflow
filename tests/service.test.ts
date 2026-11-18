@@ -907,5 +907,20 @@ describe('read and control surfaces', () => {
     expect(afterActorConfig.actors[0]?.resolvedModel).toBe('provider-a/model-a');
     expect(afterActorConfig.actors[0]?.sandboxMode).toBe('danger-full-access');
     expect(afterActorConfig.actors[0]?.effectiveSandboxMode).toBe('danger-full-access');
+
+    // Cross-session / cold session string lookup still allows project-scoped run/actor configuration.
+    const coldConfigured = await service.configureRun('session-closed', {
+      runId: 'run-config',
+      subagentPermission: 'workspace-write',
+    });
+    expect(coldConfigured.meta.subagentPermission).toBe('workspace-write');
+    expect(coldConfigured.meta.effectiveSandboxMode).toBe('workspace-write');
+
+    const coldActorConfigured = await service.configureActor('session-closed', {
+      runId: 'run-config',
+      actorId: 'actor#1@1',
+      subagentPermission: 'read-only',
+    });
+    expect(coldActorConfigured.actors[0]?.sandboxMode).toBe('read-only');
   });
 });

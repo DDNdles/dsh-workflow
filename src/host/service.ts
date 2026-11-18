@@ -470,8 +470,12 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return result;
   }
 
-  async resolveRoute(value: string | undefined, parent: Host): Promise<WorkflowRoute> {
-    const parentRoute = resolveSessionModelRoute(parent);
+  private liveAgent(parent: Host | string | undefined): Host | undefined {
+    return typeof parent === 'string' ? this.ctx?.agents?.get?.(parent) : parent;
+  }
+
+  async resolveRoute(value: string | undefined, parent: Host | string): Promise<WorkflowRoute> {
+    const parentRoute = resolveSessionModelRoute(this.liveAgent(parent));
     if (!value) {
       const configuredDefault = this.settingsStore.get().defaultSubagentModel?.trim();
       if (configuredDefault) {
@@ -1619,7 +1623,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   }
 
   /** 冷 run 的元数据：journal metadata 缺席时从 `run-launched` / 脚本重建。 */
-  private async rebuildMeta(parent: Host, run: RunRecord): Promise<WorkflowMeta> {
+  private async rebuildMeta(parent: Host | string, run: RunRecord): Promise<WorkflowMeta> {
     const events = this.journal.listEvents(run.runId, { types: ['run-launched', 'hole-filled'], reportItems: { limit: 0 } });
     let launch: Extract<StoredEvent['event'], { type: 'run-launched' }> | undefined;
     let scriptPath: string | undefined;
@@ -1725,10 +1729,10 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return projectToolSnapshot(this.snapshotSource(), parent, run);
   }
 
-  async uiSnapshot(parent: Host, runId: string): Promise<UiSnapshot> {
+  async uiSnapshot(parent: Host | string, runId: string): Promise<UiSnapshot> {
     this.reconcile(parent);
     const run = this.runForProject(parent, runId);
-    return projectUiSnapshot(this.snapshotSource(), parent, run);
+    return projectUiSnapshot(this.snapshotSource(), this.liveAgent(parent) ?? parent, run);
   }
 
   /** 旧调用（host 工具层在 wave 1 之前仍用 `snapshot(owner,id)`）。 */
@@ -1736,9 +1740,10 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return this.toolSnapshot(owner, id);
   }
 
-  async configureRun(parent: Host, input: ConfigureRunInput): Promise<UiSnapshot> {
+  async configureRun(parent: Host | string, input: ConfigureRunInput): Promise<UiSnapshot> {
     this.reconcile(parent);
     const run = this.runForProject(parent, input.runId);
+    const hostAgent = this.liveAgent(parent);
     const meta = this.metaForRunSync(run) ?? await this.rebuildMeta(parent, run);
     const nextMeta: WorkflowMeta = { ...meta, modelBindings: { ...meta.modelBindings } };
     const active = this.active.get(run.runId);
@@ -1794,7 +1799,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       }
       const effective = resolveEffectiveSandboxMode(
         this.ctx,
-        parent,
+        hostAgent,
         nextMeta.subagentPermission,
         this.settingsStore.get().defaultSubagentPermission,
       );
@@ -1808,7 +1813,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return this.uiSnapshot(parent, run.runId);
   }
 
-  async configureActor(parent: Host, input: ConfigureActorInput): Promise<UiSnapshot> {
+  async configureActor(parent: Host | string, input: ConfigureActorInput): Promise<UiSnapshot> {
     this.reconcile(parent);
     const run = this.runForProject(parent, input.runId);
     const actor = this.journal.listActors(run.runId, { withPersona: true }).find(

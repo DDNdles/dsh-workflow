@@ -93,6 +93,9 @@ describe('Harness client activation', () => {
     expect(registrations.has('main:dsh-workflow')).toBe(true);
     expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(true);
     expect(registrations.has('conversation.chat.turnTail:dsh-workflow-active-runs')).toBe(true);
+    const turnTailDef = registrations.get('conversation.chat.turnTail:dsh-workflow-active-runs')?.definition;
+    expect(Object.hasOwn(turnTailDef?.inject?.() ?? {}, 'sessionId')).toBe(false);
+    expect(turnTailDef?.inject?.('session-1')?.sessionId).toBe('session-1');
     expect(registrations.has('conversation.approval.detail:dsh-workflow-approval-detail')).toBe(true);
     expect(registrations.get('conversation.approval.detail:dsh-workflow-approval-detail')?.definition.priority).toBe(-1);
     expect(registrations.has('sidebar.right.pane.tab:dsh-workflow-run')).toBe(true);
@@ -1224,5 +1227,15 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).toContain('data-testid="workflow-run-config-toggle"');
     expect(html).toContain('data-testid="actor-config-a#1@1"');
     expect(html).toContain('settings.permission.read-only.label');
+
+    const crossSessionHtml = renderToStaticMarkup(React.createElement(RunDetail, {
+      run: { runId: 'dwfrun-cfg', label: 'Config Test', status: 'completed', ownedByThisSession: false },
+      snapshot,
+      initialSection: 'actors',
+      t,
+      rpc: async () => ({}),
+    }));
+    expect(crossSessionHtml).toContain('data-testid="workflow-run-config-toggle"');
+    expect(crossSessionHtml).toContain('data-testid="actor-config-a#1@1"');
   });
 });

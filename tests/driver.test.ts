@@ -1013,4 +1013,39 @@ describe('DSH managed transport interruption', () => {
     expect(childEvents.at(-1)).toEqual({ type: 'sandbox/mode', data: { mode: 'workspace-write' } });
     driver.dispose();
   });
+
+  it('handles missing ctx.subagents.drainChildren across reuse, cancelAsk, and releaseActor', async () => {
+    const host = setup();
+    delete host.ctx.subagents.drainChildren;
+
+    const actor = await host.driver.createActorSession({ siteId: 'actor', ordinal: 1 }, { name: 'analyst' });
+    host.push({ text: 'first' });
+    host.driver.startAsk(actor, { siteId: 'ask-one', ordinal: 1 }, { instructions: 'first', typed: false });
+    await drain(host.driver);
+
+    // Second ask reuses the persisted actor (sendMessage + post-idle drainActorChild branch).
+    host.push({ text: 'second' });
+    host.driver.startAsk(actor, { siteId: 'ask-two', ordinal: 1 }, { instructions: 'second', typed: false });
+    await drain(host.driver);
+    expect(host.sink.askTurnEnded).toHaveBeenCalledTimes(2);
+
+    // Active ask cancellation hits cancelAsk -> drainActorChild without throwing.
+    host.autoRun = false;
+    host.driver.startAsk(actor, { siteId: 'ask-cancel', ordinal: 1 }, { instructions: 'cancel me', typed: false });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    host.driver.cancelAsk({ siteId: 'ask-cancel', ordinal: 1 });
+    await drain(host.driver);
+    expect(host.onEvent).toHaveBeenCalledWith({
+      type: 'ask-finished',
+      instance: { siteId: 'actor', ordinal: 1 },
+      ask: { siteId: 'ask-cancel', ordinal: 1 },
+    });
+
+    // Cold-recovered actor disposal hits releaseActor -> drainActorChild without throwing.
+    host.driver.actors.get(actor.id)!.activation = undefined;
+    host.driver.dispose();
+    await drain(host.driver);
+    expect(host.sink.askFailed).not.toHaveBeenCalled();
+    expect(host.sink.stopRun).not.toHaveBeenCalled();
+  });
 });

@@ -338,7 +338,7 @@ export function RunDetail({
     stopReason !== 'superseded' &&
     access?.resume !== false;
   const canSave = access?.save !== false && Boolean(snapshot?.scriptText);
-  const canConfigure = access?.configure !== false && run?.ownedByThisSession !== false;
+  const canConfigure = access?.configure !== false;
   const effectiveSandbox = snapshot?.meta?.effectiveSandboxMode ?? 'workspace-write';
 
   const handleConfigureRun = async (event: React.FormEvent) => {

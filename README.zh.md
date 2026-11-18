@@ -230,7 +230,7 @@ flowchart TD
 
 ### 当前验收基线与已知未验收范围
 
-仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 535 passed / 0 skipped**，契约快照 `5094c03a509d`）及 `node scripts/install-profile.mjs --context`（`10 passed`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖真实 `ApprovalService` 瀑布流（含允许、拒绝与取消 fail-closed 分支）、Desktop GUI 主链路、Web GUI（`dwf-web`）浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析、8 套完整 UI locale（`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`）与 `VACUUM INTO` 日志备份恢复（无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；headless CLI 的 `danger-full-access` 因 `approval: 'never'` 保持 fail closed 拒绝，而在订阅了 GUI 确认面板的交互会话中改为呈现 ZCode 风格确认工作流）。当前状态**不得称为“完整复刻”**。
+仓库测试以 **2026-11-18** `node scripts/verify.mjs` 为准（**21 个测试文件 / 536 passed / 0 skipped**，契约快照 `5094c03a509d`）及 `node scripts/install-profile.mjs --context`（`10 passed`）；**2026-11-17 / 2026-11-18** 在 [parity-report.md](docs/parity-report.md) 中已记录真实宿主验收，覆盖真实 `ApprovalService` 瀑布流（含允许、拒绝与取消 fail-closed 分支）、Desktop GUI 主链路、Web GUI（`dwf-web` 至 `web18`）全球/中心设置页与运行/Actor 实时权限调控、`完全权限 (danger-full-access)` 下的确认与完整子代理结算、`disabled` 触发拦截、浅深色主题/跨会话产物与 actor 抄本/技能加载/TurnCard 右侧栏/窄屏布局、ACP stdio `allow_once` 端到端、`@vscode/ripgrep` 运行时解析、8 套完整 UI locale（`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`）与 `VACUUM INTO` 日志备份恢复（注：在 DSH `0.2.2-rc.3` Web 聊天流中，待审阅与运行期间 `turnTail` 与无 `followup` 的 `/api/commands/execute` 纯文本返回不由宿主内联弹出，需在工作流中心审阅确认；无控制台 Windows 进程树下 `workspace-write` 沙箱子进程受 DSH `windows-acl` 限制终止；headless CLI 的 `danger-full-access` 因 `approval: 'never'` 保持 fail closed 拒绝）。当前状态**不得称为“完整复刻”**。
 
 以下范围**尚未验收**（或受宿主边界约束）：
 

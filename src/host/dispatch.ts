@@ -319,7 +319,7 @@ export async function dispatch(
         value = await service.updateSettings(input);
         break;
       case 'configureRun':
-        value = await service.configureRun(requireParent(service, input), {
+        value = await service.configureRun(readParent(service, input), {
           runId: String(input.runId),
           ...(input.subagentModel !== undefined ? { subagentModel: input.subagentModel } : {}),
           ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
@@ -327,7 +327,7 @@ export async function dispatch(
         });
         break;
       case 'configureActor':
-        value = await service.configureActor(requireParent(service, input), {
+        value = await service.configureActor(readParent(service, input), {
           runId: String(input.runId),
           actorId: String(input.actorId),
           ...(input.model !== undefined ? { model: input.model } : {}),

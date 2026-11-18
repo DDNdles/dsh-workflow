@@ -321,6 +321,14 @@ describe('workflow RPC dispatch', () => {
     await expect(dispatch(allowAccess, service, 'resume', { sessionId: 'parent', runId: 'run-1' }, signal, ownerPeer))
       .resolves.toMatchObject({ ok: false, error: { code: 'workflow/session-closed' } });
     expect(service.resume).not.toHaveBeenCalled();
+
+    await expect(dispatch(allowAccess, service, 'configureRun', { sessionId: 'parent', runId: 'run-1', subagentPermission: 'read-only' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true });
+    expect(service.configureRun).toHaveBeenCalledWith('parent', expect.objectContaining({ runId: 'run-1', subagentPermission: 'read-only' }));
+
+    await expect(dispatch(allowAccess, service, 'configureActor', { sessionId: 'parent', runId: 'run-1', actorId: 'a@1', subagentPermission: 'workspace-write' }, signal, ownerPeer))
+      .resolves.toMatchObject({ ok: true });
+    expect(service.configureActor).toHaveBeenCalledWith('parent', expect.objectContaining({ runId: 'run-1', actorId: 'a@1', subagentPermission: 'workspace-write' }));
   });
 
   it('maps the closed-session error by its code and by its legacy message', () => {

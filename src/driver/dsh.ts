@@ -651,7 +651,7 @@ export class DshDriver implements WorkflowDriver {
       if (!state.actor.installed) await this.installAsk(agent);
       else await this.syncActorEnvironment(state.actor, agent, signal);
       await untilAborted(agent.whenIdle(), signal);
-      await this.ctx.subagents.drainChildren(this.parent, [state.actor.id]);
+      await this.drainActorChild(state.actor.id);
       await this.finishAsk(state, state.terminal);
       return;
     }
@@ -1150,6 +1150,10 @@ export class DshDriver implements WorkflowDriver {
       this.queue(state);
     }
   }
+  private async drainActorChild(childId: string): Promise<void> {
+    if (typeof this.ctx.subagents?.drainChildren !== 'function') return;
+    await this.ctx.subagents.drainChildren(this.parent, [childId]);
+  }
   cancelAsk(instance: InstanceRef) {
     const state = this.asks.get(refToString(instance));
     if (!state || state.cancelled) return;
@@ -1157,7 +1161,7 @@ export class DshDriver implements WorkflowDriver {
     try { (state.agent ?? state.actor.agent)?.cancel({ kind: 'parent' }); }
     catch (error) { this.ctx.logger?.warn?.(`Workflow actor cancellation failed: ${describeCause(error)}`); }
     this.announceFinished(state);
-    const cleanup = this.ctx.subagents.drainChildren(this.parent, [state.actor.id]).catch(() => undefined);
+    const cleanup = this.drainActorChild(state.actor.id).catch(() => undefined);
     this.track(cleanup);
   }
   executeWorldRead(op: any, args: unknown[]) { return this.world.read(op, args); }
@@ -1191,12 +1195,10 @@ export class DshDriver implements WorkflowDriver {
     const activation = actor.activation;
     if (activation === undefined) {
       // 冷恢复的常驻子会话没有 activation 句柄：用同一释放面撤下它，避免占用容量席位。
-      if (typeof this.ctx.subagents?.drainChildren === 'function') {
-        const cleanup = this.ctx.subagents.drainChildren(this.parent, [actor.id]).catch((error: unknown) => {
-          this.ctx.logger?.warn?.(`Workflow actor release failed: ${describeCause(error)}`);
-        });
-        this.track(cleanup);
-      }
+      const cleanup = this.drainActorChild(actor.id).catch((error: unknown) => {
+        this.ctx.logger?.warn?.(`Workflow actor release failed: ${describeCause(error)}`);
+      });
+      this.track(cleanup);
       return;
     }
     let released: unknown;

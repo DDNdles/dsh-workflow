@@ -487,7 +487,10 @@ function WorkflowTurnRunCard({
  * ZCode horizontal timeline card header, whale pills, and artifact strip.
  */
 export function WorkflowTurnCard(props: any) {
-  const { ctx, sessionId, t } = props;
+  const { ctx, t } = props;
+  const sessionId = typeof props.sessionId === 'string' && props.sessionId
+    ? props.sessionId
+    : (typeof props.session?.id === 'string' ? props.session.id : '');
   const { value, error, refresh } = useWorkflowList(ctx, sessionId);
   const [actionError, setActionError] = useState('');
   const canApprove = useAccess(props, sessionId, 'approve');
@@ -615,7 +618,7 @@ function WorkflowCenter(props: any) {
           {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
           {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={data?.settings?.defaultSubagentPermission} />)}
           {selectedRun
-            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure && selectedRun.ownedByThisSession !== false }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={selectedOwnerSessionId} />
+            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={selectedOwnerSessionId} />
             : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
           {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
         </section>
@@ -652,7 +655,7 @@ function WorkflowRunTab(props: any) {
     {panelError && <div className="dwf-message" data-kind="error" style={{ margin: '10px 14px 0' }}>{panelError}</div>}
     {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={list?.settings?.defaultSubagentPermission} /></div>)}
     {run
-      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure && run.ownedByThisSession !== false }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
+      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
     {snapshot.error && <div className="dwf-message" data-kind="error" style={{ margin: '8px 14px' }}>{snapshot.error}</div>}
   </div>;
@@ -761,7 +764,7 @@ export function apply(ctx: any) {
   }, ({ size, active }: any) => <span title={t('panel')} style={{ width: size, height: size, display: 'grid', placeItems: 'center', color: active ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)' }}><Workflow size={size * 0.72} /></span>)));
   ctx.effect(() => ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
     name: 'conversation.chat.turnTail', id: 'dsh-workflow-active-runs', order: 30, locale: NS,
-    inject: (sessionId: string) => ({ ctx, sessionId, t }),
+    inject: (sessionId?: unknown) => ({ ctx, t, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) }),
   }, WorkflowTurnCard)));
   // dsh 的审批卡在 `conversation.approval.detail` 子槽里渲染详情；dsh-client-ui-chat 已在
   // priority 0 注册了 shell command 提取器。single 槽取 priority 最低的注册，所以用 -1 遮蔽，
