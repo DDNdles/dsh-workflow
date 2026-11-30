@@ -986,7 +986,7 @@ describe('tab title, model select, and dock UX fixes', () => {
     expect(terminalPicked.map((r: any) => r.runId)).toEqual(['newer-done']);
   });
 
-  it('routes actor conversation opening through dsh-readonly-chat bridge when present and falls back to subagentchat', () => {
+  it('routes actor conversation opening through dsh-sidebar-chat bridge (and legacy alias) when present and falls back to subagentchat', () => {
     const bridgeCalls: any[] = [];
     const resourceCalls: any[] = [];
     const mockCtx = {
@@ -994,9 +994,11 @@ describe('tab title, model select, and dock UX fixes', () => {
         openResource: (address: string, options: any) => resourceCalls.push({ address, options }),
       },
     };
-    const prev = (globalThis as any).__DSH_READONLY_CHAT__;
+    const prevSidebar = (globalThis as any).__DSH_SIDEBAR_CHAT__;
+    const prevReadonly = (globalThis as any).__DSH_READONLY_CHAT__;
     try {
-      (globalThis as any).__DSH_READONLY_CHAT__ = {
+      delete (globalThis as any).__DSH_READONLY_CHAT__;
+      (globalThis as any).__DSH_SIDEBAR_CHAT__ = {
         openSession: (opts: any) => bridgeCalls.push(opts),
       };
       client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
@@ -1009,6 +1011,14 @@ describe('tab title, model select, and dock UX fixes', () => {
       }]);
       expect(resourceCalls).toHaveLength(0);
 
+      delete (globalThis as any).__DSH_SIDEBAR_CHAT__;
+      (globalThis as any).__DSH_READONLY_CHAT__ = {
+        openSession: (opts: any) => bridgeCalls.push(opts),
+      };
+      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-2', '审计员');
+      expect(bridgeCalls).toHaveLength(2);
+      expect(bridgeCalls[1].sessionId).toBe('dwfa-2');
+
       delete (globalThis as any).__DSH_READONLY_CHAT__;
       client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
       expect(resourceCalls).toEqual([{
@@ -1016,8 +1026,10 @@ describe('tab title, model select, and dock UX fixes', () => {
         options: { kind: 'subagentchat', preferNewPane: false },
       }]);
     } finally {
-      if (prev === undefined) delete (globalThis as any).__DSH_READONLY_CHAT__;
-      else (globalThis as any).__DSH_READONLY_CHAT__ = prev;
+      if (prevSidebar === undefined) delete (globalThis as any).__DSH_SIDEBAR_CHAT__;
+      else (globalThis as any).__DSH_SIDEBAR_CHAT__ = prevSidebar;
+      if (prevReadonly === undefined) delete (globalThis as any).__DSH_READONLY_CHAT__;
+      else (globalThis as any).__DSH_READONLY_CHAT__ = prevReadonly;
     }
   });
 });

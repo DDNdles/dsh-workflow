@@ -330,21 +330,29 @@ export function openActorConversationTab(
   label?: string,
 ) {
   if (!childSessionId) return;
-  const readonlyBridge = (
-    globalThis as {
-      __DSH_READONLY_CHAT__?: {
-        openSession?: (options: {
-          sessionId: string;
-          parentSessionId?: string;
-          title?: string;
-          mode?: string;
-          preferNewPane?: boolean;
-        }) => void;
-      };
-    }
-  ).__DSH_READONLY_CHAT__;
-  if (typeof readonlyBridge?.openSession === 'function') {
-    readonlyBridge.openSession({
+  const globalBridges = globalThis as {
+    __DSH_SIDEBAR_CHAT__?: {
+      openSession?: (options: {
+        sessionId: string;
+        parentSessionId?: string;
+        title?: string;
+        mode?: string;
+        preferNewPane?: boolean;
+      }) => void;
+    };
+    __DSH_READONLY_CHAT__?: {
+      openSession?: (options: {
+        sessionId: string;
+        parentSessionId?: string;
+        title?: string;
+        mode?: string;
+        preferNewPane?: boolean;
+      }) => void;
+    };
+  };
+  const sidebarBridge = globalBridges.__DSH_SIDEBAR_CHAT__ ?? globalBridges.__DSH_READONLY_CHAT__;
+  if (typeof sidebarBridge?.openSession === 'function') {
+    sidebarBridge.openSession({
       sessionId: childSessionId,
       ...(parentSessionId ? { parentSessionId } : {}),
       ...(label ? { title: label } : {}),

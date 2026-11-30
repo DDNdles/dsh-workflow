@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src="../assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | CLI・Web・Desktop クライアント対応 |
 | Node.js | `>= 24.0.0` | 組み込み `node:sqlite` および ESM を使用 |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat)（推奨・任意） | `>= 0.1.0` | サブエージェントをクリックすると右サイドバーにネイティブ読み取り専用会話タブで履歴を表示 |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat)（推奨・任意） | `>= 0.1.0` | サブエージェントをクリックすると右サイドバーにネイティブ読み取り専用会話タブで履歴を表示 |
 
 ### プラグインの導入
 
@@ -113,9 +113,9 @@ node scripts/verify-profile.mjs --profile desktop
 
 ## プラグイン連携
 
-`dsh-workflow` は [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) と**ハード依存なしの疎結合**で連携します：
+`dsh-workflow` は [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) と**ハード依存なしの疎結合**で連携します：
 
-- **導入済みの場合**：任意のサブエージェントをクリックすると `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` を呼び出し、入力欄のないネイティブ読み取り専用タブで全履歴を開きます。
+- **導入済みの場合**：任意のサブエージェントをクリックすると `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` を呼び出し、入力欄のないネイティブ読み取り専用タブで全履歴を開きます。
 - **未導入の場合**：DSH 標準のサブエージェントビューまたはトランスクリプト表示へ自動フォールバックし、全コア機能が正常に動作します。
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />

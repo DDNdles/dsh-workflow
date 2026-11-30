@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src="../assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | Kompatibel mit CLI, Web und Desktop |
 | Node.js | `>= 24.0.0` | Nutzt eingebautes `node:sqlite` und natives ESM |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) (empfohlen) | `>= 0.1.0` | Öffnet angeklickte Workflow-Subagenten in einem nativen schreibgeschützten Seitenleisten-Tab |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) (empfohlen) | `>= 0.1.0` | Öffnet angeklickte Workflow-Subagenten in einem nativen schreibgeschützten Seitenleisten-Tab |
 
 ### Plugin installieren
 
@@ -113,10 +113,10 @@ Nach dem Neustart:
 
 ## Integration
 
-`dsh-workflow` arbeitet **ohne harte Startabhängigkeit** mit [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) zusammen:
+`dsh-workflow` arbeitet **ohne harte Startabhängigkeit** mit [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) zusammen:
 
-- **Mit `dsh-readonly-chat`**: Ein Klick auf einen Subagenten ruft `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` auf und zeigt den vollständigen nativen Verlauf ohne Eingabefeld.
-- **Ohne `dsh-readonly-chat`**: Automatischer Fallback auf die integrierte Subagenten- oder Transkriptansicht.
+- **Mit `dsh-sidebar-chat`**: Ein Klick auf einen Subagenten ruft `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` auf und zeigt den vollständigen nativen Verlauf ohne Eingabefeld.
+- **Ohne `dsh-sidebar-chat`**: Automatischer Fallback auf die integrierte Subagenten- oder Transkriptansicht.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

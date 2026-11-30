@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src=".github/assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | 同时兼容 CLI、Web 与 Desktop 客户端 |
 | Node.js | `>= 24.0.0` | 使用内置 `node:sqlite` 与 ESM 运行时 |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat)（推荐可选） | `>= 0.1.0` | 安装后点击任意子智能体即可在右侧栏以原生只读对话页查看完整执行记录 |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat)（推荐可选） | `>= 0.1.1` | 安装后点击任意子智能体即可在右侧栏以原生对话页并排查看完整执行记录 |
 
 ### 安装插件
 
@@ -113,10 +113,10 @@ node scripts/verify-profile.mjs --profile desktop
 
 ## 生态联动
 
-`dsh-workflow` 与 [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) 采用**零硬依赖松耦合联动**：
+`dsh-workflow` 与 [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) 采用**零硬依赖松耦合联动**：
 
-- **已安装 `dsh-readonly-chat` 时**：在聊天阶段卡片、停靠栏或右侧运行详情中点击任意子智能体，会通过 `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` 在右侧栏打开**原生只读对话页**（与主对话一致渲染思考过程、工具调用与 Markdown，不含输入框）。
-- **未安装 `dsh-readonly-chat` 时**：自动回退至 DSH 内置子智能体会话视图或冷启动转录面板，不影响 `dsh-workflow` 任何核心功能。
+- **已安装 `dsh-sidebar-chat` 时**：在聊天阶段卡片、停靠栏或右侧运行详情中点击任意子智能体，会通过 `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` 在右侧栏打开**原生侧边栏对话页**（与主对话一致渲染思考过程、工具调用与 Markdown，不含输入框）。
+- **未安装 `dsh-sidebar-chat` 时**：自动回退至 DSH 内置子智能体会话视图或冷启动转录面板，不影响 `dsh-workflow` 任何核心功能。
 
 <img alt="05" src=".github/assets/route-05.svg" width="100%" />
 

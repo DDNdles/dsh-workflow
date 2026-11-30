@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src="../assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | Работает в CLI, Web и Desktop |
 | Node.js | `>= 24.0.0` | Использует встроенный `node:sqlite` и нативный ESM |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) (рекомендуется) | `>= 0.1.0` | Открывает любого субагента во вкладке нативного просмотра чата только для чтения справа |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) (рекомендуется) | `>= 0.1.0` | Открывает любого субагента во вкладке нативного просмотра чата только для чтения справа |
 
 ### Установка плагина
 
@@ -113,9 +113,9 @@ node scripts/verify-profile.mjs --profile desktop
 
 ## Интеграция
 
-`dsh-workflow` интегрируется с [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) **без жёсткой зависимости**:
+`dsh-workflow` интегрируется с [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) **без жёсткой зависимости**:
 
-- **Если `dsh-readonly-chat` установлен**: клик по субагенту вызывает `globalThis.__DSH_READONLY_CHAT__.openSession(...)` и открывает его полную нативную историю только для чтения.
+- **Если `dsh-sidebar-chat` установлен**: клик по субагенту вызывает `globalThis.__DSH_SIDEBAR_CHAT__.openSession(...)` и открывает его полную нативную историю только для чтения.
 - **Если не установлен**: автоматический переход к встроенному просмотру субагента или транскрипта.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />

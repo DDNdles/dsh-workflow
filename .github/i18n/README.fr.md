@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src="../assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | Compatible CLI, Web et Desktop |
 | Node.js | `>= 24.0.0` | Utilise `node:sqlite` intégré et ESM natif |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) (recommandé) | `>= 0.1.0` | Ouvre tout sous-agent cliqué dans un onglet natif en lecture seule dans la barre latérale droite |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) (recommandé) | `>= 0.1.0` | Ouvre tout sous-agent cliqué dans un onglet natif en lecture seule dans la barre latérale droite |
 
 ### Installer le plugin
 
@@ -113,10 +113,10 @@ Après redémarrage :
 
 ## Intégration
 
-`dsh-workflow` s'intègre librement avec [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) **sans dépendance stricte** :
+`dsh-workflow` s'intègre librement avec [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) **sans dépendance stricte** :
 
-- **Avec `dsh-readonly-chat`** : Cliquer sur un sous-agent appelle `globalThis.__DSH_READONLY_CHAT__.openSession(...)` pour ouvrir son historique natif complet en lecture seule.
-- **Sans `dsh-readonly-chat`** : Repli automatique sur la vue sous-agent ou la transcription intégrée.
+- **Avec `dsh-sidebar-chat`** : Cliquer sur un sous-agent appelle `globalThis.__DSH_SIDEBAR_CHAT__.openSession(...)` pour ouvrir son historique natif complet en lecture seule.
+- **Sans `dsh-sidebar-chat`** : Repli automatique sur la vue sous-agent ou la transcription intégrée.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

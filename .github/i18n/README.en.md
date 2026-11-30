@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | <img alt="DSH" src="../assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | Works on CLI, Web, and Desktop clients |
 | Node.js | `>= 24.0.0` | Uses built-in `node:sqlite` and native ESM |
-| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) (recommended) | `>= 0.1.0` | Opens any clicked workflow subagent in a native read-only right-sidebar chat tab |
+| [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) (recommended) | `>= 0.1.0` | Opens any clicked workflow subagent in a native read-only right-sidebar chat tab |
 
 ### Install the plugin
 
@@ -113,10 +113,10 @@ After restarting:
 
 ## Ecosystem Integration
 
-`dsh-workflow` integrates loosely with [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) with **zero hard boot dependency**:
+`dsh-workflow` integrates loosely with [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) with **zero hard boot dependency**:
 
-- **When `dsh-readonly-chat` is installed**: Clicking any subagent calls `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })`, opening its full native conversation history in a read-only right-sidebar tab without a composer.
-- **When `dsh-readonly-chat` is not installed**: Falls back cleanly to DSH's built-in subagent session view or cold transcript viewer with full core functionality intact.
+- **When `dsh-sidebar-chat` is installed**: Clicking any subagent calls `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })`, opening its full native conversation history in a read-only right-sidebar tab without a composer.
+- **When `dsh-sidebar-chat` is not installed**: Falls back cleanly to DSH's built-in subagent session view or cold transcript viewer with full core functionality intact.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 
