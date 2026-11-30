@@ -1,0 +1,147 @@
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/hero.svg" />
+  <img alt="dsh-workflow" src=".github/assets/hero.svg" width="100%" />
+</picture>
+<p>
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache_2.0-3A7BE0?style=flat-square&labelColor=24292F" /></a>
+  <a href="package.json"><img alt="Node >=24" src="https://img.shields.io/badge/node-%E2%89%A524-3A7BE0?style=flat-square&labelColor=24292F&logo=node.js&logoColor=white" /></a>
+  <a href="package.json"><img alt="DSH 0.2.x" src="https://img.shields.io/badge/dsh-0.2.x-3A7BE0?style=flat-square&labelColor=24292F" /></a>
+  <a href="src/driver/dsh.ts"><img alt="TypeScript 5.9" src="https://img.shields.io/badge/typescript-5.9-3A7BE0?style=flat-square&labelColor=24292F&logo=typescript&logoColor=white" /></a>
+  <a href="src/host/service.ts"><img alt="SQLite WAL" src="https://img.shields.io/badge/sqlite-WAL-3A7BE0?style=flat-square&labelColor=24292F&logo=sqlite&logoColor=white" /></a>
+</p>
+<p>
+  <img alt="DeepSeek Harness" src=".github/assets/logo-dsh.png" width="22" height="22" align="absmiddle" />
+  &nbsp;<strong>DeepSeek Harness</strong>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="README.md">中文</a> / <strong>English</strong>
+</p>
+<p>
+  <a href="#architecture">01 Architecture</a> &nbsp;&nbsp;
+  <a href="#install--usage">02 Install &amp; Usage</a> &nbsp;&nbsp;
+  <a href="#capabilities--ui">03 Capabilities &amp; UI</a> &nbsp;&nbsp;
+  <a href="#ecosystem-integration">04 Integration</a> &nbsp;&nbsp;
+  <a href="#repository-layout">05 Repository</a>
+</p>
+</div>
+
+**Typed, durable multi-agent dynamic workflows for DeepSeek Harness (DSH).** Author compile-checked TypeScript orchestration scripts directly from any conversation via `/workflow` and the bundled `dynamic-workflows` skill—complete with parallel subagent fan-out, streaming `channel()` pipelines, pre-run confirmation cards, live phase timelines, structured artifacts, and native Settings integration.
+
+> **Design scope & attribution**: Workflows are **ephemeral and conversation-scoped** (no extra permanent left-sidebar page), all preferences live inside DSH's native Settings, and the plugin runs independently without requiring or enabling official Agent Teams. The underlying compiler and runtime are adapted from ZCode dynamic workflows; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE) for full attribution.
+
+<img alt="01" src=".github/assets/route-01.svg" width="100%" />
+
+## Architecture
+
+| Layer | Core Components | Responsibility |
+| --- | --- | --- |
+| **Authoring** | `/workflow` command + `dynamic-workflows` skill | Guides the model to design subagent topologies and author strict TypeScript scripts inline or under `.dsh/workflow-drafts/` |
+| **Compiler & Runtime** | `vendor/zcode` + `src/driver/dsh.ts` | Type-checks `agent()`, `phase()`, `channel()`, `future()`, `hole()`, `files`/`git`/`world.run`, and `artifact.*` under TypeScript 5.9; executes continuable subagents under a concurrency governor |
+| **Durable Journal** | SQLite WAL (`~/.dsh/dsh-workflow/journal.sqlite`) | Persists phases, nodes, artifacts, escalations, and holes across restarts with amendment cache reuse (`AmendWorkflow`) and resume (`ResumeWorkflowRun`) |
+| **Native UI** | Inline cards + composer timeline dock + right-sidebar run detail + native Settings | Review graphs, scrub horizontal timelines, and tune models, concurrency, or sandbox permissions right inside the conversation |
+
+<img alt="02" src=".github/assets/route-02.svg" width="100%" />
+
+## Install & Usage
+
+### Requirements
+
+| Dependency | Requirement | Notes |
+| --- | --- | --- |
+| <img alt="DSH" src=".github/assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | Works on CLI, Web, and Desktop clients |
+| Node.js | `>= 24.0.0` | Uses built-in `node:sqlite` and native ESM |
+| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) (recommended) | `>= 0.1.0` | Opens any clicked workflow subagent in a native read-only right-sidebar chat tab |
+
+### Install the plugin
+
+Download the latest `dsh-workflow-0.1.0.tgz` from [Releases](https://github.com/DDNdles/dsh-workflow/releases), or build and pack from source:
+
+```bash
+git clone https://github.com/DDNdles/dsh-workflow.git
+cd dsh-workflow
+npm install
+node scripts/verify.mjs
+npm pack --pack-destination ~/.dsh/plugin-cache
+```
+
+**Option 1: CLI / Web profile**
+
+```bash
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.0.tgz
+node scripts/verify-profile.mjs --profile web
+```
+
+**Option 2: Desktop client**
+
+Install the `.tgz` from **Settings → Plugins → Install from file**, or run the Desktop-bundled CLI and restart DeepSeek Harness:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.0.tgz"
+node scripts/verify-profile.mjs --profile desktop
+```
+
+After restarting:
+1. Open **Settings → Dynamic workflows** to configure trigger mode (`alwaysOn` / `/workflow` only / `disabled`), confirmation behavior, default subagent sandbox permission, and default model (all default to inheriting the main session).
+2. Type `/workflow <instructions>` in any conversation, review the phase topology and optional model/concurrency overrides, and approve to launch.
+
+<img alt="03" src=".github/assets/route-03.svg" width="100%" />
+
+## Capabilities & UI
+
+<p align="center">
+  <img alt="Dynamic workflows UI preview" src="docs/preview.svg" width="100%" />
+</p>
+
+| Surface / Feature | Location | Details |
+| --- | --- | --- |
+| **Pre-run Confirmation Card** | Chat stream | Displays the compiled phase and subagent graph with pre-launch `subagent_model` dropdown (live model catalog), sandbox permission, concurrency controls, and inline refinement feedback |
+| **Phase Spine Card** | Chat stream | Crisp vector status lamps, continuous vertical rail, and right-aligned subagent whale badges; expand any phase to click directly into a subagent's session |
+| **Compact Timeline Dock** | Above composer | Lightweight floating card with a scrollable horizontal phase timeline for quick status tracking and one-click jump to full details |
+| **Run Detail Side Tab** | Right sidebar tab | Toggle between horizontal graph and phase spine, adjust model/sandbox/concurrency live, inspect steps, events, artifacts, source, answer escalations, and fill mid-run `hole()` sites |
+| **6 Structured Artifact Kinds** | Detail → Artifacts | Supports `file`, `markdown`, `chart`, `table`, `metrics`, and `board` (up to 32 artifact IDs and 16 versions per run, with inline rendering and download) |
+
+<img alt="04" src=".github/assets/route-04.svg" width="100%" />
+
+## Ecosystem Integration
+
+`dsh-workflow` integrates loosely with [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) with **zero hard boot dependency**:
+
+- **When `dsh-readonly-chat` is installed**: Clicking any subagent across chat cards, the composer dock, or the run detail pane calls `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })`, opening the subagent's complete native conversation view in the right sidebar without a composer box.
+- **When `dsh-readonly-chat` is not installed**: Falls back cleanly to DSH's built-in subagent session view or cold transcript viewer with full core functionality intact.
+
+<img alt="05" src=".github/assets/route-05.svg" width="100%" />
+
+## Repository Layout
+
+```text
+dsh-workflow/
+├── src/
+│   ├── client/                   # UI components: inline cards, composer dock, Spine/Timeline, run detail, model picker, native Settings
+│   ├── core/                     # Concurrency calculation and domain helpers
+│   ├── driver/                   # DSH subagent driver, concurrency governor, and event bridge
+│   └── host/                     # Cordis host entry, 8 model-facing tools, approval policy, SQLite journal, and quota resume
+├── vendor/zcode/                 # Vendored dynamic workflow compiler, runtime, and presentation model
+├── skills/dynamic-workflows/     # Bundled workflow authoring specification SKILL.md
+├── locale/                       # 8 DSH UI locales (zh / en / ja / de / es / fr / pt / ru)
+├── docs/                         # DSH plugin detail docs and vector previews (DETAIL.zh.md / DETAIL.md)
+├── specs/parity.json             # Frozen contract snapshot for tools, budgets, and status enums
+├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
+└── tests/                        # 20 test suites (505 unit and integration tests)
+```
+
+<details>
+<summary>Show all 8 model-facing tools</summary>
+
+| Tool | Purpose |
+| --- | --- |
+| `CreateWorkflow` | Compiles an inline `script` or draft `path` under strict TypeScript, runs confirmation, and launches a background workflow run |
+| `AmendWorkflow` | Revises an existing `run_id` while replaying cached unchanged actor results; supports live in-place `max_concurrency` retuning |
+| `FillWorkflowHole` | Splices a TypeScript body into a waiting `hole()` site and resumes execution |
+| `GetWorkflowRun` | Returns run summary, token usage, phase states, subagent states, pending questions, holes, artifacts, and final result |
+| `ListWorkflowRuns` | Lists workflow runs for the current workspace across conversations |
+| `ResumeWorkflowRun` | Replays a stopped (non-`superseded`) workflow run |
+| `ResolveWorkflowQuestion` | Answers a live subagent `escalate` question across sessions |
+| `EvalWorkflowSnippet` | Synchronously evaluates a non-agent TypeScript snippet to test logic quickly |
+
+</details>

@@ -2,7 +2,7 @@
   "name": "dsh-workflow",
   "version": "0.1.0",
   "private": true,
-  "description": "ZCode dynamic workflows for DeepSeek Harness",
+  "description": "Typed, durable multi-agent dynamic workflows for DeepSeek Harness",
   "icon": "./icon.svg",
   "type": "module",
   "main": "./dist/host/index.js",
@@ -30,7 +30,7 @@
     "vendor/zcode/SOURCE.json",
     "vendor/zcode/UPSTREAM_NOTICE.md",
     "README.md",
-    "README.zh.md",
+    "README.en.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

@@ -369,7 +369,7 @@
       "description": "Requiere revisión antes de iniciar o modificar un flujo.",
       "ask": {
         "label": "Preguntar antes de iniciar",
-        "desc": "Muestra la tarjeta de confirmación estilo ZCode antes de ejecutar."
+        "desc": "Muestra la tarjeta de confirmación del flujo antes de ejecutar."
       },
       "alwaysAllow": {
         "label": "Permitir siempre (sin preguntar)",

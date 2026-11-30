@@ -14,6 +14,8 @@
 <p>
   <img alt="DeepSeek Harness" src=".github/assets/logo-dsh.png" width="22" height="22" align="absmiddle" />
   &nbsp;<strong>DeepSeek Harness</strong>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <strong>中文</strong> / <a href="README.en.md">English</a>
 </p>
 <p>
   <a href="#核心架构">01 核心架构</a> &nbsp;&nbsp;
@@ -86,6 +88,10 @@ node scripts/verify-profile.mjs --profile desktop
 <img alt="03" src=".github/assets/route-03.svg" width="100%" />
 
 ## 能力与界面
+
+<p align="center">
+  <img alt="动态工作流界面预览" src="docs/preview.zh.svg" width="100%" />
+</p>
 
 | 界面 / 能力 | 位置 | 特性说明 |
 | --- | --- | --- |

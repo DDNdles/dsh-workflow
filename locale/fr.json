@@ -369,7 +369,7 @@
       "description": "Exiger une validation avant de lancer ou modifier un workflow.",
       "ask": {
         "label": "Demander avant lancement",
-        "desc": "Afficher la carte de confirmation ZCode avant l'exécution."
+        "desc": "Afficher la carte de confirmation du workflow avant l'exécution."
       },
       "alwaysAllow": {
         "label": "Toujours autoriser (sans demander)",

@@ -369,7 +369,7 @@
       "description": "Prüfung vor dem Starten oder Ändern eines Workflows verlangen.",
       "ask": {
         "label": "Vor dem Start fragen",
-        "desc": "ZCode-Bestätigungskarte vor der Ausführung anzeigen."
+        "desc": "Bestätigungskarte für den Workflow vor der Ausführung anzeigen."
       },
       "alwaysAllow": {
         "label": "Immer erlauben (ohne Rückfrage)",

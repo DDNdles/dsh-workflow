@@ -10,11 +10,40 @@
   "views": "工作流视图",
   "loading": "加载中…",
   "refresh": "刷新",
-  "session": { "select": "会话", "none": "选择会话", "noneTitle": "选择一个会话", "noneBody": "工作流历史与已保存定义按会话隔离。" },
-  "view": { "runs": "运行", "saved": "已保存", "settings": "设置", "timeline": "时间线", "actors": "演员", "steps": "步骤", "events": "事件", "artifacts": "产物", "source": "源码" },
-  "status": { "running": "运行中", "waiting": "等待中", "pending": "排队中", "completed": "已完成", "stopped": "已停止", "errored": "出错" },
-  "a11y": { "runStatus": "运行状态：{status}" },
-  "runs": { "empty": "没有工作流运行", "emptyHint": "在会话中用 /workflow 创建一个。", "select": "选择一个运行", "selectHint": "选择一次工作流运行以查看时间线与活动。" },
+  "session": {
+    "select": "会话",
+    "none": "选择会话",
+    "noneTitle": "选择一个会话",
+    "noneBody": "工作流历史与已保存定义按会话隔离。"
+  },
+  "view": {
+    "runs": "运行",
+    "saved": "已保存",
+    "settings": "设置",
+    "timeline": "时间线",
+    "actors": "演员",
+    "steps": "步骤",
+    "events": "事件",
+    "artifacts": "产物",
+    "source": "源码"
+  },
+  "status": {
+    "running": "运行中",
+    "waiting": "等待中",
+    "pending": "排队中",
+    "completed": "已完成",
+    "stopped": "已停止",
+    "errored": "出错"
+  },
+  "a11y": {
+    "runStatus": "运行状态：{status}"
+  },
+  "runs": {
+    "empty": "没有工作流运行",
+    "emptyHint": "在会话中用 /workflow 创建一个。",
+    "select": "选择一个运行",
+    "selectHint": "选择一次工作流运行以查看时间线与活动。"
+  },
   "approval": {
     "title": "审阅工作流",
     "pending": "等待审阅",
@@ -33,10 +62,31 @@
     "defaultConcurrency": "默认并发",
     "defaultModel": "会话默认",
     "noStations": "该脚本没有阶段或代理步骤，请审阅下方源码。",
-    "operation": { "create": "创建", "amend": "修订", "fill": "补全留白", "save": "保存", "resume": "恢复", "eval": "求值", "retune": "调整并发" },
-    "adjust": { "model": "子代理模型", "permission": "子代理权限", "concurrency": "并发数", "decrease": "减少并发", "increase": "增加并发", "apply": "应用调整", "applied": "调整已暂存；在原生审批卡点「允许一次」后生效。" },
+    "operation": {
+      "create": "创建",
+      "amend": "修订",
+      "fill": "补全留白",
+      "save": "保存",
+      "resume": "恢复",
+      "eval": "求值",
+      "retune": "调整并发"
+    },
+    "adjust": {
+      "model": "子代理模型",
+      "permission": "子代理权限",
+      "concurrency": "并发数",
+      "decrease": "减少并发",
+      "increase": "增加并发",
+      "apply": "应用调整",
+      "applied": "调整已暂存；在原生审批卡点「允许一次」后生效。"
+    },
     "nativeHint": "允许或拒绝请使用聊天里的原生审批卡。",
-    "save": { "path": "保存到", "overwrite": "该路径已有文件，保存会覆盖它。", "hidesGlobal": "这次保存的项目工作流会遮蔽同名的全局工作流。", "hiddenByProject": "项目里已有同名工作流，它会遮蔽这次保存的全局工作流。" }
+    "save": {
+      "path": "保存到",
+      "overwrite": "该路径已有文件，保存会覆盖它。",
+      "hidesGlobal": "这次保存的项目工作流会遮蔽同名的全局工作流。",
+      "hiddenByProject": "项目里已有同名工作流，它会遮蔽这次保存的全局工作流。"
+    }
   },
   "run": {
     "title": "工作流运行",
@@ -90,7 +140,13 @@
       "artifacts": "产物",
       "source": "源码"
     },
-    "stopReason": { "user": "用户停止", "model": "模型停止", "provider": "提供商停止", "interrupted": "宿主停止时被中断", "superseded": "已被更新的运行替代" }
+    "stopReason": {
+      "user": "用户停止",
+      "model": "模型停止",
+      "provider": "提供商停止",
+      "interrupted": "宿主停止时被中断",
+      "superseded": "已被更新的运行替代"
+    }
   },
   "timeline": {
     "workflow": "工作流",
@@ -102,7 +158,11 @@
     "waitingFor": "已等待 {duration}",
     "empty": "该运行没有阶段图。",
     "unavailable": "该运行没有阶段图。",
-    "hole": { "waiting": "等待补全", "open": "留白", "filled": "已补全" }
+    "hole": {
+      "waiting": "等待补全",
+      "open": "留白",
+      "filled": "已补全"
+    }
   },
   "spine": {
     "tasks": "{count} 个任务",
@@ -131,10 +191,29 @@
     "close": "关闭",
     "back": "返回"
   },
-  "source": { "title": "工作流源码", "show": "显示源码", "hide": "隐藏源码", "unavailable": "工作流源码不可用。" },
-  "actors": { "title": "演员", "transcript": "转录", "open": "打开会话", "empty": "还没有演员运行。" },
-  "steps": { "title": "步骤与结果", "empty": "还没有完成的步骤。", "unphased": "未分阶段", "openArtifact": "打开产物" },
-  "events": { "title": "运行事件", "empty": "没有记录事件。", "unknown": "事件" },
+  "source": {
+    "title": "工作流源码",
+    "show": "显示源码",
+    "hide": "隐藏源码",
+    "unavailable": "工作流源码不可用。"
+  },
+  "actors": {
+    "title": "演员",
+    "transcript": "转录",
+    "open": "打开会话",
+    "empty": "还没有演员运行。"
+  },
+  "steps": {
+    "title": "步骤与结果",
+    "empty": "还没有完成的步骤。",
+    "unphased": "未分阶段",
+    "openArtifact": "打开产物"
+  },
+  "events": {
+    "title": "运行事件",
+    "empty": "没有记录事件。",
+    "unknown": "事件"
+  },
   "questions": {
     "title": "提问",
     "answer": "回答该演员",
@@ -160,7 +239,11 @@
     "placeholder": "填写该留白的 TypeScript 实现…",
     "waitingHint": "补全后运行会从该留白继续。",
     "filled": "由 {by} 补全",
-    "state": { "waiting": "等待中", "open": "未补全", "filled": "已补全" }
+    "state": {
+      "waiting": "等待中",
+      "open": "未补全",
+      "filled": "已补全"
+    }
   },
   "artifacts": {
     "title": "产物",
@@ -174,7 +257,14 @@
     "items": "{count} 条",
     "reportTruncated": "仅显示前若干条 report 数据。",
     "otherColumn": "其他",
-    "kind": { "file": "文件", "markdown": "文档", "chart": "图表", "table": "表格", "metrics": "指标", "board": "看板" }
+    "kind": {
+      "file": "文件",
+      "markdown": "文档",
+      "chart": "图表",
+      "table": "表格",
+      "metrics": "指标",
+      "board": "看板"
+    }
   },
   "saved": {
     "title": "已保存工作流",
@@ -208,7 +298,10 @@
     "shadowedHint": "同名的项目定义会覆盖全局定义。",
     "invalidCount": "{count} 个文件无法读取",
     "invalidReason": "文件无法解析。",
-    "group": { "project": "项目", "global": "全局" },
+    "group": {
+      "project": "项目",
+      "global": "全局"
+    },
     "groupOther": "其他范围",
     "empty": "没有已保存的工作流。",
     "select": "选择一个已保存工作流",
@@ -222,8 +315,19 @@
     "historyEmpty": "还没有该脚本的运行记录。",
     "path": "路径"
   },
-  "chat": { "active": "活动工作流", "progress": "{settled}/{observed} 步", "lastEvent": "最近事件", "questions": "{count} 个问题", "holes": "{count} 处留白", "openRun": "打开运行详情" },
-  "tab": { "unavailableTitle": "没有会话", "unavailable": "请从会话中的工作流卡片打开一个工作流。", "pickRun": "请从会话中的工作流卡片选择一个运行。" },
+  "chat": {
+    "active": "活动工作流",
+    "progress": "{settled}/{observed} 步",
+    "lastEvent": "最近事件",
+    "questions": "{count} 个问题",
+    "holes": "{count} 处留白",
+    "openRun": "打开运行详情"
+  },
+  "tab": {
+    "unavailableTitle": "没有会话",
+    "unavailable": "请从会话中的工作流卡片打开一个工作流。",
+    "pickRun": "请从会话中的工作流卡片选择一个运行。"
+  },
   "transcript": {
     "title": "转录",
     "loading": "正在加载转录…",
@@ -247,23 +351,50 @@
     "trigger": {
       "title": "触发方式",
       "description": "控制在会话中何时启用工作流工具。",
-      "alwaysOn": { "label": "模型可自动触发", "desc": "模型本身与 /workflow 命令均可触发工作流。" },
-      "onDemand": { "label": "必须命令触发（/workflow）", "desc": "在会话中先输入 /workflow 命令后才激活工作流工具。" },
-      "disabled": { "label": "永不触发", "desc": "禁用 /workflow 命令及全部工作流工具。" }
+      "alwaysOn": {
+        "label": "模型可自动触发",
+        "desc": "模型本身与 /workflow 命令均可触发工作流。"
+      },
+      "onDemand": {
+        "label": "必须命令触发（/workflow）",
+        "desc": "在会话中先输入 /workflow 命令后才激活工作流工具。"
+      },
+      "disabled": {
+        "label": "永不触发",
+        "desc": "禁用 /workflow 命令及全部工作流工具。"
+      }
     },
     "approval": {
       "title": "确认工作流",
       "description": "控制启动或修订工作流前的同意流程。",
-      "ask": { "label": "启动前询问确认", "desc": "每次执行前在聊天中展示 ZCode 风格确认卡片。" },
-      "alwaysAllow": { "label": "不询问（始终同意）", "desc": "跳过确认提示，直接同意并启动工作流。" }
+      "ask": {
+        "label": "启动前询问确认",
+        "desc": "每次执行前在聊天中展示工作流确认卡片。"
+      },
+      "alwaysAllow": {
+        "label": "不询问（始终同意）",
+        "desc": "跳过确认提示，直接同意并启动工作流。"
+      }
     },
     "permission": {
       "title": "默认子代理沙箱权限",
       "description": "默认情况下工作流与子代理与主会话保持同一项目目录和沙箱权限。",
-      "inherit": { "label": "跟随主会话", "desc": "始终与当前主会话的沙箱和权限模式一致。" },
-      "read-only": { "label": "只读（read-only）", "desc": "限制子代理仅可在项目工作区内只读访问。" },
-      "workspace-write": { "label": "工作区读写（workspace-write）", "desc": "允许子代理在当前项目目录内读写文件。" },
-      "danger-full-access": { "label": "完全权限（danger-full-access）", "desc": "允许子代理使用完全访问沙箱权限。" }
+      "inherit": {
+        "label": "跟随主会话",
+        "desc": "始终与当前主会话的沙箱和权限模式一致。"
+      },
+      "read-only": {
+        "label": "只读（read-only）",
+        "desc": "限制子代理仅可在项目工作区内只读访问。"
+      },
+      "workspace-write": {
+        "label": "工作区读写（workspace-write）",
+        "desc": "允许子代理在当前项目目录内读写文件。"
+      },
+      "danger-full-access": {
+        "label": "完全权限（danger-full-access）",
+        "desc": "允许子代理使用完全访问沙箱权限。"
+      }
     },
     "model": {
       "title": "默认子代理模型",
@@ -271,5 +402,14 @@
       "inherit": "跟随主会话模型"
     }
   },
-  "errors": { "title": "请求失败", "default": "工作流请求失败。", "remote": "工作流宿主拒绝了请求。", "loading": "无法加载工作流数据。", "action": "操作失败。", "sessionClosedTitle": "会话未打开", "sessionClosedBody": "这个运行属于一个尚未打开的会话。打开该会话即可加载；运行历史不会丢失。", "openSession": "打开会话" }
+  "errors": {
+    "title": "请求失败",
+    "default": "工作流请求失败。",
+    "remote": "工作流宿主拒绝了请求。",
+    "loading": "无法加载工作流数据。",
+    "action": "操作失败。",
+    "sessionClosedTitle": "会话未打开",
+    "sessionClosedBody": "这个运行属于一个尚未打开的会话。打开该会话即可加载；运行历史不会丢失。",
+    "openSession": "打开会话"
+  }
 }

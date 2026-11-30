@@ -369,7 +369,7 @@
       "description": "Exigir revisão antes de iniciar ou alterar um fluxo.",
       "ask": {
         "label": "Perguntar antes de iniciar",
-        "desc": "Mostrar o cartão de confirmação estilo ZCode antes de executar."
+        "desc": "Mostrar o cartão de confirmação do fluxo antes de executar."
       },
       "alwaysAllow": {
         "label": "Sempre permitir (sem perguntar)",
