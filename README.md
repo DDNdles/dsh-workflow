@@ -116,7 +116,7 @@ node scripts/verify-profile.mjs --profile desktop
 `dsh-workflow` 与 [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) 采用**零硬依赖松耦合联动**：
 
 - **已安装 `dsh-sidebar-chat` 时**：在聊天阶段卡片、停靠栏或右侧运行详情中点击任意子智能体，会通过 `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` 在右侧栏打开**原生侧边栏对话页**（与主对话一致渲染思考过程、工具调用与 Markdown，不含输入框）。
-- **未安装 `dsh-sidebar-chat` 时**：自动回退至 DSH 内置子智能体会话视图或冷启动转录面板，不影响 `dsh-workflow` 任何核心功能。
+- **未安装 `dsh-sidebar-chat` 时**：子智能体条目保持只展示不可点击状态，不影响 `dsh-workflow` 任何核心编排与产物功能。
 
 <img alt="05" src=".github/assets/route-05.svg" width="100%" />
 

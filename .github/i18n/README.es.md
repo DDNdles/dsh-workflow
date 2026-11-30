@@ -116,7 +116,7 @@ Tras reiniciar:
 `dsh-workflow` se integra de forma desacoplada con [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) **sin dependencia obligatoria**:
 
 - **Con `dsh-sidebar-chat` instalado**: Al pulsar un subagente se abre su conversación nativa completa de solo lectura en la barra lateral derecha mediante `globalThis.__DSH_SIDEBAR_CHAT__.openSession(...)`.
-- **Sin `dsh-sidebar-chat`**: Recurso automático a la vista integrada de subagentes o transcripción.
+- **Sin `dsh-sidebar-chat`**: Los subagentes se muestran sin interacción (no clicables), manteniendo todas las funciones principales.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

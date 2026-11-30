@@ -116,7 +116,7 @@ Nach dem Neustart:
 `dsh-workflow` arbeitet **ohne harte Startabhängigkeit** mit [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) zusammen:
 
 - **Mit `dsh-sidebar-chat`**: Ein Klick auf einen Subagenten ruft `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` auf und zeigt den vollständigen nativen Verlauf ohne Eingabefeld.
-- **Ohne `dsh-sidebar-chat`**: Automatischer Fallback auf die integrierte Subagenten- oder Transkriptansicht.
+- **Ohne `dsh-sidebar-chat`**: Subagenten-Einträge bleiben nicht klickbar (reine Anzeige), während alle Kernfunktionen normal laufen.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

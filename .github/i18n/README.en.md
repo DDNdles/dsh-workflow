@@ -116,7 +116,7 @@ After restarting:
 `dsh-workflow` integrates loosely with [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) with **zero hard boot dependency**:
 
 - **When `dsh-sidebar-chat` is installed**: Clicking any subagent calls `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })`, opening its full native conversation history in a read-only right-sidebar tab without a composer.
-- **When `dsh-sidebar-chat` is not installed**: Falls back cleanly to DSH's built-in subagent session view or cold transcript viewer with full core functionality intact.
+- **When `dsh-sidebar-chat` is not installed**: Subagent items stay display-only (non-clickable) while all core workflow features continue working normally.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

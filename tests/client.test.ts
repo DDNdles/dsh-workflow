@@ -986,12 +986,15 @@ describe('tab title, model select, and dock UX fixes', () => {
     expect(terminalPicked.map((r: any) => r.runId)).toEqual(['newer-done']);
   });
 
-  it('routes actor conversation opening through dsh-sidebar-chat bridge (and legacy alias) when present and falls back to subagentchat', () => {
+  it('opens actor conversations only when dsh-sidebar-chat bridge (or legacy alias) is present, otherwise stays inert', () => {
     const bridgeCalls: any[] = [];
     const resourceCalls: any[] = [];
     const mockCtx = {
       sidebarRight: {
         openResource: (address: string, options: any) => resourceCalls.push({ address, options }),
+      },
+      uiWorkspace: {
+        openSession: (id: string) => resourceCalls.push({ workspaceSession: id }),
       },
     };
     const prevSidebar = (globalThis as any).__DSH_SIDEBAR_CHAT__;
@@ -1001,7 +1004,8 @@ describe('tab title, model select, and dock UX fixes', () => {
       (globalThis as any).__DSH_SIDEBAR_CHAT__ = {
         openSession: (opts: any) => bridgeCalls.push(opts),
       };
-      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
+      expect(client.hasSidebarChatBridge()).toBe(true);
+      expect(client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革')).toBe(true);
       expect(bridgeCalls).toEqual([{
         sessionId: 'dwfa-1',
         parentSessionId: 'parent-1',
@@ -1015,16 +1019,15 @@ describe('tab title, model select, and dock UX fixes', () => {
       (globalThis as any).__DSH_READONLY_CHAT__ = {
         openSession: (opts: any) => bridgeCalls.push(opts),
       };
-      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-2', '审计员');
+      expect(client.hasSidebarChatBridge()).toBe(true);
+      expect(client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-2', '审计员')).toBe(true);
       expect(bridgeCalls).toHaveLength(2);
       expect(bridgeCalls[1].sessionId).toBe('dwfa-2');
 
       delete (globalThis as any).__DSH_READONLY_CHAT__;
-      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
-      expect(resourceCalls).toEqual([{
-        address: 'dsh-resource://subagentchat/session/dwfa-1?parent=parent-1&mode=unknown',
-        options: { kind: 'subagentchat', preferNewPane: false },
-      }]);
+      expect(client.hasSidebarChatBridge()).toBe(false);
+      expect(client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革')).toBe(false);
+      expect(resourceCalls).toHaveLength(0);
     } finally {
       if (prevSidebar === undefined) delete (globalThis as any).__DSH_SIDEBAR_CHAT__;
       else (globalThis as any).__DSH_SIDEBAR_CHAT__ = prevSidebar;

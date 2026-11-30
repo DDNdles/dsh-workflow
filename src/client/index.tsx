@@ -323,13 +323,24 @@ function openRunTab(ctx: any, sessionId: string, runId: string, runName?: string
   ctx.sidebarRight?.openTab?.(TAB_KIND, { params: { sessionId, runId, ...(label ? { runName: label } : {}) } });
 }
 
+export function hasSidebarChatBridge(): boolean {
+  const bridges = globalThis as {
+    __DSH_SIDEBAR_CHAT__?: { openSession?: unknown };
+    __DSH_READONLY_CHAT__?: { openSession?: unknown };
+  };
+  return (
+    typeof bridges.__DSH_SIDEBAR_CHAT__?.openSession === 'function' ||
+    typeof bridges.__DSH_READONLY_CHAT__?.openSession === 'function'
+  );
+}
+
 export function openActorConversationTab(
-  ctx: any,
-  parentSessionId: string,
+  _ctx: any,
+  parentSessionId: string | undefined,
   childSessionId: string,
   label?: string,
-) {
-  if (!childSessionId) return;
+): boolean {
+  if (!childSessionId) return false;
   const globalBridges = globalThis as {
     __DSH_SIDEBAR_CHAT__?: {
       openSession?: (options: {
@@ -351,23 +362,17 @@ export function openActorConversationTab(
     };
   };
   const sidebarBridge = globalBridges.__DSH_SIDEBAR_CHAT__ ?? globalBridges.__DSH_READONLY_CHAT__;
-  if (typeof sidebarBridge?.openSession === 'function') {
-    sidebarBridge.openSession({
-      sessionId: childSessionId,
-      ...(parentSessionId ? { parentSessionId } : {}),
-      ...(label ? { title: label } : {}),
-      mode: 'unknown',
-      preferNewPane: false,
-    });
-    return;
+  if (typeof sidebarBridge?.openSession !== 'function') {
+    return false;
   }
-  if (parentSessionId && typeof ctx?.sidebarRight?.openResource === 'function') {
-    const query = new URLSearchParams({ parent: parentSessionId, mode: 'unknown' });
-    const address = `dsh-resource://subagentchat/session/${encodeURIComponent(childSessionId)}?${query}`;
-    ctx.sidebarRight.openResource(address, { kind: 'subagentchat', preferNewPane: false });
-    return;
-  }
-  ctx?.uiWorkspace?.openSession?.(childSessionId);
+  sidebarBridge.openSession({
+    sessionId: childSessionId,
+    ...(parentSessionId ? { parentSessionId } : {}),
+    ...(label ? { title: label } : {}),
+    mode: 'unknown',
+    preferNewPane: false,
+  });
+  return true;
 }
 
 function actorSessionIdForPill(snapshot: any, pill: any): string | undefined {
@@ -495,14 +500,16 @@ function WorkflowTurnRunCard({
         <WorkflowTimeline
           graph={graph}
           onOpenMore={() => openRunTab(ctx, sessionId, view.runId, view.title)}
-          onOpenPill={(pill) => {
-            const childSessionId = actorSessionIdForPill(snap, pill);
-            if (childSessionId) {
-              openActorConversationTab(ctx, run?.ownerSessionId || sessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
-              return;
-            }
-            openRunTab(ctx, sessionId, view.runId, view.title);
-          }}
+          {...(hasSidebarChatBridge()
+            ? {
+                onOpenPill: (pill) => {
+                  const childSessionId = actorSessionIdForPill(snap, pill);
+                  if (childSessionId) {
+                    openActorConversationTab(ctx, run?.ownerSessionId || sessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
+                  }
+                },
+              }
+            : {})}
           onSelectStation={() => openRunTab(ctx, sessionId, view.runId, view.title)}
           snapshot={snap}
           t={t}
@@ -513,12 +520,14 @@ function WorkflowTurnRunCard({
             <div className="dwf-chat-actors">
               {view.actors.map((actor, index) => {
                 const st = normalizeActorState(actor.state);
+                const canOpen = hasSidebarChatBridge();
                 return (
                   <button
-                    className="dwf-pill dwf-pill-md dwf-pill-openable"
+                    className={`dwf-pill dwf-pill-md ${canOpen ? 'dwf-pill-openable' : ''}`.trim()}
                     data-status={st}
+                    disabled={!canOpen}
                     key={`${actor.name}:${index}`}
-                    onClick={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+                    onClick={canOpen ? () => openRunTab(ctx, sessionId, view.runId, view.title) : undefined}
                     style={{ width: 'auto', maxWidth: 180 }}
                     type="button"
                   >
@@ -671,14 +680,16 @@ function DockRunTimeline({
         <WorkflowTimeline
           graph={graph}
           onOpenMore={() => openRunTab(ctx, sessionId, view.runId, view.title)}
-          onOpenPill={(pill) => {
-            const childSessionId = actorSessionIdForPill(snap, pill);
-            if (childSessionId) {
-              openActorConversationTab(ctx, ownerSessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
-              return;
-            }
-            openRunTab(ctx, sessionId, view.runId, view.title);
-          }}
+          {...(hasSidebarChatBridge()
+            ? {
+                onOpenPill: (pill) => {
+                  const childSessionId = actorSessionIdForPill(snap, pill);
+                  if (childSessionId) {
+                    openActorConversationTab(ctx, ownerSessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
+                  }
+                },
+              }
+            : {})}
           onSelectStation={() => openRunTab(ctx, sessionId, view.runId, view.title)}
           snapshot={snap}
           t={t}
@@ -693,12 +704,14 @@ function DockRunTimeline({
         <div className="dwf-input-dock-actors">
           {view.actors.map((actor, index) => {
             const st = normalizeActorState(actor.state);
+            const canOpen = hasSidebarChatBridge();
             return (
               <button
-                className="dwf-pill dwf-pill-row dwf-pill-openable"
+                className={`dwf-pill dwf-pill-row ${canOpen ? 'dwf-pill-openable' : ''}`.trim()}
                 data-status={st}
+                disabled={!canOpen}
                 key={`${view.runId}:${actor.name}:${index}`}
-                onClick={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+                onClick={canOpen ? () => openRunTab(ctx, sessionId, view.runId, view.title) : undefined}
                 style={{ width: 'auto', maxWidth: 168, height: 26 }}
                 type="button"
               >
@@ -922,6 +935,7 @@ function WorkflowRunTab(props: any) {
     [props.ctx, runOwnerSessionId],
   );
   const openRun = (id: string) => { rememberRun(sessionId, id); setPicked(id); };
+  const canOpenActorTab = hasSidebarChatBridge();
   const openActorTab = useCallback((childSessionId: string, label?: string) => {
     openActorConversationTab(props.ctx, runOwnerSessionId, childSessionId, label);
   }, [props.ctx, runOwnerSessionId]);
@@ -931,7 +945,7 @@ function WorkflowRunTab(props: any) {
     {panelError && <div className="dwf-message" data-kind="error" style={{ margin: '10px 14px 0' }}>{panelError}</div>}
     {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} ctx={props.ctx} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={list?.settings?.defaultSubagentPermission} /></div>)}
     {run
-      ? <RunDetail ctx={props.ctx} run={run} snapshot={snapshot.value} refreshKey={list?.cursor ?? 0} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} onOpenActorTab={openActorTab} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={runOwnerSessionId} />
+      ? <RunDetail ctx={props.ctx} run={run} snapshot={snapshot.value} refreshKey={list?.cursor ?? 0} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} {...(canOpenActorTab ? { onOpenActorTab: openActorTab } : {})} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={runOwnerSessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
     {snapshot.error && <div className="dwf-message" data-kind="error" style={{ margin: '8px 14px' }}>{snapshot.error}</div>}
   </div>;

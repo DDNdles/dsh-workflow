@@ -116,7 +116,7 @@ Après redémarrage :
 `dsh-workflow` s'intègre librement avec [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) **sans dépendance stricte** :
 
 - **Avec `dsh-sidebar-chat`** : Cliquer sur un sous-agent appelle `globalThis.__DSH_SIDEBAR_CHAT__.openSession(...)` pour ouvrir son historique natif complet en lecture seule.
-- **Sans `dsh-sidebar-chat`** : Repli automatique sur la vue sous-agent ou la transcription intégrée.
+- **Sans `dsh-sidebar-chat`** : Les sous-agents restent en affichage seul (non cliquables) tandis que les fonctions principales restent intactes.
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

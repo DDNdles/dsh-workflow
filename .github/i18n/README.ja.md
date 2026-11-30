@@ -116,7 +116,7 @@ node scripts/verify-profile.mjs --profile desktop
 `dsh-workflow` は [`dsh-sidebar-chat`](https://github.com/DDNdles/dsh-sidebar-chat) と**ハード依存なしの疎結合**で連携します：
 
 - **導入済みの場合**：任意のサブエージェントをクリックすると `globalThis.__DSH_SIDEBAR_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` を呼び出し、入力欄のないネイティブ読み取り専用タブで全履歴を開きます。
-- **未導入の場合**：DSH 標準のサブエージェントビューまたはトランスクリプト表示へ自動フォールバックし、全コア機能が正常に動作します。
+- **未導入の場合**：サブエージェント項目はクリック不可の表示専用となり、その他のコア機能はすべて正常に動作します。
 
 <img alt="05" src="../assets/route-05.svg" width="100%" />
 

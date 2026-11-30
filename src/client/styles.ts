@@ -2612,6 +2612,10 @@ button.dwf-tl-head-btn {
   cursor: pointer;
 }
 
+.dwf-actor-card:disabled {
+  cursor: default;
+}
+
 .dwf-actor-card-name {
   font-size: 12.5px;
   font-weight: 500;

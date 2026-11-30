@@ -397,16 +397,17 @@ export function RunDetail({
     onOpenArtifact?.(artifactId, version);
   };
 
+  const canOpenActor = typeof onOpenActorTab === 'function';
+
   const openActor = (actorId: string, label: string) => {
+    if (!canOpenActor) return;
     const matched = actors.find(
       (actor) => `${actor.siteId}@${actor.ordinal}` === actorId || actor.sessionId === actorId,
     );
     const childSessionId = matched?.sessionId;
-    if (onOpenActorTab && childSessionId) {
+    if (childSessionId) {
       onOpenActorTab(childSessionId, label);
-      return;
     }
-    setSelectedActor({ id: actorId, label });
   };
 
   const selectedActorMeta = useMemo(() => {
@@ -861,11 +862,15 @@ export function RunDetail({
               <div className="dwf-run-horizontal-tl">
                 <WorkflowTimeline
                   graph={graph}
-                  onOpenPill={(pill) => {
-                    if (!pill.instance) return;
-                    const aid = `${pill.instance.siteId}@${pill.instance.ordinal}`;
-                    openActor(aid, pill.lane?.name ?? aid);
-                  }}
+                  {...(canOpenActor
+                    ? {
+                        onOpenPill: (pill) => {
+                          if (!pill.instance) return;
+                          const aid = `${pill.instance.siteId}@${pill.instance.ordinal}`;
+                          openActor(aid, pill.lane?.name ?? aid);
+                        },
+                      }
+                    : {})}
                   snapshot={snapshot}
                   t={t}
                 />
@@ -902,7 +907,7 @@ export function RunDetail({
                   {...(access ? { access } : {})}
                   graph={graph}
                   onChanged={onChanged}
-                  onSelectActor={openActor}
+                  {...(canOpenActor ? { onSelectActor: openActor } : {})}
                   rpc={rpc}
                   runId={runId}
                   selectedActorId={selectedActor?.id}
@@ -1049,7 +1054,8 @@ export function RunDetail({
                     <div className="dwf-actor-row" key={aid}>
                       <button
                         className={`dwf-actor-card ${selectedActor?.id === aid ? 'is-active' : ''}`.trim()}
-                        onClick={() => openActor(aid, label)}
+                        disabled={!canOpenActor}
+                        onClick={canOpenActor ? () => openActor(aid, label) : undefined}
                         type="button"
                       >
                         <WorkflowWhaleAvatar avatarIndex={idx} name={label} size={18} />
