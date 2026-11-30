@@ -14,8 +14,16 @@
 <p>
   <img alt="DeepSeek Harness" src=".github/assets/logo-dsh.png" width="22" height="22" align="absmiddle" />
   &nbsp;<strong>DeepSeek Harness</strong>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <strong>中文</strong> / <a href="README.en.md">English</a>
+</p>
+<p>
+  <strong>简体中文</strong> ·
+  <a href=".github/i18n/README.en.md">English</a> ·
+  <a href=".github/i18n/README.ja.md">日本語</a> ·
+  <a href=".github/i18n/README.de.md">Deutsch</a> ·
+  <a href=".github/i18n/README.es.md">Español</a> ·
+  <a href=".github/i18n/README.fr.md">Français</a> ·
+  <a href=".github/i18n/README.pt.md">Português</a> ·
+  <a href=".github/i18n/README.ru.md">Русский</a>
 </p>
 <p>
   <a href="#核心架构">01 核心架构</a> &nbsp;&nbsp;
@@ -27,6 +35,10 @@
 </div>
 
 面向 **DeepSeek Harness (DSH)** 的**类型化、可持久化多智能体动态工作流插件**。在对话中通过 `/workflow` 与内置 `dynamic-workflows` 技能编写严格 TypeScript 编排脚本，支持并行子智能体扇出、`channel()` 流式流水线、启动前确认卡片、阶段时间线与产物交付，并原生融入设置页与对话交互。
+
+<p align="center">
+  <img alt="动态工作流界面预览" src="docs/preview.zh.svg" width="100%" />
+</p>
 
 > **设计边界与致谢**：工作流定位为**随对话按需创建的临时编排**（不额外占用独立左侧边栏固化页面），全部设置融入客户端原生「设置」页，不依赖也不启用官方 Agent Teams。底层编译器与运行时基于 ZCode 动态工作流适配，完整归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE](LICENSE)。
 
@@ -89,15 +101,11 @@ node scripts/verify-profile.mjs --profile desktop
 
 ## 能力与界面
 
-<p align="center">
-  <img alt="动态工作流界面预览" src="docs/preview.zh.svg" width="100%" />
-</p>
-
 | 界面 / 能力 | 位置 | 特性说明 |
 | --- | --- | --- |
 | **启动前确认卡片** | 对话消息流 | 展示阶段与子智能体拓扑，支持启动前调整 `subagent_model`（实时读取可选模型列表）、沙箱权限与最大并发数，或提出修改意见退回修订 |
 | **阶段清单卡片（Spine）** | 对话消息流 | 矢量状态灯 + 连续垂直轨线 + 右对齐鲸鱼子智能体徽章；展开即可直接点击任意子智能体查看其执行过程 |
-| **紧凑时间线停靠栏** | 对话输入框上方 | 类似待办卡片的轻量悬浮栏，内置可左右滑动的真实横向阶段时间线，随时展开或跳转至右侧运行详情 |
+| **紧凑时间线停靠栏** | 对话输入框上方 | 与原生待办框风格一致的轻量悬浮栏，内置可左右滑动的真实横向阶段时间线，随时展开或跳转至右侧运行详情 |
 | **右侧运行详情标签页** | 右侧边栏 Tab | 支持横向时间线 / 阶段清单切换、运行中热调模型/权限/并发，查看步骤、事件、产物、源码、回答子代理提问与补全运行留白（`hole()`） |
 | **6 类结构化产物** | 详情页「产物」标签 | 支持 `file`、`markdown`、`chart`、`table`、`metrics`、`board`（单次运行上限 32 个产物 ID、16 个版本，支持行内预览与下载） |
 
