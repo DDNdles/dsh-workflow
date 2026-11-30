@@ -405,6 +405,24 @@
       "inherit": "Modell der Hauptsitzung folgen",
       "auto": "Hauptsitzungsmodell wählt selbst",
       "autoDesc": "Das Hauptsitzungsmodell wählt passende Modelle je Aufgabe"
+    },
+    "modelPrefs": {
+      "title": "Modellpräferenzen & Notizen",
+      "subtitle": "Steuern Sie, welche Modelle das Hauptsitzungsmodell wählt; es kann diese Hinweise auch direkt im Chat aktualisieren.",
+      "guideTitle": "Allgemeine Auswahlregeln",
+      "guideDesc": "Wird automatisch genutzt, wenn die freie Modellwahl der Hauptsitzung aktiv ist.",
+      "guidePlaceholder": "z. B. Recherche: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
+      "notesTitle": "Modellbeschreibungen",
+      "notesDesc": "Eigene Hinweise zu Stärken, Geschwindigkeit oder Kosten einzelner Modelle hinzufügen.",
+      "notePlaceholder": "Einsatzbereich oder Stärken eingeben…",
+      "save": "Speichern",
+      "clear": "Leeren",
+      "remove": "Notiz entfernen",
+      "browseModels": "Alle verfügbaren Modelle anzeigen ({count})",
+      "hideModels": "Alle Modelle ausblenden",
+      "annotatedCount": "{count} kommentiert",
+      "noModels": "Noch keine konfigurierten Modelle verfügbar.",
+      "emptyNotes": "Noch keine Modellnotizen. Erweitern Sie die Liste unten oder bitten Sie das Hauptsitzungsmodell darum."
     }
   },
   "errors": {

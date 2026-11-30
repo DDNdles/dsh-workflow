@@ -146,6 +146,7 @@ export class NativeActorBackend {
 const ACTOR_FORBIDDEN_TOOLS: readonly string[] = [
   'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'EvalWorkflowSnippet',
   'ResumeWorkflowRun', 'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns',
+  'WorkflowModels',
   'EnterPlanMode', 'ExitPlanMode', 'ReadTopicResource', 'AskUserQuestion', 'ask_user_question',
   'spawn_teammate', 'schedule_create', 'subagent', 'subagent_fork', 'workflow',
 ];

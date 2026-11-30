@@ -38,9 +38,16 @@ vi.mock('../src/host/service.js', () => ({
     transcript = vi.fn(async () => ({ events: [] }));
     approve = vi.fn(() => ({ decided: true }));
     runForProject = vi.fn();
-    getSettings = vi.fn(() => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '' }));
+    getSettings = vi.fn(() => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '', subagentModelGuide: '', subagentModelNotes: {} }));
     settings = vi.fn(async () => this.getSettings());
     updateSettings = vi.fn(async (patch: any) => ({ ...this.getSettings(), ...patch }));
+    manageWorkflowModels = vi.fn(async (input: any) => ({
+      defaultSubagentModel: 'auto',
+      routingGuide: typeof input?.routing_guide === 'string' ? input.routing_guide : '',
+      modelNotes: [],
+      models: [],
+      summary: 'ok',
+    }));
     activateSession = vi.fn();
     syncSessionToolGate = vi.fn();
     assertToolExecutionAllowed = vi.fn();
@@ -53,7 +60,7 @@ vi.mock('../src/host/service.js', () => ({
 import * as host from '../src/host/index.js';
 import { CompileError } from '../src/core/compile.js';
 import { WORKFLOW_COMMAND_USAGE } from '../src/host/command.js';
-import { WORKFLOW_TOOL_NAMES } from '../src/host/tool-contracts.js';
+import { WORKFLOW_MODELS_TOOL_NAME, WORKFLOW_TOOL_NAMES } from '../src/host/tool-contracts.js';
 
 let root: Context | undefined;
 afterEach(async () => {
@@ -112,12 +119,17 @@ function exec(agentId = 'agent-1') {
 }
 
 describe('Host entry activation', () => {
-  it('registers exactly the eight model-facing tools and the adapted skill', async () => {
+  it('registers the eight workflow tools, WorkflowModels, and the adapted skill', async () => {
     const harness = await activate();
     const names = harness.registerTool.mock.calls.map(call => call[0].name).sort();
-    expect(names).toEqual([...WORKFLOW_TOOL_NAMES].sort());
+    expect(names).toEqual([...WORKFLOW_TOOL_NAMES, WORKFLOW_MODELS_TOOL_NAME].sort());
     expect(names).not.toContain('StopWorkflowRun');
     expect(names).not.toContain('GetWorkflowRunRoster');
+
+    const modelsTool = registeredTool(harness, WORKFLOW_MODELS_TOOL_NAME);
+    const updated = await modelsTool.execute({ action: 'update', routing_guide: '调研用 flash' }, exec());
+    expect(mocks.lastService.manageWorkflowModels).toHaveBeenCalledWith({ action: 'update', routing_guide: '调研用 flash' });
+    expect(updated).toMatchObject({ routingGuide: '调研用 flash' });
 
     expect(harness.registerSkill).toHaveBeenCalledOnce();
     const skill = harness.registerSkill.mock.calls[0][0];

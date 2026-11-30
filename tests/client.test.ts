@@ -1250,6 +1250,8 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).toContain('data-testid="approval-mode-alwaysAllow"');
     expect(html).toContain('data-testid="workflow-setting-permission"');
     expect(html).toContain('data-testid="workflow-setting-model"');
+    expect(html).toContain('data-testid="workflow-setting-model-prefs"');
+    expect(html).toContain('data-testid="workflow-setting-model-guide-input"');
     expect(html).toContain('dwf-settings-host');
   });
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  X,
   Zap,
 } from 'lucide-react';
 import { rpc } from './rpc.js';
@@ -30,6 +31,8 @@ const DEFAULT_SETTINGS: WorkflowPluginSettings = {
   approvalMode: 'ask',
   defaultSubagentPermission: 'inherit',
   defaultSubagentModel: '',
+  subagentModelGuide: '',
+  subagentModelNotes: {},
 };
 
 const TRIGGER_MODES: readonly WorkflowTriggerMode[] = ['alwaysOn', 'onDemand', 'disabled'];
@@ -200,8 +203,19 @@ export function WorkflowSettingsView({
   initialSettings,
   onUpdated,
 }: WorkflowSettingsViewProps) {
-  const [settings, setSettings] = useState<WorkflowPluginSettings>(initialSettings ?? DEFAULT_SETTINGS);
+  const normalizeClientSettings = (raw?: Partial<WorkflowPluginSettings>): WorkflowPluginSettings => ({
+    ...DEFAULT_SETTINGS,
+    ...(raw ?? {}),
+    subagentModelGuide: typeof raw?.subagentModelGuide === 'string' ? raw.subagentModelGuide : '',
+    subagentModelNotes: raw?.subagentModelNotes && typeof raw.subagentModelNotes === 'object'
+      ? { ...raw.subagentModelNotes }
+      : {},
+  });
+  const [settings, setSettings] = useState<WorkflowPluginSettings>(() => normalizeClientSettings(initialSettings));
   const [modelGroups, setModelGroups] = useState<ModelProviderGroup[]>([]);
+  const [guideDraft, setGuideDraft] = useState(settings.subagentModelGuide);
+  const [notesDraft, setNotesDraft] = useState<Record<string, string>>(settings.subagentModelNotes);
+  const [browseOpen, setBrowseOpen] = useState(false);
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -209,7 +223,10 @@ export function WorkflowSettingsView({
 
   useEffect(() => {
     if (initialSettings) {
-      setSettings(initialSettings);
+      const normalized = normalizeClientSettings(initialSettings);
+      setSettings(normalized);
+      setGuideDraft(normalized.subagentModelGuide);
+      setNotesDraft(normalized.subagentModelNotes);
       setLoading(false);
     }
   }, [
@@ -217,6 +234,8 @@ export function WorkflowSettingsView({
     initialSettings?.approvalMode,
     initialSettings?.defaultSubagentPermission,
     initialSettings?.defaultSubagentModel,
+    initialSettings?.subagentModelGuide,
+    initialSettings?.subagentModelNotes,
   ]);
 
   useEffect(() => {
@@ -224,7 +243,10 @@ export function WorkflowSettingsView({
     void rpc(ctx, '', 'settings', {}, controller.signal)
       .then((loaded: WorkflowPluginSettings) => {
         if (controller.signal.aborted || !loaded) return;
-        setSettings(loaded);
+        const normalized = normalizeClientSettings(loaded);
+        setSettings(normalized);
+        setGuideDraft(normalized.subagentModelGuide);
+        setNotesDraft(normalized.subagentModelNotes);
         setLoading(false);
       })
       .catch((cause: unknown) => {
@@ -244,11 +266,14 @@ export function WorkflowSettingsView({
     setSaving(true);
     setError('');
     setSavedNotice(false);
-    const optimistic = { ...settings, ...patch };
+    const optimistic = normalizeClientSettings({ ...settings, ...patch });
     setSettings(optimistic);
     try {
-      const next: WorkflowPluginSettings = await rpc(ctx, '', 'updateSettings', patch as Record<string, unknown>);
+      const nextRaw: WorkflowPluginSettings = await rpc(ctx, '', 'updateSettings', patch as Record<string, unknown>);
+      const next = normalizeClientSettings(nextRaw);
       setSettings(next);
+      if (patch.subagentModelGuide !== undefined) setGuideDraft(next.subagentModelGuide);
+      if (patch.subagentModelNotes !== undefined) setNotesDraft(next.subagentModelNotes);
       setSavedNotice(true);
       await onUpdated?.(next);
     } catch (cause) {
@@ -256,12 +281,51 @@ export function WorkflowSettingsView({
       try {
         const refreshed = await rpc(ctx, '', 'settings', {});
         if (refreshed) {
-          setSettings(refreshed);
+          const normalized = normalizeClientSettings(refreshed);
+          setSettings(normalized);
+          setGuideDraft(normalized.subagentModelGuide);
+          setNotesDraft(normalized.subagentModelNotes);
         }
       } catch { /* ignore */ }
     } finally {
       setSaving(false);
     }
+  };
+
+  const catalogByCanonical = useMemo(() => {
+    const map = new Map<string, { groupName: string; name: string; id: string; description?: string }>();
+    for (const group of modelGroups) {
+      for (const model of group.models) {
+        const canonical = `${group.id}/${model.id}`;
+        map.set(canonical, {
+          groupName: group.name,
+          name: model.name,
+          id: model.id,
+          ...(model.description ? { description: model.description } : {}),
+        });
+      }
+    }
+    return map;
+  }, [modelGroups]);
+
+  const totalCatalogModels = catalogByCanonical.size;
+  const savedNoteEntries = useMemo(
+    () => Object.entries(settings.subagentModelNotes).filter(([, note]) => note.trim() !== ''),
+    [settings.subagentModelNotes],
+  );
+  const guideDirty = guideDraft.trim() !== settings.subagentModelGuide.trim();
+
+  const saveModelNote = (canonical: string, rawNote: string) => {
+    const trimmed = rawNote.trim();
+    const prev = (settings.subagentModelNotes[canonical] ?? '').trim();
+    if (trimmed === prev) return;
+    const nextNotes: Record<string, string> = { ...settings.subagentModelNotes };
+    if (trimmed) {
+      nextNotes[canonical] = trimmed;
+    } else {
+      delete nextNotes[canonical];
+    }
+    void applyPatch({ subagentModelNotes: nextNotes });
   };
 
   const triggerOptions: RichOption<WorkflowTriggerMode>[] = TRIGGER_MODES.map((mode) => ({
@@ -378,6 +442,223 @@ export function WorkflowSettingsView({
             />
           }
         />
+      </section>
+
+      <section className="dwf-settings-card" aria-label={t('settings.modelPrefs.title')} data-testid="workflow-setting-model-prefs">
+        <div className="dwf-settings-section-head">
+          <h3>{t('settings.modelPrefs.title')}</h3>
+          <p>{t('settings.modelPrefs.subtitle')}</p>
+        </div>
+
+        <div className="dwf-settings-block" data-testid="workflow-setting-model-guide">
+          <div className="dwf-settings-row-copy">
+            <div className="dwf-settings-row-label">{t('settings.modelPrefs.guideTitle')}</div>
+            <p className="dwf-settings-row-desc">{t('settings.modelPrefs.guideDesc')}</p>
+          </div>
+          <textarea
+            aria-label={t('settings.modelPrefs.guideTitle')}
+            className="dwf-settings-textarea"
+            data-testid="workflow-setting-model-guide-input"
+            disabled={saving}
+            onChange={(event) => setGuideDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && guideDirty && !saving) {
+                event.preventDefault();
+                void applyPatch({ subagentModelGuide: guideDraft });
+              }
+            }}
+            placeholder={t('settings.modelPrefs.guidePlaceholder')}
+            rows={3}
+            value={guideDraft}
+          />
+          <div className="dwf-settings-guide-actions">
+            {(guideDraft.trim() !== '' || settings.subagentModelGuide !== '') && (
+              <button
+                className="dwf-outline-btn is-ghost"
+                disabled={saving}
+                onClick={() => {
+                  setGuideDraft('');
+                  if (settings.subagentModelGuide !== '') {
+                    void applyPatch({ subagentModelGuide: '' });
+                  }
+                }}
+                type="button"
+              >
+                {t('settings.modelPrefs.clear')}
+              </button>
+            )}
+            <button
+              className="dwf-outline-btn"
+              data-testid="workflow-setting-model-guide-save"
+              disabled={saving || !guideDirty}
+              onClick={() => void applyPatch({ subagentModelGuide: guideDraft })}
+              type="button"
+            >
+              {t('settings.modelPrefs.save')}
+            </button>
+          </div>
+        </div>
+
+        <div className="dwf-settings-block" data-testid="workflow-setting-model-notes">
+          <div className="dwf-settings-block-head">
+            <div className="dwf-settings-row-copy">
+              <div className="dwf-settings-row-label">{t('settings.modelPrefs.notesTitle')}</div>
+              <p className="dwf-settings-row-desc">{t('settings.modelPrefs.notesDesc')}</p>
+            </div>
+            {savedNoteEntries.length > 0 && (
+              <span className="dwf-settings-default-tag">
+                {t('settings.modelPrefs.annotatedCount', { count: savedNoteEntries.length })}
+              </span>
+            )}
+          </div>
+
+          {savedNoteEntries.length > 0 ? (
+            <div className="dwf-settings-notes-list">
+              {savedNoteEntries.map(([canonical]) => {
+                const info = catalogByCanonical.get(canonical);
+                const draftVal = notesDraft[canonical] ?? settings.subagentModelNotes[canonical] ?? '';
+                const dirty = draftVal.trim() !== (settings.subagentModelNotes[canonical] ?? '').trim();
+                return (
+                  <div className="dwf-settings-note-item" data-testid={`model-note-${canonical}`} key={canonical}>
+                    <div className="dwf-settings-note-meta">
+                      <div className="dwf-settings-note-title">
+                        {info ? <span className="dwf-settings-note-name">{info.name}</span> : null}
+                        <span className="dwf-settings-note-id dwf-mono">{canonical}</span>
+                      </div>
+                      <button
+                        aria-label={t('settings.modelPrefs.remove')}
+                        className="dwf-icon-btn"
+                        disabled={saving}
+                        onClick={() => {
+                          setNotesDraft((prev) => {
+                            const next = { ...prev };
+                            delete next[canonical];
+                            return next;
+                          });
+                          saveModelNote(canonical, '');
+                        }}
+                        title={t('settings.modelPrefs.remove')}
+                        type="button"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                    {info?.description ? (
+                      <p className="dwf-settings-note-provider-desc">{info.description}</p>
+                    ) : null}
+                    <div className="dwf-settings-note-input-row">
+                      <input
+                        aria-label={canonical}
+                        className="dwf-input"
+                        disabled={saving}
+                        onBlur={() => saveModelNote(canonical, draftVal)}
+                        onChange={(event) => setNotesDraft((prev) => ({ ...prev, [canonical]: event.target.value }))}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && !saving) {
+                            event.preventDefault();
+                            saveModelNote(canonical, draftVal);
+                          }
+                        }}
+                        placeholder={t('settings.modelPrefs.notePlaceholder')}
+                        type="text"
+                        value={draftVal}
+                      />
+                      {dirty ? (
+                        <button
+                          className="dwf-outline-btn"
+                          disabled={saving}
+                          onClick={() => saveModelNote(canonical, draftVal)}
+                          type="button"
+                        >
+                          {t('settings.modelPrefs.save')}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : !browseOpen ? (
+            <p className="dwf-settings-empty-hint">{t('settings.modelPrefs.emptyNotes')}</p>
+          ) : null}
+
+          {totalCatalogModels > 0 ? (
+            <>
+              <button
+                aria-expanded={browseOpen}
+                className="dwf-outline-btn dwf-settings-browse-toggle"
+                data-testid="workflow-setting-browse-models"
+                onClick={() => setBrowseOpen((current) => !current)}
+                type="button"
+              >
+                <span>
+                  {browseOpen
+                    ? t('settings.modelPrefs.hideModels')
+                    : t('settings.modelPrefs.browseModels', { count: totalCatalogModels })}
+                </span>
+                <ChevronDown aria-hidden="true" size={14} />
+              </button>
+
+              {browseOpen ? (
+                <div className="dwf-settings-catalog" data-testid="workflow-setting-model-catalog">
+                  {modelGroups.map((group) => (
+                    <div className="dwf-settings-catalog-group" key={group.id}>
+                      <div className="dwf-settings-catalog-group-title">{group.name}</div>
+                      {group.models.map((model) => {
+                        const canonical = `${group.id}/${model.id}`;
+                        const draftVal = notesDraft[canonical] ?? settings.subagentModelNotes[canonical] ?? '';
+                        const dirty = draftVal.trim() !== (settings.subagentModelNotes[canonical] ?? '').trim();
+                        return (
+                          <div className="dwf-settings-note-item" key={canonical}>
+                            <div className="dwf-settings-note-meta">
+                              <div className="dwf-settings-note-title">
+                                <span className="dwf-settings-note-name">{model.name}</span>
+                                <span className="dwf-settings-note-id dwf-mono">{canonical}</span>
+                              </div>
+                            </div>
+                            {model.description ? (
+                              <p className="dwf-settings-note-provider-desc">{model.description}</p>
+                            ) : null}
+                            <div className="dwf-settings-note-input-row">
+                              <input
+                                aria-label={canonical}
+                                className="dwf-input"
+                                disabled={saving}
+                                onBlur={() => saveModelNote(canonical, draftVal)}
+                                onChange={(event) => setNotesDraft((prev) => ({ ...prev, [canonical]: event.target.value }))}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter' && !saving) {
+                                    event.preventDefault();
+                                    saveModelNote(canonical, draftVal);
+                                  }
+                                }}
+                                placeholder={t('settings.modelPrefs.notePlaceholder')}
+                                type="text"
+                                value={draftVal}
+                              />
+                              {dirty ? (
+                                <button
+                                  className="dwf-outline-btn"
+                                  disabled={saving}
+                                  onClick={() => saveModelNote(canonical, draftVal)}
+                                  type="button"
+                                >
+                                  {t('settings.modelPrefs.save')}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : savedNoteEntries.length === 0 ? (
+            <p className="dwf-settings-empty-hint">{t('settings.modelPrefs.noModels')}</p>
+          ) : null}
+        </div>
       </section>
     </div>
   );

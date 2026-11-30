@@ -7,6 +7,8 @@ import { transformSkillBody } from '../src/host/skill-body.js';
 import {
   GET_WORKFLOW_RUN_BUDGET_BYTES,
   WORKFLOW_MODEL_BUDGET_BYTES,
+  WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA,
+  WORKFLOW_MODELS_TOOL_PARAMETERS,
   WORKFLOW_TOOL_BUDGETS,
   WORKFLOW_TOOL_DESCRIPTIONS,
   WORKFLOW_TOOL_NAMES,
@@ -153,6 +155,12 @@ describe('model-facing tool contracts', () => {
     expect(() => assertSupportedJsonSchema(parameters)).not.toThrow();
     expect(parameters).toMatchObject({ type: 'object', additionalProperties: false });
     expect(() => assertSupportedJsonSchema(WORKFLOW_TOOL_OUTPUT_SCHEMAS[toolName])).not.toThrow();
+  });
+
+  it('accepts the dsh schema subset for WorkflowModels', () => {
+    expect(() => assertSupportedJsonSchema(WORKFLOW_MODELS_TOOL_PARAMETERS)).not.toThrow();
+    expect(WORKFLOW_MODELS_TOOL_PARAMETERS).toMatchObject({ type: 'object', additionalProperties: false });
+    expect(() => assertSupportedJsonSchema(WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA)).not.toThrow();
   });
 
   it.each(WORKFLOW_TOOL_NAMES)('teaches when and when not to use %s', toolName => {

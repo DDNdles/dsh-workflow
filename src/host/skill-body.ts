@@ -22,7 +22,13 @@ export function transformSkillBody(body: string): string {
     .replaceAll('`AskUserQuestion`', '`ask_user_question`')
     .replaceAll('`ListModels`', 'DSH model settings')
     .replaceAll('`Agent`', '`subagent`');
-  const note = '\n\n> DSH host note: Workflows are ephemeral per session. Saved workflow tools (`SaveWorkflow`, `ListSavedWorkflows`, and `CreateWorkflow.saved`) are disabled; pass `script` or `path` to `CreateWorkflow` directly.\n';
+  const note = [
+    '',
+    '',
+    '> DSH host note: Workflows are ephemeral per session. Saved workflow tools (`SaveWorkflow`, `ListSavedWorkflows`, and `CreateWorkflow.saved`) are disabled; pass `script` or `path` to `CreateWorkflow` directly.',
+    '> Subagent model selection note: When Workflow Settings enables `defaultSubagentModel: auto` (announced in the system prompt or `/workflow` message), that user setting explicitly overrides the §2 restriction against choosing models or crossing providers without asking first. Call `WorkflowModels` to inspect live available DSH models, provider descriptions, reasoning efforts, and saved user routing notes—or to save/update model notes and routing preferences whenever the user states which models to use for which tasks.',
+    '',
+  ].join('\n');
   if (rewritten.includes(FACADE_START_MARKER)) return `${rewritten.trimEnd()}${note}`;
   return [
     rewritten.trimEnd(),

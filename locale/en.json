@@ -405,6 +405,24 @@
       "inherit": "Follow main conversation model",
       "auto": "Main session model auto-select",
       "autoDesc": "Let the main session model choose models per task"
+    },
+    "modelPrefs": {
+      "title": "Model preferences & notes",
+      "subtitle": "Guide how the main session model picks subagent models; you can also ask the main session to update these directly in chat.",
+      "guideTitle": "Routing preferences",
+      "guideDesc": "Followed automatically when main session auto-select is enabled.",
+      "guidePlaceholder": "e.g. Research: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
+      "notesTitle": "Per-model descriptions",
+      "notesDesc": "Add custom strengths, speed, or cost notes to individual models for main session selection.",
+      "notePlaceholder": "Add usage note or strengths…",
+      "save": "Save",
+      "clear": "Clear",
+      "remove": "Remove note",
+      "browseModels": "Browse all available models ({count})",
+      "hideModels": "Hide all models",
+      "annotatedCount": "{count} noted",
+      "noModels": "No configured models available yet.",
+      "emptyNotes": "No per-model notes yet. Expand the model list below or ask the main session model to save them."
     }
   },
   "errors": {

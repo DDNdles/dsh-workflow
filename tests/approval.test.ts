@@ -604,6 +604,8 @@ describe('host approval bridge', () => {
       approvalMode: 'alwaysAllow',
       defaultSubagentPermission: 'read-only',
       defaultSubagentModel: 'provider-a/model-b',
+      subagentModelGuide: '',
+      subagentModelNotes: {},
     });
 
     const port = { available: () => true, request: vi.fn(async () => 'rejected' as const) };

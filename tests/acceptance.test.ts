@@ -186,11 +186,11 @@ describe('apply-ready acceptance: the model-facing surface', () => {
     expect(h.ctx.get('dshWorkflow')).toBeTruthy();
     expect((h.gateway as any).claimsEndpoint('dshWorkflow/call')).toBe(true);
     expect((h.gateway as any).claimsEndpoint('dshWorkflow/stop')).toBe(true);
-    expect([...h.tools.registered.keys()].sort()).toEqual([...WORKFLOW_TOOL_NAMES].sort());
+    expect([...h.tools.registered.keys()].sort()).toEqual([...WORKFLOW_TOOL_NAMES, 'WorkflowModels'].sort());
     expect(h.tools.registered.has('StopWorkflowRun')).toBe(false);
     expect(h.tools.registered.has('GetWorkflowRunRoster')).toBe(false);
-    for (const [name, tool] of h.tools.registered) {
-      expect(tool.description, name).toContain('dynamic-workflows');
+    for (const name of WORKFLOW_TOOL_NAMES) {
+      expect(h.tools.registered.get(name)?.description, name).toContain('dynamic-workflows');
     }
   });
 });

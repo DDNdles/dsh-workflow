@@ -55,6 +55,7 @@ export interface WorkflowHostService extends WorkflowServiceApi, WorkflowApprova
   refreshModelCatalogSummary?(): Promise<string>;
   getAutoModelGuidanceSync?(): string;
   buildAutoModelGuidance?(): Promise<string>;
+  manageWorkflowModels?(input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 /** 带稳定错误码的业务失败；dispatch 原样透出 code，不再靠文本猜。 */

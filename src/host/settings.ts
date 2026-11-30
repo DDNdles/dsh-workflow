@@ -23,6 +23,10 @@ export interface WorkflowPluginSettings {
   approvalMode: WorkflowApprovalMode;
   defaultSubagentPermission: SubagentPermissionMode;
   defaultSubagentModel: string;
+  /** Optional free-form model routing guide (e.g. "Research: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5"). */
+  subagentModelGuide: string;
+  /** Optional per-model custom usage descriptions keyed by `providerId/modelId` (or model id). */
+  subagentModelNotes: Record<string, string>;
 }
 
 export type WorkflowPluginSettingsPatch = Partial<WorkflowPluginSettings>;
@@ -32,7 +36,34 @@ export const DEFAULT_WORKFLOW_SETTINGS: WorkflowPluginSettings = {
   approvalMode: 'ask',
   defaultSubagentPermission: 'inherit',
   defaultSubagentModel: '',
+  subagentModelGuide: '',
+  subagentModelNotes: {},
 };
+
+const MAX_MODEL_GUIDE_CHARS = 4_000;
+const MAX_MODEL_NOTE_CHARS = 500;
+const MAX_MODEL_NOTES_COUNT = 200;
+
+export function normalizeSubagentModelGuide(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, MAX_MODEL_GUIDE_CHARS);
+}
+
+export function normalizeSubagentModelNotes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(value as Record<string, unknown>)) {
+    if (count >= MAX_MODEL_NOTES_COUNT) break;
+    if (typeof rawVal !== 'string') continue;
+    const key = rawKey.trim();
+    const note = rawVal.trim().slice(0, MAX_MODEL_NOTE_CHARS);
+    if (!key || !note) continue;
+    result[key] = note;
+    count++;
+  }
+  return result;
+}
 
 const TRIGGER_MODES = new Set<WorkflowTriggerMode>(['alwaysOn', 'onDemand', 'disabled']);
 const APPROVAL_MODES = new Set<WorkflowApprovalMode>(['ask', 'alwaysAllow']);
@@ -72,6 +103,8 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowPluginSettings 
       typeof input.defaultSubagentModel === 'string'
         ? normalizeDefaultSubagentModel(input.defaultSubagentModel)
         : DEFAULT_WORKFLOW_SETTINGS.defaultSubagentModel,
+    subagentModelGuide: normalizeSubagentModelGuide(input.subagentModelGuide),
+    subagentModelNotes: normalizeSubagentModelNotes(input.subagentModelNotes),
   };
 }
 
@@ -79,7 +112,7 @@ export class WorkflowSettingsStore {
   readonly homeDir: string;
   readonly filePath: string | null;
   private loaded = false;
-  private cache: WorkflowPluginSettings = { ...DEFAULT_WORKFLOW_SETTINGS };
+  private cache: WorkflowPluginSettings = { ...DEFAULT_WORKFLOW_SETTINGS, subagentModelNotes: {} };
 
   constructor(homeDir: string) {
     this.homeDir = homeDir;
@@ -90,18 +123,18 @@ export class WorkflowSettingsStore {
     if (this.loaded) return;
     this.loaded = true;
     if (!this.filePath) {
-      this.cache = { ...DEFAULT_WORKFLOW_SETTINGS };
+      this.cache = { ...DEFAULT_WORKFLOW_SETTINGS, subagentModelNotes: {} };
       return;
     }
     try {
       if (!fs.existsSync(this.filePath)) {
-        this.cache = { ...DEFAULT_WORKFLOW_SETTINGS };
+        this.cache = { ...DEFAULT_WORKFLOW_SETTINGS, subagentModelNotes: {} };
         return;
       }
       const rawText = fs.readFileSync(this.filePath, 'utf8');
       this.cache = normalizeWorkflowSettings(JSON.parse(rawText));
     } catch {
-      this.cache = { ...DEFAULT_WORKFLOW_SETTINGS };
+      this.cache = { ...DEFAULT_WORKFLOW_SETTINGS, subagentModelNotes: {} };
     }
   }
 
@@ -130,12 +163,12 @@ export class WorkflowSettingsStore {
 
   get(): WorkflowPluginSettings {
     this.ensureLoaded();
-    return { ...this.cache };
+    return { ...this.cache, subagentModelNotes: { ...this.cache.subagentModelNotes } };
   }
 
   update(patch: WorkflowPluginSettingsPatch): WorkflowPluginSettings {
     this.ensureLoaded();
-    const next: WorkflowPluginSettings = { ...this.cache };
+    const next: WorkflowPluginSettings = { ...this.cache, subagentModelNotes: { ...this.cache.subagentModelNotes } };
     if (patch.triggerMode !== undefined) {
       const mode = normalizeTriggerMode(patch.triggerMode);
       if (!mode) throw new Error(`Invalid triggerMode: ${String(patch.triggerMode)}`);
@@ -157,9 +190,21 @@ export class WorkflowSettingsStore {
       }
       next.defaultSubagentModel = normalizeDefaultSubagentModel(patch.defaultSubagentModel);
     }
+    if (patch.subagentModelGuide !== undefined) {
+      if (typeof patch.subagentModelGuide !== 'string') {
+        throw new Error('subagentModelGuide must be a string');
+      }
+      next.subagentModelGuide = normalizeSubagentModelGuide(patch.subagentModelGuide);
+    }
+    if (patch.subagentModelNotes !== undefined) {
+      if (!patch.subagentModelNotes || typeof patch.subagentModelNotes !== 'object' || Array.isArray(patch.subagentModelNotes)) {
+        throw new Error('subagentModelNotes must be an object');
+      }
+      next.subagentModelNotes = normalizeSubagentModelNotes(patch.subagentModelNotes);
+    }
     this.cache = next;
     this.persist();
-    return { ...this.cache };
+    return this.get();
   }
 }
 

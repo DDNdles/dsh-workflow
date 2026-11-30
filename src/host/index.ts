@@ -15,6 +15,10 @@ import type { ApprovalPort, HostApprovalOutcome, ServiceCallOptions } from './se
 import { validateEvalInput } from './service-helpers.js';
 import { CompileError } from '../core/compile.js';
 import {
+  WORKFLOW_MODELS_TOOL_DESCRIPTION,
+  WORKFLOW_MODELS_TOOL_NAME,
+  WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA,
+  WORKFLOW_MODELS_TOOL_PARAMETERS,
   WORKFLOW_TOOL_NAMES,
   WORKFLOW_TOOL_PARAMETERS,
   WORKFLOW_TOOL_OUTPUT_SCHEMAS,
@@ -258,6 +262,26 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
       },
     }));
   }
+
+  ctx.effect(() => ctx.tools.register({
+    name: WORKFLOW_MODELS_TOOL_NAME,
+    description: WORKFLOW_MODELS_TOOL_DESCRIPTION,
+    parameters: WORKFLOW_MODELS_TOOL_PARAMETERS,
+    output: {
+      schema: WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA,
+      render: (_args: unknown, value: any) => [
+        { type: 'text', text: typeof value?.summary === 'string' ? value.summary : JSON.stringify(value) },
+      ],
+    },
+    async execute(args: unknown, exec: any) {
+      if (!exec.agent) throw new Error('Workflow tools require a live DSH session');
+      service.assertToolExecutionAllowed(exec.agent, WORKFLOW_MODELS_TOOL_NAME);
+      if (typeof service.manageWorkflowModels !== 'function') {
+        throw new Error('Workflow model preferences are unavailable in this host');
+      }
+      return await service.manageWorkflowModels(isRecord(args) ? args : {});
+    },
+  }));
 
   for (const existingAgent of (typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : [])) {
     service.syncSessionToolGate(existingAgent);

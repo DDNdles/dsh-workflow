@@ -405,6 +405,24 @@
       "inherit": "跟随主会话模型",
       "auto": "主会话模型自选",
       "autoDesc": "允许主会话模型按子任务自主挑选可用模型"
+    },
+    "modelPrefs": {
+      "title": "模型偏好与描述",
+      "subtitle": "告诉主会话模型各类任务优先选什么模型；也可以直接在对话里让主会话模型帮你记录或修改。",
+      "guideTitle": "全局选型偏好",
+      "guideDesc": "开启「主会话模型自选」后，主会话模型编排工作流时会优先遵循这里的规则。",
+      "guidePlaceholder": "例如：调研一般用 magpie/deepseek-v4.1-flash；前端一般用 claude-opus-5.5",
+      "notesTitle": "单模型描述",
+      "notesDesc": "为单个模型补充擅长场景、速度或成本说明，主会话模型会结合这些备注自主选型。",
+      "notePlaceholder": "输入适用场景或特长备注…",
+      "save": "保存",
+      "clear": "清空",
+      "remove": "清除备注",
+      "browseModels": "浏览全部可用模型（{count}）",
+      "hideModels": "收起全部模型",
+      "annotatedCount": "已备注 {count} 个",
+      "noModels": "暂无可用的模型列表。",
+      "emptyNotes": "还没有单模型备注，可展开下方列表添加，或在对话中直接让主会话模型记录。"
     }
   },
   "errors": {

@@ -405,6 +405,24 @@
       "inherit": "Seguir modelo da conversa principal",
       "auto": "Escolha automática pelo modelo principal",
       "autoDesc": "Permite que o modelo principal escolha modelos por tarefa"
+    },
+    "modelPrefs": {
+      "title": "Preferências e notas de modelos",
+      "subtitle": "Oriente como o modelo principal escolhe subagentes; você também pode pedir para ele atualizar isso no chat.",
+      "guideTitle": "Guia geral de escolha",
+      "guideDesc": "Aplicado automaticamente quando a escolha automática pelo modelo principal está ativa.",
+      "guidePlaceholder": "Ex.: Pesquisa: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
+      "notesTitle": "Descrições por modelo",
+      "notesDesc": "Adicione notas de pontos fortes, velocidade ou custo para cada modelo.",
+      "notePlaceholder": "Adicione uma nota de uso ou ponto forte…",
+      "save": "Salvar",
+      "clear": "Limpar",
+      "remove": "Remover nota",
+      "browseModels": "Ver todos os modelos disponíveis ({count})",
+      "hideModels": "Ocultar modelos",
+      "annotatedCount": "{count} com nota",
+      "noModels": "Nenhum modelo configurado disponível.",
+      "emptyNotes": "Nenhuma nota por modelo ainda. Expanda a lista abaixo ou peça ao modelo principal para registrar."
     }
   },
   "errors": {

@@ -823,9 +823,36 @@ describe('read and control surfaces', () => {
     });
     const guidance = await service.buildAutoModelGuidance();
     expect(guidance).toContain('defaultSubagentModel: auto');
+    expect(guidance).toContain('explicitly overrides');
     expect(guidance).toContain('provider-a/only-a');
     expect(guidance).toContain('provider-b/only-b');
     expect(service.getAutoModelGuidanceSync()).toContain('provider-a/only-a');
+
+    // Supports WorkflowModels list & update (routing guide + per-model custom descriptions).
+    const updated = await service.manageWorkflowModels({
+      action: 'update',
+      routing_guide: '调研一般用 provider-a/only-a；前端一般用 provider-b/only-b',
+      model_notes: [
+        { model: 'only-a', note: '速度快，适合调研与信息整理' },
+        { model: 'provider-b/only-b', note: '适合前端与复杂重构' },
+      ],
+    });
+    expect(updated.routingGuide).toBe('调研一般用 provider-a/only-a；前端一般用 provider-b/only-b');
+    expect(updated.modelNotes).toEqual([
+      { model: 'provider-a/only-a', note: '速度快，适合调研与信息整理' },
+      { model: 'provider-b/only-b', note: '适合前端与复杂重构' },
+    ]);
+    expect(service.getAutoModelGuidanceSync()).toContain('调研一般用 provider-a/only-a');
+    expect(service.getAutoModelGuidanceSync()).toContain('[User note: 速度快，适合调研与信息整理]');
+
+    // Clearing a model note removes it cleanly.
+    const cleared = await service.manageWorkflowModels({
+      action: 'update',
+      model_notes: [{ model: 'provider-a/only-a', note: '' }],
+    });
+    expect(cleared.modelNotes).toEqual([
+      { model: 'provider-b/only-b', note: '适合前端与复杂重构' },
+    ]);
   });
 
   it('allows the main session to configure run & actor permissions and models', async () => {

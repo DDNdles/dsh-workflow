@@ -752,6 +752,93 @@ type CreateOutputKeepsGraphRetunedFill = AssertTrue<TypeEquals<
   'causalityGraph' | 'retuned' | 'fill'
 >>;
 
+/** DSH 扩展工具：实时查询可用模型、provider 描述、推理强度及用户备注，并允许主会话更新模型备注与选型偏好。 */
+export const WORKFLOW_MODELS_TOOL_NAME = 'WorkflowModels';
+
+export const WORKFLOW_MODELS_TOOL_DESCRIPTION =
+  'Inspect live configured DSH models (including provider descriptions, reasoning efforts, and saved user notes/routing preferences), or update workflow model routing preferences and per-model usage descriptions when the user states which models to use for which tasks (e.g. research vs frontend).';
+
+export const WORKFLOW_MODELS_TOOL_PARAMETERS = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    action: {
+      type: 'string',
+      enum: ['list', 'update'],
+      default: 'list',
+      description: 'Use "list" to inspect live available DSH models and saved user routing notes. Use "update" to save or modify routing_guide and/or model_notes.',
+    },
+    provider: {
+      type: 'string',
+      description: 'Optional provider id filter when action is "list".',
+    },
+    routing_guide: {
+      type: 'string',
+      description: 'When action is "update", set the overall workflow model routing guide (e.g. "Research: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5"). Pass empty string "" to clear.',
+    },
+    model_notes: {
+      type: 'array',
+      description: 'When action is "update", set or clear custom usage descriptions for specific models.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['model', 'note'],
+        properties: {
+          model: {
+            type: 'string',
+            description: 'Model identifier (`providerId/modelId` preferred, or model id).',
+          },
+          note: {
+            type: 'string',
+            description: 'Custom description or usage preference for this model. Pass empty string "" to remove the note.',
+          },
+        },
+      },
+    },
+  },
+};
+
+export const WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['defaultSubagentModel', 'routingGuide', 'modelNotes', 'models', 'summary'],
+  properties: {
+    defaultSubagentModel: { type: 'string' },
+    routingGuide: { type: 'string' },
+    modelNotes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['model', 'note'],
+        properties: {
+          model: { type: 'string' },
+          note: { type: 'string' },
+        },
+      },
+    },
+    models: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['provider', 'providerName', 'id', 'canonical', 'name'],
+        properties: {
+          provider: { type: 'string' },
+          providerName: { type: 'string' },
+          id: { type: 'string' },
+          canonical: { type: 'string' },
+          name: { type: 'string' },
+          description: { type: 'string' },
+          note: { type: 'string' },
+          efforts: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    summary: { type: 'string' },
+  },
+};
+
 /** GetWorkflowRun 的 hole 子形状保持官方 strict 字段：不泄漏 UI-only 的 prompt/draftPath/line。 */
 type GetHoleStaysStrict = AssertTrue<TypeEquals<
   keyof typeof GET_WORKFLOW_RUN_OUTPUT_SCHEMA.properties.holes.items.properties,
