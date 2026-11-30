@@ -14,9 +14,6 @@
 <p>
   <img alt="DeepSeek Harness" src=".github/assets/logo-dsh.png" width="22" height="22" align="absmiddle" />
   &nbsp;<strong>DeepSeek Harness</strong>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <img alt="词元工坊" src=".github/assets/logo-tokenworks.png" width="22" height="22" align="absmiddle" />
-  &nbsp;<strong>词元工坊（TokenWorks）</strong>
 </p>
 <p>
   <a href="#核心架构">01 核心架构</a> &nbsp;&nbsp;
@@ -27,7 +24,7 @@
 </p>
 </div>
 
-面向 **DeepSeek Harness (DSH)** 与 **词元工坊（TokenWorks）** 的**类型化、可持久化多智能体动态工作流插件**。在对话中通过 `/workflow` 与内置 `dynamic-workflows` 技能编写严格 TypeScript 编排脚本，支持并行子智能体扇出、`channel()` 流式流水线、启动前确认卡片、阶段时间线与产物交付，并原生融入设置页与对话交互。
+面向 **DeepSeek Harness (DSH)** 的**类型化、可持久化多智能体动态工作流插件**。在对话中通过 `/workflow` 与内置 `dynamic-workflows` 技能编写严格 TypeScript 编排脚本，支持并行子智能体扇出、`channel()` 流式流水线、启动前确认卡片、阶段时间线与产物交付，并原生融入设置页与对话交互。
 
 > **设计边界与致谢**：工作流定位为**随对话按需创建的临时编排**（不额外占用独立左侧边栏固化页面），全部设置融入客户端原生「设置」页，不依赖也不启用官方 Agent Teams。底层编译器与运行时基于 ZCode 动态工作流适配，完整归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE](LICENSE)。
 
@@ -50,7 +47,7 @@
 
 | 依赖 | 要求 | 说明 |
 | --- | --- | --- |
-| <img alt="DSH" src=".github/assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness / <img alt="词元工坊" src=".github/assets/logo-tokenworks.png" width="16" height="16" align="absmiddle" /> 词元工坊 | `>= 0.2.2-rc.1 < 0.3.0` | 同时兼容 CLI、Web 与 Desktop 客户端 |
+| <img alt="DSH" src=".github/assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness | `>= 0.2.2-rc.1 < 0.3.0` | 同时兼容 CLI、Web 与 Desktop 客户端 |
 | Node.js | `>= 24.0.0` | 使用内置 `node:sqlite` 与 ESM 运行时 |
 | [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat)（推荐可选） | `>= 0.1.0` | 安装后点击任意子智能体即可在右侧栏以原生只读对话页查看完整执行记录 |
 
@@ -73,7 +70,7 @@ dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.0.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
-**方式二：Desktop / 词元工坊客户端安装**
+**方式二：Desktop 客户端安装**
 
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
@@ -142,11 +139,3 @@ dsh-workflow/
 | `EvalWorkflowSnippet` | 同步执行无演员验证片段，用于快速检验局部逻辑与脚本输出 |
 
 </details>
-
----
-
-## 联系方式
-
-- **GitHub**：[@DDNdles](https://github.com/DDNdles)
-- **中科大邮箱**：[zzl_stella05@mail.ustc.edu.cn](mailto:zzl_stella05@mail.ustc.edu.cn)
-- **英文说明**：另见 [docs/DETAIL.md](docs/DETAIL.md)
