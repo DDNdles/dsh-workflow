@@ -1,289 +1,152 @@
----
-description: "Typed, durable ZCode dynamic workflows for DeepSeek Harness: compile-checked TypeScript orchestration, subagent fan-out, SQLite journaling, approvals, timelines, and artifacts."
-kind: "package-bundle"
----
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/hero.svg" />
+  <img alt="dsh-workflow" src=".github/assets/hero.svg" width="100%" />
+</picture>
+<p>
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache_2.0-3A7BE0?style=flat-square&labelColor=24292F" /></a>
+  <a href="package.json"><img alt="Node >=24" src="https://img.shields.io/badge/node-%E2%89%A524-3A7BE0?style=flat-square&labelColor=24292F&logo=node.js&logoColor=white" /></a>
+  <a href="package.json"><img alt="DSH 0.2.x" src="https://img.shields.io/badge/dsh-0.2.x-3A7BE0?style=flat-square&labelColor=24292F" /></a>
+  <a href="src/driver/dsh.ts"><img alt="TypeScript 5.9" src="https://img.shields.io/badge/typescript-5.9-3A7BE0?style=flat-square&labelColor=24292F&logo=typescript&logoColor=white" /></a>
+  <a href="src/host/service.ts"><img alt="SQLite WAL" src="https://img.shields.io/badge/sqlite-WAL-3A7BE0?style=flat-square&labelColor=24292F&logo=sqlite&logoColor=white" /></a>
+</p>
+<p>
+  <img alt="DeepSeek Harness" src=".github/assets/logo-dsh.png" width="22" height="22" align="absmiddle" />
+  &nbsp;<strong>DeepSeek Harness</strong>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <img alt="词元工坊" src=".github/assets/logo-tokenworks.png" width="22" height="22" align="absmiddle" />
+  &nbsp;<strong>词元工坊（TokenWorks）</strong>
+</p>
+<p>
+  <a href="#核心架构">01 核心架构</a> &nbsp;&nbsp;
+  <a href="#安装与使用">02 安装与使用</a> &nbsp;&nbsp;
+  <a href="#能力与界面">03 能力与界面</a> &nbsp;&nbsp;
+  <a href="#生态联动">04 生态联动</a> &nbsp;&nbsp;
+  <a href="#仓库结构">05 仓库结构</a>
+</p>
+</div>
 
-# dsh-workflow
+面向 **DeepSeek Harness (DSH)** 与 **词元工坊（TokenWorks）** 的**类型化、可持久化多智能体动态工作流插件**。在对话中通过 `/workflow` 与内置 `dynamic-workflows` 技能编写严格 TypeScript 编排脚本，支持并行子智能体扇出、`channel()` 流式流水线、启动前确认卡片、阶段时间线与产物交付，并原生融入设置页与对话交互。
 
-English | [中文](README.zh.md)
+> **设计边界与致谢**：工作流定位为**随对话按需创建的临时编排**（不额外占用独立左侧边栏固化页面），全部设置融入客户端原生「设置」页，不依赖也不启用官方 Agent Teams。底层编译器与运行时基于 ZCode 动态工作流适配，完整归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE](LICENSE)。
 
-## Summary
+<img alt="01" src=".github/assets/route-01.svg" width="100%" />
 
-`dsh-workflow` brings ZCode `3.18.2` dynamic workflows to **DeepSeek Harness (`dsh`)** (`>=0.2.2-rc.1 <0.3.0`). Models author strict TypeScript orchestration scripts (with `agent()`, `phase()`, `channel()`, `future()`, `hole()`, `files`, `git`, `world.run`, `report()`, and `artifact.*`) through the `/workflow` slash command, the bundled `dynamic-workflows` skill, and ten model-facing tools, while users review phase graphs, adjust concurrency or subagent models, fill mid-run holes, answer escalations, and inspect timelines, transcripts, and artifacts in the Web or Desktop UI. Runs persist in a plugin-owned SQLite WAL journal (`~/.dsh/dsh-workflow/journal.sqlite`), survive restarts with replay/amendment caching, and coexist without depending on or enabling official Agent Teams.
+## 核心架构
 
-## Table of Contents
+| 层级 | 核心组件 | 职责说明 |
+| --- | --- | --- |
+| **编排入口** | `/workflow` 命令 + `dynamic-workflows` 技能 | 引导模型设计子智能体拓扑并编写严格 TypeScript 脚本，支持内联脚本或 `.dsh/workflow-drafts/` 草稿路径 |
+| **编译与运行** | `vendor/zcode` + `src/driver/dsh.ts` | 基于 TypeScript 5.9 静态校验 `agent()`、`phase()`、`channel()`、`future()`、`hole()`、`files`/`git`/`world.run` 与 `artifact.*`；通过持久子智能体会话执行并受并发治理器控制 |
+| **持久化日志** | SQLite WAL（`~/.dsh/dsh-workflow/journal.sqlite`） | 完整记录运行阶段、节点、产物、提问与留白状态，支持重启恢复、修订缓存复用（`AmendWorkflow`）与中断续跑（`ResumeWorkflowRun`） |
+| **原生界面** | 聊天卡片 + 输入框停靠时间线 + 右侧详情页 + 原生设置 | 无需跳转独立页面，在对话内直接审阅拓扑、滑动查看横向时间线、实时调节模型/并发/沙箱权限 |
 
-- [Use this package](#use-this-package)
-- [Understand the implementation](#understand-the-implementation)
-- [Further Exploration](#further-exploration)
-- [Model Experience](#model-experience)
-- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
+<img alt="02" src=".github/assets/route-02.svg" width="100%" />
 
------
+## 安装与使用
 
-<a id="use-this-package"></a>
-## Use this package
+### 运行要求
 
-### Install and verify the packed bundle
+| 依赖 | 要求 | 说明 |
+| --- | --- | --- |
+| <img alt="DSH" src=".github/assets/logo-dsh.png" width="16" height="16" align="absmiddle" /> DeepSeek Harness / <img alt="词元工坊" src=".github/assets/logo-tokenworks.png" width="16" height="16" align="absmiddle" /> 词元工坊 | `>= 0.2.2-rc.1 < 0.3.0` | 同时兼容 CLI、Web 与 Desktop 客户端 |
+| Node.js | `>= 24.0.0` | 使用内置 `node:sqlite` 与 ESM 运行时 |
+| [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat)（推荐可选） | `>= 0.1.0` | 安装后点击任意子智能体即可在右侧栏以原生只读对话页查看完整执行记录 |
 
-`dsh-workflow` requires **Node.js `>=24.0.0`** and **DeepSeek Harness `>=0.2.2-rc.1 <0.3.0`**. Build, pack, and validate the tarball in a minimal Cordis host context without touching any profile:
+### 安装插件
 
-```sh
+可直接从 [Releases](https://github.com/DDNdles/dsh-workflow/releases) 下载最新 `dsh-workflow-0.1.0.tgz`，或从源码自行构建打包：
+
+```bash
+git clone https://github.com/DDNdles/dsh-workflow.git
+cd dsh-workflow
 npm install
-npm run verify:install
+node scripts/verify.mjs
+npm pack --pack-destination ~/.dsh/plugin-cache
 ```
 
-`npm run verify:install` runs `node scripts/install-profile.mjs --context` (build → `npm pack` → `tests/install-context.test.ts`), asserting that `dist/host/index.js` activates cleanly, `dshWorkflow` claims its gateway endpoints, all 10 model-facing tools register, and a single `dynamic-workflows` skill is mounted.
+**方式一：CLI / Web profile 安装**
 
-### Install into a CLI profile (`web`, `headless`, `acp`, or custom)
-
-Pack a tarball and install it via `dsh plugin` (never link the workspace directly):
-
-```sh
-npm run build
-npm pack --pack-destination ~/.dsh/plugin-cache
+```bash
 dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.0.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
-Or run `node scripts/install-profile.mjs --profile <name>` to pack, add, check against workspace hardlinks, and verify the profile manifest.
+**方式二：Desktop / 词元工坊客户端安装**
 
-### Install into the Desktop profile
-
-The `desktop` profile is owned by the Electron application; the ordinary npm `dsh` CLI rejects `dsh plugin --profile desktop ...`. Install the packed tarball using either Desktop's **Plugins → Install from file** UI or the Desktop-bundled command runtime (`resources/runtime/cli/bin/dsh.cmd`), then fully restart DeepSeek Harness:
+在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.0.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
-> [!NOTE]
-> pnpm does not re-resolve an unchanged tarball path when the lockfile matches. Rename the rebuilt `.tgz` (for example `dsh-workflow-0.1.0-v2.tgz`) or remove the old entry before reinstalling. Never install `desktop` as a `file:` workspace dependency, as hardlinked files can be overwritten during rebuilds.
+安装重启后：
+1. 在 **设置 → 动态工作流** 中可调整触发方式（自动/仅 `/workflow`/禁用）、启动前确认策略、默认子代理沙箱权限与默认模型（均支持「跟随主会话」）。
+2. 在任意对话输入 `/workflow <任务描述>`，审阅阶段拓扑与可选并发/模型设置后点击允许即可启动。
 
-### What you get
+<img alt="03" src=".github/assets/route-03.svg" width="100%" />
 
-#### Authoring & execution flow
+## 能力与界面
 
-1. **Slash command (`/workflow`)**: Invoke `/workflow <instructions>` in chat to expand a user-sourced prompt (`source: { kind: 'user' }`) that loads `dynamic-workflows`, designs the subagent topology, and invokes `CreateWorkflow`. Calling `/workflow` with empty arguments prints usage instructions without triggering a model turn. If another plugin already owns `/workflow`, `dsh-workflow` logs a warning and leaves the existing command intact.
-2. **Bundled `dynamic-workflows` skill**: Registered via `ctx.skills.register` with `.zcode/` paths rewritten to `.dsh/`. Authoring tools (`CreateWorkflow` for inline/`path` scripts, `AmendWorkflow` for `script`/`path`, `FillWorkflowHole`, `SaveWorkflow`, and `EvalWorkflowSnippet`) require `dynamic-workflows` to be loaded in the active session (and re-loaded after compaction).
-3. **Typed TypeScript scripts**: Compiled under strict TypeScript against the embedded facade declaration (`FACADE_DTS`) before execution:
-   - `agent(name, systemOrOpts?)` / `agent.ask<T>(prompt)` — durable per-actor child sessions with schema synthesis from TypeScript interfaces and property JSDoc comments, FIFO request queuing for shared actors, and `submit_result` / `escalate` actor-scoped tools.
-   - `phase("...")` — required compile-time stage markers used to build the approval and live timeline graph.
-   - `channel<T>()` & `future()` — typed streaming pipelines across concurrent stages alongside `Promise.all` / `Promise.allSettled`.
-   - `hole<T>(name, prompt?)` — typed mid-run continuation points where a branch pauses until filled via `FillWorkflowHole`.
-   - `files.{glob, read, grep}`, `git.{changedFiles, diff, status, log}`, and `world.run` — workspace-contained read/command primitives recorded for deterministic replay on `ResumeWorkflowRun`.
-   - `log()`, `report(item, artifactId?)` — live progress narration and incremental salvage delivered even when a run fails.
-   - `artifact.{file, markdown, chart, table, metrics, board}` — six artifact kinds (up to 32 ids/run, 16 versions/id, 20 MiB per file, 256 KB per markdown, 17 supported file extensions).
-
-#### Model-facing tools (10)
-
-`src/host/tool-contracts.ts` is the single source of truth for schemas and output budgets (`24,000` bytes default; `400,000` bytes for `GetWorkflowRun`):
-
-| Tool | Inputs | Outputs & behavior |
+| 界面 / 能力 | 位置 | 特性说明 |
 | --- | --- | --- |
-| `CreateWorkflow` | Exactly one of `script`, `saved`, or `path`; optional `name`, `args` (with `path`), `max_concurrency`, `subagent_model` | Returns `{ ok, diagnostics, response, causalityGraph? }`, plus `status: "backgrounded"` and `backgroundTaskId` when launched |
-| `AmendWorkflow` | `run_id`; at most one of `script` / `path` (omit both to keep predecessor); optional `name`, nullable `max_concurrency` / `subagent_model` | Supersedes predecessor and replays matching named-actor asks from cache; `max_concurrency`-only on an active run retunes in place with `retuned` |
-| `FillWorkflowHole` | `run_id`, `hole_id` (site id e.g. `hole#21b40fca`), and exactly one of `script` / `path` | Splices body into the hole, rewrites run draft in place, and returns `CreateWorkflowOutput` shape plus `fill: { siteId, name, draftPath?, line? }` |
-| `GetWorkflowRun` | `run_id` | Returns `summary`, `generatedAt`, `usage` (`spentTokens`), `phases`, `subagents`, `health`, `pendingQuestions?`, `holes?`, `artifacts?`, `result?`, `error?` |
-| `ListWorkflowRuns` | Optional `limit` (clamped `1..50`, default `20`), `statuses?` | Lists project runs for the current `cwd` across sessions (`runs[]`, `truncated?`) |
-| `ResumeWorkflowRun` | `run_id` | Replays a stopped non-`superseded` run (`{ ok: true, runId, response, status: "backgrounded", backgroundTaskId }`) |
-| `ResolveWorkflowQuestion` | `question_id`, `answer` | Answers a live actor escalation across sessions (`{ ok: true, qid, response }`) |
-| `ListSavedWorkflows` | None | Scans project and global `.dwf.ts` definitions (`workflows[]`, `invalid?`) |
-| `SaveWorkflow` | `name`, `description`, `scope` (`project` \| `global`), one of `script` / `script_path`, optional `whenToUse`, `args`, `run_id` | Compiles, asks confirmation, and writes a `.dwf.ts` file with `/* zcode-workflow` YAML metadata |
-| `EvalWorkflowSnippet` | One of `code` / `path`, optional `timeoutMs` (`1000..600000`, default `60000`) | Synchronously tests non-agent snippet logic (`{ ok, diagnostics, logs, response, durationMs }`; max 100 log lines × 2048 chars, 256 KiB return cap) |
+| **启动前确认卡片** | 对话消息流 | 展示阶段与子智能体拓扑，支持启动前调整 `subagent_model`（实时读取可选模型列表）、沙箱权限与最大并发数，或提出修改意见退回修订 |
+| **阶段清单卡片（Spine）** | 对话消息流 | 矢量状态灯 + 连续垂直轨线 + 右对齐鲸鱼子智能体徽章；展开即可直接点击任意子智能体查看其执行过程 |
+| **紧凑时间线停靠栏** | 对话输入框上方 | 类似待办卡片的轻量悬浮栏，内置可左右滑动的真实横向阶段时间线，随时展开或跳转至右侧运行详情 |
+| **右侧运行详情标签页** | 右侧边栏 Tab | 支持横向时间线 / 阶段清单切换、运行中热调模型/权限/并发，查看步骤、事件、产物、源码、回答子代理提问与补全运行留白（`hole()`） |
+| **6 类结构化产物** | 详情页「产物」标签 | 支持 `file`、`markdown`、`chart`、`table`、`metrics`、`board`（单次运行上限 32 个产物 ID、16 个版本，支持行内预览与下载） |
 
-`StopWorkflowRun` and `GetWorkflowRunRoster` are **not** model tools; stop is exposed as a UI RPC endpoint (`stop`) and roster data lives on `GetWorkflowRun`.
+<img alt="04" src=".github/assets/route-04.svg" width="100%" />
 
-#### Drafts, saved workflows, and approval policy
+## 生态联动
 
-| Purpose | Path | Notes |
-| --- | --- | --- |
-| Draft directory | `<cwd>/.dsh/workflow-drafts/` | Auto-initializes `.gitignore` (`*`); local mapping of `.zcode/workflow-drafts/` |
-| Inline / saved drafts | `<cwd>/.dsh/workflow-drafts/<slug>-<hash8>.ts` | Written before compilation (`saved-<name>-<hash8>.ts` for saved runs) |
-| Hole fill file | `<cwd>/.dsh/workflow-drafts/fill-<runId>-<holeId>.ts` | Editable working copy; successful fill rewrites the run draft in place |
-| Project saved | `<cwd>/.dsh/workflows/<name>.dwf.ts` | Committed with repo; shadows same-named global definitions |
-| Global saved | `~/.dsh/workflows/<name>.dwf.ts` | Available across projects on the machine |
+`dsh-workflow` 与 [`dsh-readonly-chat`](https://github.com/DDNdles/dsh-readonly-chat) 采用**零硬依赖松耦合联动**：
 
-| Operation | Confirmation behavior | Session-level allow (`${owner}:${operation}`) |
-| --- | --- | --- |
-| `CreateWorkflow` | Always asks (even in yolo/plan) | `allowAlways: "session"` (scoped to `CreateWorkflow` only) |
-| `AmendWorkflow` / `FillWorkflowHole` | Skips when owned by current session, predecessor `stopReason !== "user"`, and no new provider is introduced; otherwise asks | `allowAlways: "session"` (tracked separately per operation) |
-| `SaveWorkflow` | Always asks | **Forbidden** (`allowAlways: false`; "Always allow" hidden) |
-| `EvalWorkflowSnippet` | Asks once only when compilation succeeds and script uses `world.run` | Standard tool permission |
-| `ResumeWorkflowRun` / `ResolveWorkflowQuestion` | Never asks (`superseded` rejected) | — |
+- **已安装 `dsh-readonly-chat` 时**：在聊天阶段卡片、停靠栏或右侧运行详情中点击任意子智能体，会通过 `globalThis.__DSH_READONLY_CHAT__.openSession({ sessionId, parentSessionId, title, mode: 'unknown' })` 在右侧栏打开**原生只读对话页**（与主对话一致渲染思考过程、工具调用与 Markdown，不含输入框）。
+- **未安装 `dsh-readonly-chat` 时**：自动回退至 DSH 内置子智能体会话视图或冷启动转录面板，不影响 `dsh-workflow` 任何核心功能。
 
-#### Web & Desktop UI surfaces
+<img alt="05" src=".github/assets/route-05.svg" width="100%" />
 
-- **Workflow Center (`main` + `sidebar.panellist`)**: Session-scoped **Runs**, **Saved**, and global **Settings** (`WorkflowSettingsView`, also mounted in DSH global Settings via `settings.section` + `settings.section.icon`) views with schema-driven argument forms (`args-form.ts`), invalid-file diagnostics, shadowing notices, trigger mode (`alwaysOn` / `onDemand` / `disabled`), approval mode (`ask` / `alwaysAllow`), default subagent sandbox permission, and default subagent model controls.
-- **Conversation integration (`conversation.chat.turnTail` & `conversation.approval.detail`)**: Renders ZCode-style `ApprovalCard` confirmation prompts (including pre-launch `subagent_model`, `subagent_permission`, and `max_concurrency` adjustments) and active run progress cards directly inside chat turns, plus rich previews inside native DSH approval cards (`ctx.on('approval/request', ..., { prepend: true })`).
-- **Run Detail side tab (`sidebar.right.pane.tab`)**: Horizontal Timeline graph and Phase Spine list view toggle, Run & Per-Actor live sandbox permission (`inherit` / `read-only` / `workspace-write` / `danger-full-access`), model, and concurrency controls (`configureRun` / `configureActor`), Actors (live and cold transcripts), Steps, Events, Artifacts (version selector, inline Markdown, charts/tables/metrics/boards, file download), Source, interactive Questions, and Hole filler, with cold-session recovery and `localStorage` selection persistence.
+## 仓库结构
 
-#### Relationship with Official Agent Teams
-
-`dsh-workflow` does **not** depend on, preserve, or enable official Agent Teams (`@deepseek-ai/dsh-experimental-agent-team*`). The local `desktop` profile's `dsh.profile.bundles` does not include any `agent-team` entry. Workflow actors use `ctx.subagents` directly without joining a team roster; if another profile independently mounts Agent Teams, both share only the process-wide `maxActiveSubagents` (default `8`) activation pool.
-
------
-
-<a id="understand-the-implementation"></a>
-## Understand the implementation
-
-<details>
-<summary>Implementation internals — click to expand</summary>
-
-### Architecture
-
-```mermaid
-flowchart TD
-    Lead[Main Agent / Conversation] --> Cmd[/workflow & dynamic-workflows skill]
-    Cmd --> Host[WorkflowService & Tool Contracts]
-    Host --> Core[Strict TS Compiler & Graph Analyzer]
-    Host <--> Journal[(SqliteJournal: ~/.dsh/dsh-workflow/journal.sqlite)]
-    Host --> Runtime[Managed VM Runtime & World]
-    Host --> Driver[DshDriver: ctx.subagents continuable actors]
-    Host --> RPC[WorkflowRpcService: dshWorkflow/*]
-    RPC --> Client[React Client Slots: Workflow Center / Turn Card / Run Tab]
+```text
+dsh-workflow/
+├── src/
+│   ├── client/                   # 前端组件：聊天卡片、输入框停靠栏、Spine/Timeline、运行详情、模型选择器、原生设置页
+│   ├── core/                     # 并发计算与核心领域辅助
+│   ├── driver/                   # DSH 子智能体驱动、并发治理器与事件桥接
+│   └── host/                     # Cordis 插件入口、8 个模型面工具、审批策略、SQLite 持久化与配额恢复
+├── vendor/zcode/                 # 适配自 ZCode 的动态工作流编译器、运行时与展示模型
+├── skills/dynamic-workflows/     # 内置动态工作流编写规范 SKILL.md
+├── locale/                       # 8 门 DSH 界面语言包（zh / en / ja / de / es / fr / pt / ru）
+├── docs/                         # DSH 插件详情页文档与矢量预览图（DETAIL.zh.md / DETAIL.md）
+├── specs/parity.json             # 工具契约、预算与状态枚举冻结快照
+├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
+└── tests/                        # 20 个测试套件（505 项单测与集成测试）
 ```
 
-### Design concept
-
-- **Independent service seam**: `dsh-workflow` provides its own Cordis service (`dshWorkflow` via `TypertRemoteService`) rather than implementing `ctx.workflowEngine`, leaving built-in `@deepseek-ai/dsh-workflow` / `dsh-workflow-ptc` unaffected.
-- **Deterministic compilation & replay**: Scripts are compiled and statically analyzed via vendored ZCode `3.18.2` (`@zcode/dynamic-workflow`, `@zcode/dynamic-workflow-runtime`) before execution. World reads (`files.*`, `git.*`, `world.run`) and actor ask boundaries are recorded in SQLite (`WAL`, `synchronous=FULL`) so `ResumeWorkflowRun` and `AmendWorkflow` replay completed steps without re-spending tokens.
-- **Actor lifecycle & capacity**: `DshDriver` wraps `ctx.subagents.startActivation` (sending both rc.3 top-level fields and rc.1 `request` fields) and `sendMessage`, installs per-actor `submit_result` / `escalate` tools reading mutable `actor.current` ask state, backfills `messageBoundary` after engine settlement, retries 429/transient errors with `Retry-After`, uses exponential backoff (`250ms–8s`) on `ACTIVATION_LIMIT_REACHED`, and disposes activations on run settlement.
-- **Approval waterfall & confirmation settings**: `WorkflowSettingsStore` (`~/.dsh/dsh-workflow/settings.json`) persists `triggerMode` (`alwaysOn` | `onDemand` | `disabled`), `approvalMode` (`ask` | `alwaysAllow`), `defaultSubagentPermission`, and `defaultSubagentModel`. When `approvalMode` is `'ask'`, model tool calls enter with `origin: 'tool'` and render either through `ctx.approval.request` (`allowed-once | rejected | cancelled | unavailable`) or directly in subscribed UI panels (`WorkflowTurnCard` / `WorkflowCenter`, including when `danger-full-access` sets `approval: 'never'` in interactive GUI mode, while keeping headless CLI fail closed).
-- **Main session sandbox, `cwd`, & model consistency**: `World`, `DshProgramExecutor`, and `DshDriver` child actor sessions share the parent session's project `cwd`, `sandbox/mode` / `permission/preset`, and live `agent.model.current()` selection, propagating main-session events (`sandbox/mode`, `permission/preset`, `model/selection`) and live UI overrides (`configureRun`, `configureActor`) to resident subagent sessions.
-- **Named RPC endpoints**: `WorkflowRpcService` exposes 26 named `@Remote` endpoints (`list`, `get`, `wait`, `approve`, `create`, `runSaved`, `stop`, `resume`, `amend`, `fill`, `answer`, `saved`, `savedGet`, `save`, `delete`, `models`, `artifact`, `transcript`, `reports`, `approvalPreview`, `subscribe`, `unsubscribe`, `settings`, `updateSettings`, `configureRun`, `configureActor`, plus the legacy `call` wrapper) checked per-endpoint against `remoteAccess.decide({ action: 'dshWorkflow/<endpoint>' })` and `peer.interactions === 'answer'` for mutations.
-
-### Source map
-
-| Path | Role |
-| --- | --- |
-| [`src/host/index.ts`](src/host/index.ts) | Cordis entry (`apply`), skill/command/tool registration, compaction re-gating, `approval/request` bridge |
-| [`src/host/tool-contracts.ts`](src/host/tool-contracts.ts) | Single source of truth for the 10 model-facing tool schemas, budgets, and formatting |
-| [`src/host/service.ts`](src/host/service.ts), [`src/host/notifications.ts`](src/host/notifications.ts) | Run orchestration, ZCode XML task/hole/escalation/stall notifications (`120,000`-char cap), `hostPending` approval bridge, draft/hole/amend/save/snippet execution |
-| [`src/host/service-api.ts`](src/host/service-api.ts) | Host contracts (`ApprovalView`, `UiSnapshot`, `UiHole`, `WorkflowServiceApi`, `WorkflowApprovalBridge`) |
-| [`src/host/approval-policy.ts`](src/host/approval-policy.ts) | Confirmation rules, `isOwnedPredecessor`, provider introduction checks, approval payload builder |
-| [`src/host/drafts.ts`](src/host/drafts.ts), [`src/host/saved.ts`](src/host/saved.ts) | Draft/fill file management, `.dwf.ts` metadata parsing, workspace `realpath` containment |
-| [`src/host/rpc.ts`](src/host/rpc.ts), [`src/host/dispatch.ts`](src/host/dispatch.ts) | `TypertRemoteService` endpoints, per-endpoint `remoteAccess` gating, error mapping |
-| [`src/host/snapshot.ts`](src/host/snapshot.ts) | Tool & UI state projections, `UiHole` enrichment, artifact & report item projections |
-| [`src/host/command.ts`](src/host/command.ts), [`src/host/skill.ts`](src/host/skill.ts), [`src/host/skill-body.ts`](src/host/skill-body.ts) | `/workflow` expansion and `.dsh/` skill body transformation |
-| [`src/core/compile.ts`](src/core/compile.ts), [`src/core/concurrency.ts`](src/core/concurrency.ts) | TypeScript diagnostics, default concurrency formula `max(4, min(16, cores - 2))`, tri-state normalization |
-| [`src/driver/dsh.ts`](src/driver/dsh.ts), [`src/driver/world.ts`](src/driver/world.ts) | Subagent actor driver, `files.*` / `git.*` / `world.run`, runtime `@vscode/ripgrep` resolution, artifact publishing |
-| [`src/journal/sqlite.ts`](src/journal/sqlite.ts), [`src/journal/backup.ts`](src/journal/backup.ts) | Synchronous SQLite WAL journal (`node:sqlite`) and `VACUUM INTO` backup/restore helpers |
-| [`src/runtime/managed.ts`](src/runtime/managed.ts) | Managed VM execution wrapper over `@zcode/dynamic-workflow-runtime` |
-| [`src/client/`](src/client/index.tsx) | React client slots, Workflow Center, timeline & spine views, artifacts, holes, questions, saved forms, a11y |
-| [`skills/dynamic-workflows/`](skills/dynamic-workflows/SKILL.md) | Bundled workflow authoring skill, patterns, and examples |
-| [`vendor/zcode/`](vendor/zcode/SOURCE.json) | Vendored ZCode `3.18.2` core, runtime, and presentation timeline model |
-| [`locale/`](locale/en.json) | 8 UI language dictionaries (`de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `zh`; 1:1 key parity) |
-
-</details>
-
------
-
-<a id="further-exploration"></a>
-## Further Exploration
-
-- [Sources, Versions & Evidence](docs/00-sources.md) — runtime/snapshot versions, ASAR extraction scripts, and evidence index.
-- [DSH Host Analysis](docs/01-dsh-analysis.md) — `ctx.subagents`, `ctx.approval`, capacity limits, and tool restriction behavior.
-- [ZCode Dynamic Workflow Analysis](docs/02-zcode-analysis.md) — `/workflow`, `dynamic-workflows` skill, 10 tool contracts, engine, and frontend.
-- [Architecture Proposal & Implementation Status](docs/03-proposal.md) — Option A design, Team coexistence boundaries, and adaptation checklist.
-- [Operations Manual](docs/04-operations.md) — installation, upgrades, uninstall, diagnostic logs, journal backup/restore, and troubleshooting.
-- [Official Capability Parity Report](docs/parity-report.md) — full tool-by-tool matrix, real host verification logs, and open deltas.
-- [Implementation Contract](specs/implementation.md) & [Parity Snapshot](specs/parity.json) — frozen contract invariants.
-
------
-
-<a id="model-experience"></a>
-## Model Experience
-
-### `/workflow` command & `dynamic-workflows` skill
-
-#### What the model sees
-
-Sending `/workflow <task>` injects a user-sourced prompt instructing the agent to load `dynamic-workflows` via the `skill` tool before writing a script. `CreateWorkflow` (for inline/`path` scripts), `AmendWorkflow` (for `script`/`path`), `FillWorkflowHole`, `SaveWorkflow`, and `EvalWorkflowSnippet` throw an actionable gate error if `dynamic-workflows` has not been loaded in the current session or after a `compaction/*` event.
-
-#### Token effect
-
-The skill body (including a single copy of `FACADE_DTS`) enters the session only when the model loads `dynamic-workflows` or runs `/workflow`.
-
-#### KV Cache effect
-
-The plugin adds no permanent system-prompt prefix of its own; skill text is appended only upon explicit load and re-gated after compaction.
-
-### Model-facing tools (10 tools) & subagent sessions
-
-#### What the model sees
-
-The main model sees the 10 workflow tool schemas (`CreateWorkflow` .. `EvalWorkflowSnippet`), JSON outputs capped at `24,000` bytes (`400,000` bytes for `GetWorkflowRun`), and structured ZCode-format notifications (`<task-notification>`, `<workflow-hole>`, `<workflow-escalation>`, `<workflow-stall>`) bounded at `120,000` characters (`TASK_NOTIFICATION_MAX_CHARS`, suppressing spurious notices for `superseded` runs). Each workflow actor runs in an isolated child session with its own `submit_result` and `escalate` (optional `context`) tools; intermediate child transcripts stay out of the parent conversation unless inspected.
-
-#### Token effect
-
-Script submissions and `GetWorkflowRun` snapshots count in the parent context until compaction. Child actor sessions consume independent model contexts; `report()` and `artifact.*` keep large deliverables off the parent return path.
-
-#### KV Cache effect
-
-Tool definitions are prefix-stable while the plugin is mounted. Inside `AmendWorkflow`, unchanged named actors with byte-identical ask instructions settle from recorded journal cache at zero child tokens until a live workspace write or `world.run` invalidates downstream world-dependent asks.
-
-## Known Limitations and Deferred Work
-
-<a id="known-limitations-and-deferred-work"></a>
-
-### Verification baseline & unverified scope
-
-Verified by `node scripts/verify.mjs` on **2026-11-18** (**21 test files / 536 passed / 0 skipped**, parity snapshot `5094c03a509d`) and `node scripts/install-profile.mjs --context` (`10 passed`), with real-host acceptance recorded on **2026-11-17** and **2026-11-18** in [parity-report.md](docs/parity-report.md) covering real `ApprovalService` waterfall/allow/reject/cancel, Desktop GUI flows, Web GUI (`dwf-web`, through `web18`) settings/per-run & per-actor permission controls, end-to-end `/workflow` confirmation and completion under `danger-full-access`, `disabled` trigger gating, light/dark themes, cross-session artifacts/transcripts, skill loading, TurnCard/right-sidebar tabs, mobile layout, ACP stdio `allow_once` end-to-end, `@vscode/ripgrep` runtime resolution, all 8 UI locales (`de`/`en`/`es`/`fr`/`ja`/`pt`/`ru`/`zh`), and SQLite `VACUUM INTO` backup/restore. In DSH `0.2.2-rc.3` Web chat, active/pending workflows are approved in Workflow Center (DSH does not render `turnTail` inline before turn completion, nor toast `/api/commands/execute` `success` text without a follow-up turn); live `workspace-write` PTC execution inside console-less Windows subprocesses hits DSH's `windows-acl` console limitation (`STATUS_DLL_INIT_FAILED` / `worker-exit`), while in headless CLI `danger-full-access` sets `approval: 'never'` so `ctx.approval.request()` fails closed as designed. The current state **must not** be described as a complete clone ("完整复刻").
-
-The following areas remain **unverified** (or host-constrained):
-
-- **Desktop automated install / uninstall** (`--uninstall` on a real Desktop profile; Desktop installation requires Desktop's CLI or Plugin Manager).
-- **Real Narrator audio capture** on Desktop Electron (UIA3 confirms `LiveSetting=1` and run-detail tablist keyboard navigation works, while Narrator ETW capture requires administrator privileges).
-- **Live ACP reject / cancel transport & Streamable HTTP MCP variants** (plugin-side real `ApprovalService` reject/cancel fail-closed paths are verified in `tests/acceptance.test.ts`, while live ACP transport only ran stdio `allow_once` end-to-end).
-- **Official tool-artifact store semantics & host display/TUI channels** (binary multipart attachments, paginated incremental snapshots, and DSH host UI framing are governed by the DSH host rather than plugin code).
-- **Multi-process journal leases & hot replacement** (assumes one active Host process per `journal.sqlite`).
-- **Full green upstream suite (`node scripts/test-upstream.mjs`)** (`child-source-bundled` passes with `%TEMP%` redirected, while `convergence.test.ts` exceeds its 10s wall-clock assertion on this machine).
-
-### Known local differences from ZCode `3.18.2`
-
-- **Draft and fill filenames**: Inline drafts use `<slug>-<hash8>.ts` (instead of `<slug>.dwf.ts` with `-2` suffixing) and hole fills use `fill-<runId>-<holeId>.ts` (instead of `<run-slug>.<hole-slug>.dwf.ts`), rewriting the run draft in place upon fill.
-- **Workspace realpath containment**: All `path` sources (`CreateWorkflow`, `AmendWorkflow`, `FillWorkflowHole`, `SaveWorkflow`, `EvalWorkflowSnippet`) enforce workspace `realpath` containment and reject paths outside the workspace (intentional hardening; `FillWorkflowHole` `path` otherwise reads UTF-8 verbatim without stripping `/* zcode-workflow` blocks and rejects empty files with `workflow_fill_file_unreadable`).
-- **Narrowed `SaveWorkflow` & `CreateWorkflow.saved` schemas**: `overwrite` and `shadowing` are server-derived by `SavedWorkflows.plan()` rather than passed by the model; `saved.path` is omitted.
-- **Conditional offline `AmendWorkflow` approval**: Same-session owned offline runs (not user-stopped, no new provider) skip confirmation; live `max_concurrency`-only retuning matches ZCode `3.18.2` by skipping the prompt in-flight while refusing non-owned/`user`-stopped settled fallbacks with `workflow_run_settled`.
-
-<a id="dev-note"></a>
-### Dev Note
-
 <details>
-<summary>Working context for maintainers — click to expand</summary>
+<summary>展开查看 8 个模型面工具一览</summary>
 
-#### Version baseline
-
-| Target | Version / Commit | Source |
-| --- | --- | --- |
-| Target dsh runtime | `0.2.2-rc.3` | Local `resources/app.asar` (`@deepseek-ai/dsh-desktop 0.2.2-rc.3`), `dsh --version` |
-| ZCode baseline | `3.18.2`, commit `fec975905a2abd4c07e35c40d51fa097a2258ec9` | `.research/ZCode/package.json`, `research/source-lock.json` |
-| Plugin `engines.dsh` | `>=0.2.2-rc.1 <0.3.0` | `package.json` |
-| Extracted `.research/dsh/` snapshot | `0.2.2-rc.1` (captured 2026-11-13) | [docs/00-sources.md](docs/00-sources.md) |
-
-#### Verification commands (`package.json` `scripts` & `scripts/`)
-
-| Command | Purpose |
+| 工具名 | 作用 |
 | --- | --- |
-| `node scripts/verify.mjs` / `npm run verify` | Full verification gate: `build` → `tsc --noEmit` → `tsc -p tsconfig.test.json --noEmit` → `vitest run` → `check-parity` (using `process.execPath` directly in `verify.mjs` to avoid Windows `npm` shim issues) |
-| `npm run build` | Bundle host ESM (`dist/host/index.js`) and client CJS (`dist/client.js`), strip all `.map` and `sourceMappingURL` comments |
-| `npm run typecheck` / `npm run typecheck:tests` | Type-check `src` and `src` + `tests` |
-| `npm test` | Run repository Vitest suite (`vitest.config.ts`) |
-| `npm run check:parity` / `node scripts/check-parity.mjs` | Run `tests/parity.test.ts` and verify `specs/parity.json` is unchanged (`--update` refreshes the snapshot via `PARITY_UPDATE=1`) |
-| `npm run verify:install` | Build, `npm pack`, and verify packed tarball in a minimal Cordis context (`tests/install-context.test.ts`) |
-| `npm run test:upstream` | Run vendored ZCode upstream test suite with `%TEMP%`/`%TMP%` redirected on Windows |
-| `node scripts/journal.mjs` / `node scripts/verify-acp.mjs` | SQLite journal integrity/backup/restore drills and ACP stdio end-to-end check |
-
-#### Local `.research/` snapshots (git-ignored)
-
-| Directory | Contents |
-| --- | --- |
-| `.research/ZCode/` | Implementation baseline ZCode `3.18.2` |
-| `.research/ZCode-v3.17.2/` | Official tag checkout matching local ZCode installation |
-| `.research/zcode-plugins/` | Official ZCode plugin marketplace source |
-| `.research/dsh/` | Extracted local dsh `0.2.2-rc.1` ASAR package docs, compiled host, and frontend |
-| `.research/zcode-local/` | Extracted local ZCode ASAR host and frontend builds |
+| `CreateWorkflow` | 接收内联 `script` 或草稿 `path`，经 TypeScript 静态编译与审批后启动后台动态工作流 |
+| `AmendWorkflow` | 基于已有 `run_id` 修订脚本并复用未改动演员的缓存结果；仅修改 `max_concurrency` 时支持原地热调 |
+| `FillWorkflowHole` | 向挂起中的运行留白（`hole()`）注入 TypeScript 实现体并继续执行 |
+| `GetWorkflowRun` | 返回运行摘要、用量统计、阶段进度、子智能体状态、待答提问、留白、产物与结果 |
+| `ListWorkflowRuns` | 按当前工作区列出跨会话的工作流运行记录 |
+| `ResumeWorkflowRun` | 重放已停止（非 `superseded`）的工作流运行 |
+| `ResolveWorkflowQuestion` | 跨会话回复子智能体通过 `escalate` 发起的待答提问 |
+| `EvalWorkflowSnippet` | 同步执行无演员验证片段，用于快速检验局部逻辑与脚本输出 |
 
 </details>
+
+---
+
+## 联系方式
+
+- **GitHub**：[@DDNdles](https://github.com/DDNdles)
+- **中科大邮箱**：[zzl_stella05@mail.ustc.edu.cn](mailto:zzl_stella05@mail.ustc.edu.cn)
+- **英文说明**：另见 [docs/DETAIL.md](docs/DETAIL.md)
