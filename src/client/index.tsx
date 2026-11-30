@@ -770,14 +770,14 @@ export function WorkflowInputDock(props: any) {
             onClick={() => setCollapsed((prev) => !prev)}
             type="button"
           >
-            <span aria-hidden="true" className={`dwf-input-dock-lead ${tone}`}>
+            <span aria-hidden="true" className="dwf-input-dock-lead">
               <Workflow size={15} />
             </span>
             <span className="dwf-input-dock-title" title={primaryView.title}>
               {primaryView.title}
             </span>
             <span className="dwf-input-dock-meta dwf-num">
-              <WorkflowStatusDot size={14} tone={tone} />
+              <WorkflowStatusDot size={12} tone={tone} />
               <span>{statusLabel(primaryView.status, t)}</span>
               <span>· {primaryView.progressLabel}</span>
               {primaryView.pendingQuestions > 0 ? (

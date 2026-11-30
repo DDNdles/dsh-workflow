@@ -1424,38 +1424,55 @@ button.dwf-tl-head-btn {
 
 .dwf-input-dock {
   box-sizing: border-box;
-  width: calc(100% - var(--dsh-composer-side-clearance, 16px) * 2 - var(--dsh-composer-dock-inset, 8px) * 4);
-  max-width: calc(var(--dsh-composer-card-max-width, 768px) - var(--dsh-composer-dock-inset, 8px) * 4);
+  width: calc(
+    100%
+    - var(--dsh-composer-side-clearance, 16px)
+    - var(--dsh-composer-side-clearance, 16px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+  );
+  max-width: calc(
+    var(--dsh-composer-card-max-width, 768px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+    - var(--dsh-composer-dock-inset, 8px)
+  );
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg, 12px);
   background: var(--dsw-specific-menu, var(--dwf-card-bg));
   backdrop-filter: var(--dsw-menu-backdrop-filter, none);
   box-shadow: var(--dsw-elevation-panel, 0 2px 10px rgba(0, 0, 0, 0.08));
-  border: 0.5px solid var(--dsw-alias-border-l1, var(--dwf-border));
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  border: 0;
   flex: none;
-  margin: 0 auto 6px;
+  margin: 0 auto;
   overflow: hidden;
-  color: var(--dwf-text);
+  color: var(--dsw-alias-label-primary, var(--dwf-text));
   font-family: inherit;
 }
 
 .dwf-input-dock-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 6px 12px;
 }
 
 .dwf-input-dock-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .dwf-input-dock-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
@@ -1468,30 +1485,17 @@ button.dwf-tl-head-btn {
 }
 
 .dwf-input-dock-lead {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   flex: none;
-  color: var(--dwf-text-subtle);
-}
-
-.dwf-input-dock-lead.is-running {
-  color: var(--dwf-warning);
-}
-
-.dwf-input-dock-lead.is-done {
-  color: var(--dwf-success);
-}
-
-.dwf-input-dock-lead.is-failed {
-  color: var(--dwf-danger);
+  color: var(--dsw-alias-label-tertiary, var(--dwf-text-subtlest));
 }
 
 .dwf-input-dock-title {
   font-size: 13px;
   font-weight: 500;
-  line-height: 22px;
-  color: var(--dwf-text);
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary, var(--dwf-text));
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1503,35 +1507,36 @@ button.dwf-tl-head-btn {
   align-items: center;
   gap: 6px;
   flex: none;
-  font-size: 12px;
-  color: var(--dwf-text-subtlest);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary, var(--dwf-text-subtlest));
   white-space: nowrap;
 }
 
 .dwf-input-dock-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: none;
 }
 
 .dwf-input-dock-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--dwf-text-subtle);
+  color: var(--dsw-alias-label-tertiary, var(--dwf-text-subtlest));
   cursor: pointer;
 }
 
 .dwf-input-dock-btn:hover:not(:disabled) {
   background: var(--dwf-surface-hover);
-  color: var(--dwf-text);
+  color: var(--dsw-alias-label-primary, var(--dwf-text));
 }
 
 .dwf-input-dock-list {
