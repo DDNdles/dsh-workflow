@@ -3,17 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "description": "ZCode dynamic workflows for DeepSeek Harness",
+  "icon": "./icon.svg",
   "type": "module",
   "main": "./dist/host/index.js",
   "exports": {
     ".": "./dist/host/index.js",
     "./client": "./dist/client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "locale",
+    "docs",
     "icon.svg",
     "cordis.patch.yml",
     "skills",
@@ -26,6 +30,7 @@
     "vendor/zcode/SOURCE.json",
     "vendor/zcode/UPSTREAM_NOTICE.md",
     "README.md",
+    "README.zh.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
@@ -89,9 +94,9 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace",
-        "@deepseek-ai/dsh-client-ui-sidebar-right"
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-settings"
       ]
     }
   },

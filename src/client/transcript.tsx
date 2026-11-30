@@ -1,4 +1,5 @@
 import React from 'react';
+import { MarkdownText } from './artifacts.js';
 
 type Translator = (key: string, params?: Record<string, unknown>) => string;
 
@@ -94,7 +95,7 @@ export function ActorTranscript({ transcript, loading, error, t }: ActorTranscri
           const text = messageText(event);
           return <div className="dwf-transcript-row" data-role="assistant" key={key}>
             <div className="dwf-transcript-meta"><strong>{t('transcript.assistant')}</strong>{time && <time>{time}</time>}</div>
-            {text && <div className="dwf-transcript-bubble">{text}</div>}
+            {text && <div className="dwf-transcript-bubble"><MarkdownText text={text} /></div>}
           </div>;
         }
         case 'tool/call': {

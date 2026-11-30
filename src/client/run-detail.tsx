@@ -7,12 +7,12 @@ import {
   ExternalLink,
   FileText,
   List,
+  Minus,
+  Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   SlidersHorizontal,
   Square,
-  X,
 } from 'lucide-react';
 import { ActorTranscript } from './transcript.js';
 import { ArtifactView, MarkdownText } from './artifacts.js';
@@ -27,9 +27,10 @@ import {
   type ArtifactSummaryItem,
 } from './artifacts-ui.js';
 import { HoleList } from './holes.js';
+import { WorkflowModelSelect, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import { QuestionList } from './questions.js';
 import { WorkflowRunPhaseList } from './spine.js';
-import { WorkflowTimeline, formatDuration, statusLabel } from './timeline.js';
+import { WorkflowStatusDot, WorkflowTimeline, formatDuration, statusLabel } from './timeline.js';
 import { WorkflowWhaleAvatar } from './whale-avatar.js';
 import { activateTabKey } from './a11y.js';
 
@@ -41,19 +42,21 @@ export interface RunAccess {
   resume?: boolean;
   answer?: boolean;
   fill?: boolean;
-  save?: boolean;
   configure?: boolean;
 }
 
 export interface RunDetailProps {
+  ctx?: any;
   run: any;
   snapshot: any;
+  refreshKey?: number;
   t: Translator;
   rpc: Rpc;
   readRpc?: Rpc;
   onChanged?: () => void | Promise<void>;
   onOpenRun?: (runId: string) => void;
   onOpenSession?: (sessionId: string) => void;
+  onOpenActorTab?: (childSessionId: string, label: string) => void;
   onOpenArtifact?: (artifactId: string, version: number) => void;
   access?: RunAccess;
   initialSection?: RunSection;
@@ -177,24 +180,16 @@ function statusDotTone(status: string): string {
   return 'is-pending';
 }
 
-function suggestSaveName(label: string): string {
-  const cleaned = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_.-]+/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '')
-    .slice(0, 48);
-  return /^[A-Za-z0-9_.-]+$/.test(cleaned) ? cleaned : 'workflow';
-}
-
 function LiveActorTranscript({
   runId,
   actorId,
+  refreshKey = 0,
   rpc,
   t,
 }: {
   runId: string;
   actorId: string;
+  refreshKey?: number;
   rpc: Rpc;
   t: Translator;
 }) {
@@ -204,8 +199,11 @@ function LiveActorTranscript({
   });
 
   useEffect(() => {
-    const controller = new AbortController();
     setState({ loading: true, error: '' });
+  }, [runId, actorId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     void rpc('transcript', { runId, actorId }, controller.signal)
       .then((data: any) => {
         if (!controller.signal.aborted) {
@@ -214,19 +212,20 @@ function LiveActorTranscript({
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
-          setState({
+          setState((prev) => ({
             loading: false,
             error: cause instanceof Error ? cause.message : String(cause),
-          });
+            ...(prev.transcript ? { transcript: prev.transcript } : {}),
+          }));
         }
       });
     return () => controller.abort();
-  }, [rpc, runId, actorId]);
+  }, [rpc, runId, actorId, refreshKey]);
 
   return (
     <ActorTranscript
       error={state.error}
-      loading={state.loading}
+      loading={state.loading && state.transcript === undefined}
       t={t}
       transcript={state.transcript}
     />
@@ -234,14 +233,17 @@ function LiveActorTranscript({
 }
 
 export function RunDetail({
+  ctx,
   run,
   snapshot,
+  refreshKey = 0,
   t,
   rpc,
   readRpc,
   onChanged,
   onOpenRun,
   onOpenSession,
+  onOpenActorTab,
   onOpenArtifact,
   access,
   initialSection = 'timeline',
@@ -256,24 +258,21 @@ export function RunDetail({
   const [artifactsExpanded, setArtifactsExpanded] = useState(true);
   const [selectedArtifactId, setSelectedArtifactId] = useState<string>('');
   const [selectedActor, setSelectedActor] = useState<{ id: string; label: string } | null>(null);
+  const [actorRefreshTick, setActorRefreshTick] = useState(0);
   const [snippets, setSnippets] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
   const [busyAction, setBusyAction] = useState('');
-  const [saveOpen, setSaveOpen] = useState(false);
-  const [saveName, setSaveName] = useState('');
-  const [saveScope, setSaveScope] = useState<'project' | 'global'>('project');
-  const [saveDescription, setSaveDescription] = useState('');
-  const [savedLabel, setSavedLabel] = useState('');
   const [configOpen, setConfigOpen] = useState(false);
   const [runPermissionDraft, setRunPermissionDraft] = useState<string>('inherit');
   const [runModelDraft, setRunModelDraft] = useState<string>('');
   const [runConcurrencyDraft, setRunConcurrencyDraft] = useState<string>('');
   const [actorDrafts, setActorDrafts] = useState<Record<string, { model: string; permission: string }>>({});
-  const [modelCatalog, setModelCatalog] = useState<string[]>([]);
+  const [modelGroups, setModelGroups] = useState<ModelProviderGroup[]>([]);
 
   useEffect(() => {
     setSection(initialSection);
     if (initialSection !== 'timeline') setInspectorOpen(true);
+    setSelectedActor(null);
   }, [initialSection, run?.runId]);
 
   useEffect(() => {
@@ -285,22 +284,13 @@ export function RunDetail({
   useEffect(() => {
     if (!configOpen && section !== 'actors') return;
     const controller = new AbortController();
-    void rpc('models', {}, controller.signal)
-      .then((providers: unknown) => {
-        if (controller.signal.aborted || !Array.isArray(providers)) return;
-        const list: string[] = [];
-        for (const p of providers as any[]) {
-          const pid = typeof p?.id === 'string' ? p.id : '';
-          for (const m of (Array.isArray(p?.models) ? p.models : [])) {
-            const mid = typeof m?.id === 'string' ? m.id : '';
-            if (pid && mid) list.push(`${pid}/${mid}`);
-          }
-        }
-        setModelCatalog(list);
+    void loadModelCatalog((signal) => rpc('models', {}, signal), ctx, controller.signal)
+      .then((groups) => {
+        if (!controller.signal.aborted) setModelGroups(groups);
       })
       .catch(() => { /* optional model catalog */ });
     return () => controller.abort();
-  }, [configOpen, section, rpc]);
+  }, [configOpen, section, ctx, rpc]);
 
   const artifacts = useMemo(() => deriveArtifacts(snapshot), [snapshot]);
   const activeArtifact = useMemo(
@@ -337,7 +327,6 @@ export function RunDetail({
     !supersededBy &&
     stopReason !== 'superseded' &&
     access?.resume !== false;
-  const canSave = access?.save !== false && Boolean(snapshot?.scriptText);
   const canConfigure = access?.configure !== false;
   const effectiveSandbox = snapshot?.meta?.effectiveSandboxMode ?? 'workspace-write';
 
@@ -357,6 +346,7 @@ export function RunDetail({
           : {}),
       });
       await onChanged?.();
+      setConfigOpen(false);
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -400,35 +390,33 @@ export function RunDetail({
     }
   };
 
-  const handleSave = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!snapshot?.scriptText || busyAction) return;
-    const targetName = saveName.trim() || suggestSaveName(title);
-    const description = saveDescription.trim() || title || targetName;
-    setBusyAction('save');
-    setActionError('');
-    try {
-      await rpc('save', {
-        name: targetName,
-        scope: saveScope,
-        description,
-        script: snapshot.scriptText,
-      });
-      setSavedLabel(targetName);
-      setSaveOpen(false);
-      await onChanged?.();
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusyAction('');
-    }
-  };
-
   const handleOpenArtifact = (artifactId: string, version: number) => {
     setSelectedArtifactId(artifactId);
+    setSelectedActor(null);
     setSection('artifacts');
     onOpenArtifact?.(artifactId, version);
   };
+
+  const openActor = (actorId: string, label: string) => {
+    const matched = actors.find(
+      (actor) => `${actor.siteId}@${actor.ordinal}` === actorId || actor.sessionId === actorId,
+    );
+    const childSessionId = matched?.sessionId;
+    if (onOpenActorTab && childSessionId) {
+      onOpenActorTab(childSessionId, label);
+      return;
+    }
+    setSelectedActor({ id: actorId, label });
+  };
+
+  const selectedActorMeta = useMemo(() => {
+    if (!selectedActor) return undefined;
+    const idx = actors.findIndex(
+      (actor) => `${actor.siteId}@${actor.ordinal}` === selectedActor.id || actor.sessionId === selectedActor.id,
+    );
+    const actor = idx >= 0 ? actors[idx] : undefined;
+    return { actor, index: idx >= 0 ? idx : 0 };
+  }, [actors, selectedActor]);
 
   if (loadError && !snapshot) {
     const isClosed = loadErrorCode === 'workflow/session-closed';
@@ -486,23 +474,6 @@ export function RunDetail({
             {title}
           </div>
           <div className="dwf-run-actions">
-            {canSave ? (
-              <button
-                aria-expanded={saveOpen}
-                className={`dwf-outline-btn ${saveOpen ? 'is-active' : ''}`.trim()}
-                data-testid="workflow-run-save-btn"
-                onClick={() => {
-                  if (!saveName) setSaveName(suggestSaveName(title));
-                  if (!saveDescription) setSaveDescription(title);
-                  setSaveOpen((prev) => !prev);
-                }}
-                type="button"
-              >
-                <Save aria-hidden="true" size={13} />
-                <span>{t('run.save')}</span>
-              </button>
-            ) : null}
-
             {canResume ? (
               <button
                 aria-label={t('run.resume')}
@@ -565,7 +536,7 @@ export function RunDetail({
           <span className="dwf-sr-only">
             {t('a11y.runStatus', { status: statusLabel(runStatus, t) })}
           </span>
-          <span className={`dwf-status-dot ${statusDotTone(runStatus)}`} />
+          <WorkflowStatusDot size={14} tone={statusDotTone(runStatus)} />
           <span className={`dwf-status-word ${statusDotTone(runStatus)}`}>
             {statusLabel(runStatus, t)}
           </span>
@@ -581,9 +552,6 @@ export function RunDetail({
             <span className="dwf-chip is-accent">
               {t('run.waitingQuestions', { count: waitingQuestionsCount })}
             </span>
-          ) : null}
-          {savedLabel ? (
-            <span className="dwf-chip is-ok">{t('run.savedAs', { name: savedLabel })}</span>
           ) : null}
           {snapshot?.maxConcurrency !== undefined ? (
             <span className="dwf-chip is-muted">
@@ -665,103 +633,92 @@ export function RunDetail({
           </div>
         </div>
 
-        {/* Inline save drawer */}
-        {saveOpen ? (
-          <form className="dwf-save-inline" onSubmit={(e) => void handleSave(e)}>
-            <input
-              aria-label={t('saved.name')}
-              className="dwf-input"
-              onChange={(e) => setSaveName(e.target.value)}
-              placeholder={t('saved.name')}
-              type="text"
-              value={saveName}
-            />
-            <select
-              aria-label={t('saved.scope')}
-              className="dwf-select"
-              onChange={(e) => setSaveScope(e.target.value === 'global' ? 'global' : 'project')}
-              style={{ width: 'auto', minWidth: 88 }}
-              value={saveScope}
-            >
-              <option value="project">{t('saved.group.project')}</option>
-              <option value="global">{t('saved.group.global')}</option>
-            </select>
-            <input
-              aria-label={t('saved.description')}
-              className="dwf-input"
-              onChange={(e) => setSaveDescription(e.target.value)}
-              placeholder={t('saved.description')}
-              type="text"
-              value={saveDescription}
-            />
-            <button className="dwf-outline-btn" disabled={busyAction === 'save'} type="submit">
-              {t('saved.save')}
-            </button>
-            <button
-              className="dwf-outline-btn is-ghost"
-              onClick={() => setSaveOpen(false)}
-              type="button"
-            >
-              {t('common.cancel')}
-            </button>
-          </form>
-        ) : null}
-
         {configOpen && canConfigure ? (
-          <form className="dwf-save-inline dwf-run-config" data-testid="workflow-run-config-panel" onSubmit={(e) => void handleConfigureRun(e)}>
-            <label className="dwf-label">
-              <span>{t('approval.adjust.permission')}</span>
-              <select
-                aria-label={t('approval.adjust.permission')}
-                className="dwf-select"
-                value={runPermissionDraft}
-                onChange={(e) => setRunPermissionDraft(e.target.value)}
+          <form className="dwf-run-config-card" data-testid="workflow-run-config-panel" onSubmit={(e) => void handleConfigureRun(e)}>
+            <div className="dwf-run-config-grid">
+              <div className="dwf-run-config-field dwf-run-config-field-wide">
+                <span className="dwf-run-config-label">{t('approval.adjust.model')}</span>
+                <WorkflowModelSelect
+                  ariaLabel={t('approval.adjust.model')}
+                  disabled={busyAction === 'configureRun'}
+                  groups={modelGroups}
+                  inheritLabel={t('approval.defaultModel')}
+                  onChange={setRunModelDraft}
+                  testId="workflow-run-model-select"
+                  value={runModelDraft}
+                />
+              </div>
+
+              <label className="dwf-run-config-field">
+                <span className="dwf-run-config-label">{t('approval.adjust.permission')}</span>
+                <select
+                  aria-label={t('approval.adjust.permission')}
+                  className="dwf-select dwf-run-config-control"
+                  disabled={busyAction === 'configureRun'}
+                  onChange={(e) => setRunPermissionDraft(e.target.value)}
+                  value={runPermissionDraft}
+                >
+                  <option value="inherit">{t('settings.permission.inherit.label')}</option>
+                  <option value="read-only">{t('settings.permission.read-only.label')}</option>
+                  <option value="workspace-write">{t('settings.permission.workspace-write.label')}</option>
+                  <option value="danger-full-access">{t('settings.permission.danger-full-access.label')}</option>
+                </select>
+              </label>
+
+              <div className="dwf-run-config-field">
+                <span className="dwf-run-config-label">{t('approval.adjust.concurrency')}</span>
+                <div className="dwf-run-config-stepper">
+                  <button
+                    aria-label={t('approval.adjust.decrease')}
+                    className="dwf-icon-btn"
+                    disabled={busyAction === 'configureRun' || (Number(runConcurrencyDraft) || Number(snapshot?.maxConcurrency ?? 1)) <= 1}
+                    onClick={() => {
+                      const current = Number(runConcurrencyDraft) || Number(snapshot?.maxConcurrency ?? 1) || 1;
+                      setRunConcurrencyDraft(String(Math.max(1, current - 1)));
+                    }}
+                    type="button"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <input
+                    aria-label={t('approval.adjust.concurrency')}
+                    className="dwf-input dwf-run-config-num dwf-num"
+                    disabled={busyAction === 'configureRun'}
+                    inputMode="numeric"
+                    min={1}
+                    onChange={(e) => setRunConcurrencyDraft(e.target.value)}
+                    placeholder={String(snapshot?.maxConcurrency ?? '')}
+                    type="number"
+                    value={runConcurrencyDraft}
+                  />
+                  <button
+                    aria-label={t('approval.adjust.increase')}
+                    className="dwf-icon-btn"
+                    disabled={busyAction === 'configureRun'}
+                    onClick={() => {
+                      const current = Number(runConcurrencyDraft) || Number(snapshot?.maxConcurrency ?? 1) || 1;
+                      setRunConcurrencyDraft(String(current + 1));
+                    }}
+                    type="button"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="dwf-run-config-actions">
+              <button
+                className="dwf-outline-btn is-ghost"
+                onClick={() => setConfigOpen(false)}
+                type="button"
               >
-                <option value="inherit">{t('settings.permission.inherit.label')}</option>
-                <option value="read-only">{t('settings.permission.read-only.label')}</option>
-                <option value="workspace-write">{t('settings.permission.workspace-write.label')}</option>
-                <option value="danger-full-access">{t('settings.permission.danger-full-access.label')}</option>
-              </select>
-            </label>
-            <label className="dwf-label">
-              <span>{t('approval.adjust.model')}</span>
-              <input
-                aria-label={t('approval.adjust.model')}
-                className="dwf-input"
-                list="dwf-run-model-list"
-                placeholder={t('approval.defaultModel')}
-                type="text"
-                value={runModelDraft}
-                onChange={(e) => setRunModelDraft(e.target.value)}
-              />
-            </label>
-            <label className="dwf-label" style={{ maxWidth: 110 }}>
-              <span>{t('approval.adjust.concurrency')}</span>
-              <input
-                aria-label={t('approval.adjust.concurrency')}
-                className="dwf-input"
-                min={1}
-                placeholder={String(snapshot?.maxConcurrency ?? '')}
-                type="number"
-                value={runConcurrencyDraft}
-                onChange={(e) => setRunConcurrencyDraft(e.target.value)}
-              />
-            </label>
-            <datalist id="dwf-run-model-list">
-              {modelCatalog.map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
-            <button className="dwf-outline-btn" disabled={busyAction === 'configureRun'} type="submit">
-              {t('settings.apply')}
-            </button>
-            <button
-              className="dwf-outline-btn is-ghost"
-              onClick={() => setConfigOpen(false)}
-              type="button"
-            >
-              {t('common.close')}
-            </button>
+                {t('common.close')}
+              </button>
+              <button className="dwf-btn dwf-btn-primary dwf-run-config-apply" disabled={busyAction === 'configureRun'} type="submit">
+                {t('settings.apply')}
+              </button>
+            </div>
           </form>
         ) : null}
 
@@ -801,7 +758,66 @@ export function RunDetail({
 
       {/* Main content area */}
       <div className="dwf-run-body">
-        {section === 'timeline' ? (
+        {section === 'timeline' && selectedActor ? (
+          <section className="dwf-actor-chat-view" data-testid="workflow-actor-drawer">
+            <div className="dwf-actor-chat-bar">
+              <button
+                className="dwf-back-link"
+                onClick={() => setSelectedActor(null)}
+                type="button"
+              >
+                <ArrowLeft size={14} />
+                <span>{t('common.back')}</span>
+              </button>
+              <div className="dwf-actor-chat-identity">
+                <WorkflowWhaleAvatar
+                  avatarIndex={selectedActorMeta?.index ?? 0}
+                  name={selectedActor.label}
+                  size={18}
+                />
+                <span className="dwf-actor-chat-title" title={selectedActor.label}>
+                  {selectedActor.label}
+                </span>
+                {selectedActorMeta?.actor?.resolvedModel ? (
+                  <span className="dwf-chip is-muted dwf-mono">
+                    {selectedActorMeta.actor.resolvedModel}
+                  </span>
+                ) : null}
+              </div>
+              <div className="dwf-actor-chat-actions">
+                <button
+                  aria-label={t('refresh')}
+                  className="dwf-icon-btn"
+                  onClick={() => setActorRefreshTick((n) => n + 1)}
+                  title={t('refresh')}
+                  type="button"
+                >
+                  <RefreshCw size={13} />
+                </button>
+                {onOpenActorTab && selectedActorMeta?.actor?.sessionId ? (
+                  <button
+                    aria-label={t('actors.open')}
+                    className="dwf-icon-btn"
+                    onClick={() => onOpenActorTab(selectedActorMeta.actor.sessionId, selectedActor.label)}
+                    title={t('actors.open')}
+                    type="button"
+                  >
+                    <ExternalLink size={13} />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="dwf-actor-chat-body">
+              <LiveActorTranscript
+                actorId={selectedActor.id}
+                refreshKey={(runStatus === 'running' ? refreshKey : 0) + actorRefreshTick}
+                rpc={assetRpc}
+                runId={runId}
+                t={t}
+              />
+            </div>
+          </section>
+        ) : section === 'timeline' ? (
           <>
             {/* Result section (always separated cleanly from header & spine) */}
             {runStatus === 'completed' ? (
@@ -847,7 +863,7 @@ export function RunDetail({
                   onOpenPill={(pill) => {
                     if (!pill.instance) return;
                     const aid = `${pill.instance.siteId}@${pill.instance.ordinal}`;
-                    setSelectedActor({ id: aid, label: pill.lane?.name ?? aid });
+                    openActor(aid, pill.lane?.name ?? aid);
                   }}
                   snapshot={snapshot}
                   t={t}
@@ -885,9 +901,7 @@ export function RunDetail({
                   {...(access ? { access } : {})}
                   graph={graph}
                   onChanged={onChanged}
-                  onSelectActor={(id, label) =>
-                    setSelectedActor((cur) => (cur?.id === id ? null : { id, label }))
-                  }
+                  onSelectActor={openActor}
                   rpc={rpc}
                   runId={runId}
                   selectedActorId={selectedActor?.id}
@@ -896,29 +910,6 @@ export function RunDetail({
                 />
               </div>
             )}
-
-            {/* Inline Actor Transcript drawer when an actor whale pill is clicked */}
-            {selectedActor ? (
-              <section className="dwf-actor-drawer" data-testid="workflow-actor-drawer">
-                <div className="dwf-actor-drawer-head">
-                  <span className="dwf-actor-drawer-title">{selectedActor.label}</span>
-                  <button
-                    aria-label={t('common.close')}
-                    className="dwf-icon-btn"
-                    onClick={() => setSelectedActor(null)}
-                    type="button"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-                <LiveActorTranscript
-                  actorId={selectedActor.id}
-                  rpc={assetRpc}
-                  runId={runId}
-                  t={t}
-                />
-              </section>
-            ) : null}
 
             {/* Artifacts Section (ZCode bottom block) */}
             {artifacts.length > 0 ? (
@@ -1057,7 +1048,7 @@ export function RunDetail({
                     <div className="dwf-actor-row" key={aid}>
                       <button
                         className={`dwf-actor-card ${selectedActor?.id === aid ? 'is-active' : ''}`.trim()}
-                        onClick={() => setSelectedActor({ id: aid, label })}
+                        onClick={() => openActor(aid, label)}
                         type="button"
                       >
                         <WorkflowWhaleAvatar avatarIndex={idx} name={label} size={18} />
@@ -1078,17 +1069,17 @@ export function RunDetail({
                             void handleConfigureActor(aid, draft.model, draft.permission);
                           }}
                         >
-                          <input
-                            aria-label={`${label} ${t('approval.adjust.model')}`}
-                            className="dwf-input"
-                            list="dwf-run-model-list"
-                            placeholder={t('approval.defaultModel')}
-                            type="text"
-                            value={draft.model}
-                            onChange={(e) => setActorDrafts((prev) => ({
+                          <WorkflowModelSelect
+                            ariaLabel={`${label} ${t('approval.adjust.model')}`}
+                            className="dwf-actor-model-select"
+                            disabled={busyAction === `actor:${aid}`}
+                            groups={modelGroups}
+                            inheritLabel={t('approval.defaultModel')}
+                            onChange={(nextModel) => setActorDrafts((prev) => ({
                               ...prev,
-                              [aid]: { ...draft, model: e.target.value },
+                              [aid]: { ...draft, model: nextModel },
                             }))}
+                            value={draft.model}
                           />
                           <select
                             aria-label={`${label} ${t('approval.adjust.permission')}`}
@@ -1116,16 +1107,12 @@ export function RunDetail({
                     </div>
                   );
                 })}
-                <datalist id="dwf-run-model-list">
-                  {modelCatalog.map((item) => (
-                    <option key={item} value={item} />
-                  ))}
-                </datalist>
               </div>
             )}
             {selectedActor ? (
               <LiveActorTranscript
                 actorId={selectedActor.id}
+                refreshKey={(runStatus === 'running' ? refreshKey : 0) + actorRefreshTick}
                 rpc={assetRpc}
                 runId={runId}
                 t={t}
@@ -1167,7 +1154,7 @@ export function RunDetail({
                             open={defaultOpen}
                           >
                             <summary className="dwf-step-row">
-                              <span className={`dwf-status-dot ${statusDotTone(st)}`} />
+                              <WorkflowStatusDot size={12} tone={statusDotTone(st)} />
                               <span className="dwf-step-name">{node.phaseName ?? node.kind ?? node.siteId}</span>
                               <span className="dwf-step-site dwf-mono">
                                 {node.siteId}@{node.ordinal}

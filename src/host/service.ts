@@ -9,10 +9,16 @@ import {
 import { analyze, compile, CompileError, type Compilation, type Diagnostic } from '../core/compile.js';
 import { normalizeRunConcurrency, resolveWorkflowDefaultConcurrency } from '../core/concurrency.js';
 import { SqliteJournal } from '../journal/sqlite.js';
+import {
+  createWorkflowConcurrencyGovernor,
+  createWorkflowRunSeatGate,
+  type WorkflowConcurrencyGovernor,
+  type WorkflowRunSeatGate,
+} from '../driver/concurrency-governor.js';
 import { DshDriver, NativeActorBackend } from '../driver/dsh.js';
 import { DshProgramExecutor, World } from '../driver/world.js';
 import { startManagedRun } from '../runtime/managed.js';
-import { SAVED_WORKFLOW_SENTINEL, SavedWorkflows, analyzeSavedScript, resolveArguments } from './saved.js';
+import { createWorkflowQuotaAutoResume, type WorkflowQuotaAutoResume } from './quota-resume.js';
 import { describeScriptPath, readFillScriptFile, readWorkflowScriptFile, rewriteDraftScript, writeFillDraft, writeWorkflowDraft } from './drafts.js';
 import {
   applyAdjustment, buildApprovalPayload, introducesProviders, isOwnedPredecessor, needsApproval,
@@ -52,7 +58,7 @@ import type {
   CreateWorkflowInput, CreateWorkflowOutput, HostApprovalOutcome, WorkflowApprovalBridge,
   EvalWorkflowSnippetInput, EvalWorkflowSnippetOutput, FillWorkflowHoleInput, GetWorkflowRunOutput,
   ListWorkflowRunsInput, ListWorkflowRunsOutput, ResolveWorkflowQuestionOutput, ResumeWorkflowRunOutput,
-  RunStatusName, RunStopReasonName, SaveWorkflowInput, SaveWorkflowOutput, ServiceCallOptions,
+  RunStatusName, RunStopReasonName, ServiceCallOptions,
   UiListWorkflowRunsOutput, UiQuestion, UiSnapshot, WorkflowServiceApi,
 } from './service-api.js';
 import { boundCausalityGraph } from '../../vendor/zcode/presentation/core/tool/handlers/create-workflow-graph-bounds.js';
@@ -102,6 +108,7 @@ interface Running {
   driver: DshDriver;
   world: World;
   executor: DshProgramExecutor;
+  seatGate?: WorkflowRunSeatGate;
   done: Promise<unknown>;
   parent: Host;
 }
@@ -166,13 +173,12 @@ interface PendingQuestion {
 }
 
 interface ResolvedSource {
-  kind: 'script' | 'saved' | 'path';
+  kind: 'script' | 'path';
   script: string;
   args: Record<string, unknown>;
   cwd: string;
   sourcePath?: string;
   bodyLineOffset?: number;
-  savedName?: string;
 }
 
 interface CompileOptions {
@@ -194,12 +200,6 @@ interface AuthorizeOptions {
   run?: RunRecord;
   holes?: ApprovalHoleView[];
   script?: string;
-  /** 确认窗载荷的额外事实（Save 的落点/覆盖/遮蔽）。 */
-  extras?: {
-    path?: string;
-    overwrite?: boolean;
-    shadowing?: ApprovalView['shadowing'];
-  };
   subject?: {
     name?: string;
     script?: string;
@@ -213,7 +213,6 @@ interface AuthorizeOptions {
 
 export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBridge {
   readonly journal: SqliteJournal;
-  readonly saved: SavedWorkflows;
   readonly backend: NativeActorBackend;
   readonly active = new Map<string, Running>();
   readonly approvals = new Map<string, PendingApproval>();
@@ -232,6 +231,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   readonly approvalPreviews = new Map<string, { owner: string; payload: ApprovalView; entry: HostPending }>();
   readonly settingsStore: WorkflowSettingsStore;
   readonly defaultConcurrency: number;
+  readonly concurrencyGovernor: WorkflowConcurrencyGovernor;
+  readonly quotaAutoResume: WorkflowQuotaAutoResume;
   private change: PromiseWithResolvers<void> = Promise.withResolvers<void>();
   private closed = false;
   /** 每个 owner 只收敛一次（同一插件实例可能服务多个会话）。 */
@@ -245,9 +246,25 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   constructor(readonly ctx: Host, readonly home: string) {
     this.backend = new NativeActorBackend(ctx);
     this.journal = new SqliteJournal(path.join(home, 'dsh-workflow', 'journal.sqlite'));
-    this.saved = new SavedWorkflows(home);
     this.settingsStore = new WorkflowSettingsStore(path.join(home, 'dsh-workflow'));
     this.defaultConcurrency = resolveWorkflowDefaultConcurrency();
+    this.concurrencyGovernor = createWorkflowConcurrencyGovernor({ defaultConcurrency: this.defaultConcurrency });
+    this.quotaAutoResume = createWorkflowQuotaAutoResume({
+      getRun: runId => this.journal.getRun(runId),
+      listRunsByOwner: (owner, limit) => this.journal.listRuns(owner).slice(0, limit),
+      resumeRun: async (owner, runId) => {
+        const agent = this.ctx?.agents?.get?.(owner);
+        if (!agent) return { ok: false, reason: 'session_closed' };
+        try {
+          await this.resume(agent, runId, new AbortController().signal);
+          return { ok: true };
+        } catch (error) {
+          const reason = messageOf(error);
+          return { ok: false, transient: /already_running/i.test(reason), reason };
+        }
+      },
+      logger: this.ctx?.logger,
+    });
   }
 
   setApprovalPort(port?: ApprovalPort): void {
@@ -461,11 +478,48 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   }
 
   async models() {
-    const result = [];
-    for (const provider of this.ctx.llm.listProviders()) {
+    const result: { id: string; name: string; models: unknown[] }[] = [];
+    const providers = typeof this.ctx?.llm?.listProviders === 'function' ? this.ctx.llm.listProviders() : [];
+    for (const provider of providers) {
       const id = provider.id ?? provider.provider ?? provider.name;
-      const models = await this.ctx.llm.listModels(id);
-      result.push({ id, name: provider.name, models });
+      if (!id) continue;
+      let rawModels: any[];
+      try {
+        rawModels = await this.ctx.llm.listModels(id);
+      } catch {
+        // One unconfigured or failing provider must not hide other selectable providers/models.
+        continue;
+      }
+      if (!Array.isArray(rawModels) || rawModels.length === 0) continue;
+      const models = await Promise.all(rawModels.map(async (model: any) => {
+        const modelId = typeof model?.id === 'string' ? model.id : '';
+        if (!modelId) return model;
+        let reasoning = model?.reasoning;
+        if (reasoning === undefined && typeof this.ctx?.llm?.resolveModelInfo === 'function') {
+          try {
+            const info = await this.ctx.llm.resolveModelInfo(id, modelId);
+            if (info?.reasoning !== undefined) {
+              reasoning = {
+                efforts: Array.isArray(info.reasoning.efforts)
+                  ? info.reasoning.efforts.map((effort: any) => ({
+                      id: effort.id,
+                      name: effort.name ?? effort.id,
+                      ...(effort.description === undefined ? {} : { description: effort.description }),
+                    }))
+                  : [],
+                ...(info.reasoning.defaultEffort === undefined ? {} : { defaultEffort: info.reasoning.defaultEffort }),
+              };
+            }
+          } catch {
+            // Optional reasoning metadata.
+          }
+        }
+        return {
+          ...model,
+          ...(reasoning === undefined ? {} : { reasoning }),
+        };
+      }));
+      result.push({ id, name: provider.name ?? id, models });
     }
     return result;
   }
@@ -546,32 +600,21 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       this.notifyCompletion(agent, run.runId);
       this.journal.markNotice(run.runId, 'delivered');
     }
+    this.quotaAutoResume.scanOwner(owner);
   }
 
   // ——————————————————————————— 来源解析与编译 ———————————————————————————
 
   async resolveSource(parent: Host, input: CreateWorkflowInput): Promise<ResolvedSource> {
     const cwd = await this.cwd(parent);
-    const sources = [input.script, input.path, input.saved].filter(value => value !== undefined);
-    if (sources.length === 0) throw new Error('No workflow source arrived. Pass `script` for a one-off script, `saved` for a saved workflow, or `path` for a script file.');
-    if (sources.length > 1) throw new Error('Provide exactly one workflow source: `script`, `saved`, or `path`.');
+    const sources = [input.script, input.path].filter(value => value !== undefined);
+    if (sources.length === 0) throw new Error('No workflow source arrived. Pass `script` for a one-off script, or `path` for a script file.');
+    if (sources.length > 1) throw new Error('Provide exactly one workflow source: `script` or `path`.');
     if (input.script !== undefined) {
-      if (input.args !== undefined && Object.keys(input.args).length > 0) throw new Error('`args` belongs to the `path` source; an inline `script` declares no arguments');
       return { kind: 'script', script: input.script, args: {}, cwd };
     }
-    if (input.saved !== undefined && input.args !== undefined && Object.keys(input.args).length > 0) {
-      throw new Error('`args` belongs to the `path` source; pass values for a saved workflow as `saved.args`');
-    }
-    if (input.path !== undefined) {
-      const read = await readWorkflowScriptFile(cwd, input.path);
-      const args = read.meta === undefined ? (() => {
-        if (input.args !== undefined && Object.keys(input.args).length > 0) throw new Error('Script arguments need workflow metadata');
-        return {};
-      })() : resolveArguments(read.meta, input.args);
-      return { kind: 'path', script: read.script, args, cwd, sourcePath: read.absolutePath, ...(read.bodyLineOffset === undefined ? {} : { bodyLineOffset: read.bodyLineOffset }) };
-    }
-    const saved = await this.saved.get(cwd, input.saved!.name, input.saved!.scope);
-    return { kind: 'saved', script: saved.script, args: resolveArguments(saved.meta, input.saved!.args), cwd, sourcePath: saved.path, savedName: saved.name };
+    const read = await readWorkflowScriptFile(cwd, input.path!);
+    return { kind: 'path', script: read.script, args: {}, cwd, sourcePath: read.absolutePath, ...(read.bodyLineOffset === undefined ? {} : { bodyLineOffset: read.bodyLineOffset }) };
   }
 
   async compileResolved(parent: Host, source: ResolvedSource, options: CompileOptions = {}): Promise<CompileResolved> {
@@ -632,7 +675,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         ...(source.sourcePath === undefined ? {} : { source: source.sourcePath }),
         createdAt: Date.now(),
       },
-      name: source.savedName ?? 'Workflow',
+      name: 'Workflow',
       max,
       defaultConcurrency: this.defaultConcurrency,
       holes,
@@ -697,9 +740,10 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const agent = typeof parent === 'string' ? this.parent(parent) : parent;
     const owner = typeof parent === 'string' ? parent : agent.id;
     const operation = (input?.operation ?? 'create') as ApprovalOperation;
-    if (this.settingsStore.get().approvalMode === 'alwaysAllow') return prepared;
     const policy = options.policy ?? needsApproval(operation, input, options.run, owner);
     if (!policy.ask) return prepared;
+    // SaveWorkflow 写入持久化工作流文件（allowAlways: false），即使 approvalMode 为 alwaysAllow 仍须确认。
+    if (this.settingsStore.get().approvalMode === 'alwaysAllow' && policy.allowAlways !== false) return prepared;
     if (policy.allowAlways === 'session' && this.sessionAllowed.has(sessionKey(owner, operation))) return prepared;
     const preparedAny = prepared as any;
     const subject = options.subject ?? {};
@@ -731,9 +775,6 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       ...(subagentModel === undefined ? {} : { subagentModel }),
       ...(modelBindings === undefined ? {} : { modelBindings }),
       allowAlways: policy.allowAlways,
-      ...(options.extras?.path === undefined ? {} : { path: options.extras.path }),
-      ...(options.extras?.overwrite === undefined ? {} : { overwrite: options.extras.overwrite }),
-      ...(options.extras?.shadowing === undefined ? {} : { shadowing: options.extras.shadowing }),
     });
     const origin = options.opts?.origin ?? 'tool';
     // DSH's danger-full-access preset sets approval/policy='never', which makes ApprovalService.decide()
@@ -1002,7 +1043,6 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const draftName = input.name?.trim() || draftNameFromScript(source.script) || 'workflow';
     let draftPath: string | undefined;
     if (source.kind === 'script') draftPath = (await writeWorkflowDraft(source.cwd, { name: draftName, source: source.script }))?.path;
-    else if (source.kind === 'saved') draftPath = (await writeWorkflowDraft(source.cwd, { name: `saved-${source.savedName ?? 'workflow'}`, source: source.script }))?.path;
     const resolved = await this.compileResolved(parent, source, { maxConcurrency: input.max_concurrency, subagentModel: input.subagent_model });
     if (!resolved.ok) {
       return {
@@ -1018,7 +1058,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       };
     }
     let prepared = resolved.prepared;
-    prepared.name = input.name ?? source.savedName ?? 'Workflow';
+    prepared.name = input.name ?? 'Workflow';
     prepared.scriptPath = draftPath ?? source.sourcePath;
     if (prepared.scriptPath !== undefined) prepared.meta.scriptPath = prepared.scriptPath;
     if (source.sourcePath !== undefined) prepared.meta.source = source.sourcePath;
@@ -1029,7 +1069,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       if (!perm) throw new Error(`Invalid subagent_permission: ${String(input.subagent_permission)}`);
       prepared.meta.subagentPermission = perm;
     }
-    if (!confirmed) {
+    if (!confirmed && !options.userConfirmed) {
       prepared = await this.authorize(parent, { operation: 'create', input }, prepared, signal, {
         policy: needsApproval('create', input, undefined, parent.id),
         opts: options,
@@ -1246,7 +1286,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       ok: true,
       diagnostics: [],
       ...(effectiveGraph === undefined ? {} : { causalityGraph: effectiveGraph }),
-      response: `The fill joined run ${runId} at hole "${holeName}" (${hole.id}); the branch parked there has resumed and the run keeps going in the background.${fillFile === undefined ? '' : ` The fill file is ${describeScriptPath(writableCwd, fillFile)}.`}${scriptPath === undefined ? '' : draftRewritten === true ? ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} now holds the effective script.` : ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} could not be rewritten; GetWorkflowRun.scriptPath still names it, but it is stale until you amend with the new script.`} Do not wait for the run or poll it with TaskOutput; you will be notified when it completes.`,
+      response: `The fill joined run ${runId} at hole "${holeName}" (${hole.id}); the branch parked there has resumed and the run keeps going in the background.${fillFile === undefined ? '' : ` The fill file is ${describeScriptPath(writableCwd, fillFile)}.`}${scriptPath === undefined ? '' : draftRewritten === true ? ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} now holds the effective script.` : ` The run's draft at ${describeScriptPath(writableCwd, scriptPath)} could not be rewritten; GetWorkflowRun.scriptPath still names it, but it is stale until you amend with the new script.`} Do not wait for the run or poll it with job_output; you will be notified when it completes.`,
       fill: {
         siteId: hole.id,
         name: holeName,
@@ -1282,6 +1322,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       if (next === previousMax) return { ok: false, diagnostics: [], response: `workflow_retune_unchanged: Run ${input.run_id} already runs with max_concurrency ${next}; nothing changed.` };
       const changed = live.engine.setMaxConcurrency(next);
       if (changed) {
+        live.seatGate?.setLimit(next);
+        this.concurrencyGovernor.setRunBound(input.run_id, next);
         this.journal.updateRunCaps(input.run_id, { maxConcurrency: next });
         this.publish();
         return {
@@ -1428,18 +1470,30 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     );
     const world = new World(this.ctx, parent, cwd, path.join(this.home, 'dsh-workflow', 'artifacts'), controller.signal, effectiveSandboxMode);
     const executor = new DshProgramExecutor(this.ctx, parent, cwd, effectiveSandboxMode);
-    // 留白通知的事实表：官方载荷带 type/prompt/draftPath/line 与前后阶段（transcript-and-notifications）。
-    const holeSites = (() => {
-      try { return collectSites(createWorkflowProgram(prepared.compilation.script)).holes; }
-      catch { return []; }
-    })();
-    const holePhases = collectPhaseNames(prepared.compilation.analysis.flow);
+    // 留白通知的事实表：按当前活跃 compilation（含 FillWorkflowHole 补入的尾洞）懒计算并按 hash 缓存。
+    let holeCache: {
+      hash: string;
+      sites: ReturnType<typeof collectSites>['holes'];
+      phases: ReturnType<typeof collectPhaseNames>;
+    } | undefined;
+    const currentHoleContext = () => {
+      const compilation = this.active.get(id)?.compilation ?? prepared.compilation;
+      if (holeCache?.hash === compilation.hash) return holeCache;
+      let sites: ReturnType<typeof collectSites>['holes'] = [];
+      try { sites = collectSites(createWorkflowProgram(compilation.script)).holes; }
+      catch { sites = []; }
+      holeCache = { hash: compilation.hash, sites, phases: collectPhaseNames(compilation.analysis.flow) };
+      return holeCache;
+    };
     const holeLineOffset = prepared.meta.scriptLineOffset ?? 0;
     const draftPath = prepared.scriptPath === undefined ? undefined : describeScriptPath(cwd, prepared.scriptPath);
     const runLabel = prepared.name || id;
+    const seatGate = createWorkflowRunSeatGate({ limit: prepared.max });
+    this.concurrencyGovernor.setRunBound(id, prepared.max);
     const createDriver = (sink: any) => new DshDriver(this.ctx, parent, id, this.journal, sink, world, this.backend, (event: any) => {
       this.publish();
       if (event.type === 'hole-reached') {
+        const { sites: holeSites, phases: holePhases } = currentHoleContext();
         const siteId = event.instance?.siteId ?? event.siteId;
         const site = holeSites.find(candidate => candidate.id === siteId);
         const name = typeof event.name === 'string' ? event.name : site?.name ?? siteId;
@@ -1476,6 +1530,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         getDefaultPermission: () => this.settingsStore.get().defaultSubagentPermission,
         hasExplicitDefaultModel: Boolean(prepared.meta.subagentModel),
         onSandboxChange: mode => executor.setSandboxMode(mode),
+        concurrencyPort: this.concurrencyGovernor,
+        seatGate,
       },
     );
     const phases = collectPhaseNames(prepared.compilation.analysis.flow);
@@ -1500,19 +1556,22 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const done = managed.settled.then(async result => {
       try { driver.dispose(); await driver.drained(); }
       catch (error) { this.ctx.logger?.warn?.(`Workflow ${id} release: ${String(error)}`); }
+      this.concurrencyGovernor.clearRunBound(id);
       this.active.delete(id); this.publish();
       if (this.journal.getRun(id)?.stopReason !== 'superseded') {
         this.journal.markNotice(id, 'pending');
         this.notifyCompletion(parent, id);
       }
       this.journal.markNotice(id, 'delivered');
+      this.quotaAutoResume.considerRun(id);
       return result;
     }).catch(error => {
       try { driver.dispose(); } catch { /* already released */ }
+      this.concurrencyGovernor.clearRunBound(id);
       this.active.delete(id); this.publish();
       this.ctx.logger?.warn?.(`Workflow ${id}: ${String(error)}`);
     });
-    this.active.set(id, { engine: managed.engine, compilation: prepared.compilation, controller, driver, world, executor, done, parent });
+    this.active.set(id, { engine: managed.engine, compilation: prepared.compilation, controller, driver, world, executor, seatGate, done, parent });
     this.publish();
     return { runId: id };
   }
@@ -1571,7 +1630,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return {
       ok: true,
       runId,
-      response: `The workflow run ${runId} has been resumed and is running in the background. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.`,
+      response: `The workflow run ${runId} has been resumed and is running in the background. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with job_output; continue with other work unless the user asked you to wait.`,
       status: 'backgrounded',
       backgroundTaskId: runId,
     };
@@ -1754,6 +1813,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         : Math.max(1, Math.trunc(Number(input.maxConcurrency)));
       if (!Number.isFinite(nextMax) || nextMax < 1) throw new Error('Invalid concurrency');
       active?.engine.setMaxConcurrency(nextMax);
+      active?.seatGate?.setLimit(nextMax);
+      if (active) this.concurrencyGovernor.setRunBound(run.runId, nextMax);
       this.journal.updateRunCaps(run.runId, { ...run.caps, maxConcurrency: nextMax });
     }
 
@@ -2137,69 +2198,6 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     }
   }
 
-  // ——————————————————————————————— Save ———————————————————————————————
-
-  async save(parent: Host, input: SaveWorkflowInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<SaveWorkflowOutput> {
-    this.reconcile(parent);
-    if (input.scope !== 'project' && input.scope !== 'global') throw new Error('`scope` is required: "project" or "global"');
-    const hasScript = input.script !== undefined;
-    const hasPath = input.script_path !== undefined;
-    if (hasScript === hasPath) throw new Error('Provide exactly one script source: `script` inline, or `script_path` for the file holding it.');
-    const cwd = await this.cwd(parent);
-    const planned = await this.saved.plan(cwd, input.name, input.scope);
-    let script: string;
-    if (hasScript) {
-      if (input.script!.trimStart().startsWith(SAVED_WORKFLOW_SENTINEL)) {
-        return {
-          ok: false,
-          diagnostics: [{ code: 400, line: 1, column: 1, message: 'The `script` must be the workflow body only; it already starts with a `/* zcode-workflow` metadata block.' }],
-          response: 'The `script` must be the workflow body only — it already starts with a `/* zcode-workflow` metadata block. Pass the metadata through `description` / `whenToUse` / `args`; the block is written for you.',
-          name: input.name, scope: input.scope, path: planned.path,
-        };
-      }
-      script = input.script!;
-    } else {
-      script = (await readWorkflowScriptFile(cwd, input.script_path!)).script;
-    }
-    const checked = analyzeSavedScript(script);
-    if (!checked.ok) {
-      return {
-        ok: false,
-        diagnostics: checked.diagnostics,
-        response: ['The workflow script has errors:', ...formatDiagnosticLines(checked.diagnostics), '', 'NOTE: Nothing was saved — fix the errors above and call the tool again.'].join('\n'),
-        name: input.name, scope: input.scope, path: planned.path,
-      };
-    }
-    const policy = needsApproval('save', input, undefined, parent.id);
-    if (policy.ask) {
-      await this.authorize(parent, { operation: 'save', input }, { script }, signal, {
-        policy, opts, script,
-        subject: { name: input.name, script, maxConcurrency: this.defaultConcurrency, defaultConcurrency: this.defaultConcurrency },
-        // 确认窗看到的就是将要写入的落点/覆盖/遮蔽事实，避免「批准的是 A、写的是 B」。
-        extras: {
-          path: describeScriptPath(cwd, planned.path),
-          overwrite: planned.overwrite,
-          ...(planned.shadowing === undefined ? {} : { shadowing: planned.shadowing }),
-        },
-      });
-    }
-    signal.throwIfAborted();
-    const written = await this.saved.save(cwd, input.name, input.scope, {
-      description: input.description,
-      ...(input.whenToUse === undefined ? {} : { whenToUse: input.whenToUse }),
-      ...(input.args === undefined ? {} : { args: input.args as any }),
-    }, script, planned.overwrite);
-    return {
-      ok: true,
-      diagnostics: [],
-      response: `${written.overwritten ? 'Replaced' : 'Saved'} the ${input.scope === 'global' ? 'global ' : ''}workflow '${input.name}' at ${written.path}. Run it with CreateWorkflow using \`saved: { name: "${input.name}" }\`.`,
-      name: input.name,
-      scope: input.scope,
-      path: written.path,
-      ...(written.overwritten ? { overwritten: true } : {}),
-    };
-  }
-
   // ——————————————————————————————— 通知与关闭 ———————————————————————————————
 
   private notifyCompletion(parent: Host, runId: string) {
@@ -2258,6 +2256,8 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.quotaAutoResume.dispose();
+    this.concurrencyGovernor.dispose();
     // host 审批的 reject 在 presentApprovalRequest 里映射成 cancelled：dsh 的 waterfall 不会悬挂。
     for (const approval of [...this.approvals.values()]) approval.reject(new Error('Workflow plugin unloaded'));
     this.approvals.clear();

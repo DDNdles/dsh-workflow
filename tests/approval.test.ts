@@ -71,9 +71,8 @@ function preparedFixture(): PreparedWorkflow {
 }
 
 describe('approval policy', () => {
-  it('always asks for Create and Save, and Save never offers session-wide allowance', () => {
+  it('always asks for Create with session-wide allowance', () => {
     expect(needsApproval('create', {}, undefined, 'parent')).toEqual({ ask: true, allowAlways: 'session' });
-    expect(needsApproval('save', {}, undefined, 'parent')).toEqual({ ask: true, allowAlways: false });
   });
 
   it('skips Amend/Fill only for this session, non-user-stopped predecessors without new providers', () => {
@@ -177,16 +176,6 @@ describe('service approval boundaries', () => {
     const result = await service.fill(parent(), { runId: 'stopped-run', holeId: 'hole#1', script: 'return "x";' }, new AbortController().signal);
     expect(result.ok).toBe(false);
     expect(result.response).toContain('hole_not_waiting');
-  });
-
-  it('still asks for Save after Create was allowed for the session', async () => {
-    const service = newService();
-    service.sessionAllowed.add('parent:create');
-    const operation = service.save(parent(), { name: 'saved-one', description: 'Saved', scope: 'project', script: 'return 1;' }, new AbortController().signal);
-    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(1));
-    expect(service.pendingApprovals('parent')[0]!.allowAlways).toBe(false);
-    await service.approve('parent', service.pendingApprovals('parent')[0]!.id, 'allow');
-    await expect(operation).resolves.toMatchObject({ ok: true, name: 'saved-one', scope: 'project' });
   });
 
   it('routes tool-origin approvals through the approval port and fails closed otherwise', async () => {
@@ -365,16 +354,6 @@ describe('service approval boundaries', () => {
     const prepared = launch.mock.calls[0]![1];
     expect(prepared.max).toBe(service.defaultConcurrency);
     expect(prepared.meta.subagentModel).toBeUndefined();
-  });
-
-  it('rejects an inline Save body that already carries the metadata block', async () => {
-    const service = newService();
-    const result = await service.save(parent(), {
-      name: 'sentinel', description: 'Bad', scope: 'project',
-      script: '/* zcode-workflow\ndescription: Bad\n*/\nreturn 1;',
-    }, new AbortController().signal);
-    expect(result.ok).toBe(false);
-    expect(result.response).toContain('metadata block');
   });
 });
 
@@ -610,34 +589,6 @@ describe('host approval bridge', () => {
     const result = await service.fill(parent(), { runId: 'fill-name', holeId: 'first', script: 'return "x";' }, new AbortController().signal);
     expect(result.ok).toBe(false);
     expect(result.response).toContain('no hole with id first');
-  });
-
-  it('puts the planned path, overwrite and shadowing into the Save payload', async () => {
-    const service = newService();
-    await service.saved.save(cwd, 'shared', 'global', { description: 'Global one' }, 'return 1;');
-    const first = service.save(parent(), {
-      name: 'shared', description: 'Project one', scope: 'project', script: 'return 2;',
-    }, new AbortController().signal);
-    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(1));
-    const payload = service.pendingApprovals('parent')[0]!;
-    expect(payload).toMatchObject({
-      operation: 'save',
-      path: expect.stringContaining('.dsh/workflows/shared.dwf.ts'),
-      overwrite: false,
-      shadowing: 'hides_global',
-    });
-    expect(payload.adjustable_settings).toEqual({ subagent_model: false });
-    await service.approve('parent', payload.id, 'allow', undefined, { max_concurrency: 4 });
-    await expect(first).resolves.toMatchObject({ ok: true, path: expect.stringContaining('shared.dwf.ts') });
-
-    const second = service.save(parent(), {
-      name: 'shared', description: 'Project two', scope: 'project', script: 'return 3;',
-    }, new AbortController().signal);
-    await vi.waitFor(() => expect(service.pendingApprovals('parent')).toHaveLength(1));
-    const secondPayload = service.pendingApprovals('parent')[0]!;
-    expect(secondPayload.overwrite).toBe(true);
-    await service.approve('parent', secondPayload.id, 'allow');
-    await expect(second).resolves.toMatchObject({ ok: true, overwritten: true });
   });
 
   it('bypasses approval prompts when approvalMode is alwaysAllow and persists settings across reload', async () => {

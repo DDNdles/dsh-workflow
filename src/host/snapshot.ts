@@ -54,6 +54,7 @@ interface EventIndex {
   phases: Map<string, { rounds: number; enteredAt?: number; exitedAt?: number }>;
   settlements: { key: string; outcome: 'ok' | 'failed' | 'cancelled'; cached: boolean }[];
   lastProgressAt?: number;
+  stalledSince?: number;
   concurrency?: { effective: number; cap: number; reason?: string; since?: number };
   logs: { sequence: number; message: string; at?: number }[];
   artifacts: Map<string, NonNullable<Extract<RunEvent, { type: 'artifact-published' }>['artifact']>>;
@@ -121,6 +122,7 @@ export function indexEvents(events: readonly StoredEvent[], defaultConcurrency: 
         const trace = traceOf(index, event.instance.siteId, event.instance.ordinal);
         trace.lifecycle.push(event.type);
         trace.lastLifecycle = event.type;
+        index.stalledSince = undefined;
         touch(index, trace, at);
         break;
       }
@@ -138,6 +140,7 @@ export function indexEvents(events: readonly StoredEvent[], defaultConcurrency: 
         trace.lastLifecycle = event.type;
         if (event.phaseName !== undefined) trace.phaseName = event.phaseName;
         index.settlements.push({ key: key(event.instance.siteId, event.instance.ordinal), outcome: event.outcome, cached: event.cached === true });
+        index.stalledSince = undefined;
         touch(index, trace, at);
         break;
       }
@@ -146,6 +149,7 @@ export function indexEvents(events: readonly StoredEvent[], defaultConcurrency: 
         if (event.turn !== undefined) trace.turn = event.turn;
         if (event.toolCalls !== undefined) trace.toolCalls = event.toolCalls;
         if (event.lastTool !== undefined) trace.lastTool = { name: event.lastTool.name, ...(event.lastTool.target === undefined ? {} : { target: event.lastTool.target }), ...(at === undefined ? {} : { at }) };
+        index.stalledSince = undefined;
         touch(index, trace, at);
         break;
       }
@@ -189,6 +193,12 @@ export function indexEvents(events: readonly StoredEvent[], defaultConcurrency: 
       case 'hole-filled':
         index.holeFilled.set(event.siteId, event);
         touch(index, { lifecycle: [] }, at);
+        break;
+      case 'run-stalled':
+        if (at !== undefined) {
+          const sinceMs = typeof event.sinceMs === 'number' && Number.isFinite(event.sinceMs) && event.sinceMs >= 0 ? event.sinceMs : 0;
+          index.stalledSince = Math.max(0, at - sinceMs);
+        }
         break;
       default:
         break;
@@ -443,6 +453,7 @@ export function projectHealth(
     : undefined;
   return {
     ...(index.lastProgressAt === undefined ? {} : { lastProgressAt: index.lastProgressAt }),
+    ...(index.stalledSince === undefined || terminal ? {} : { stalledSince: index.stalledSince }),
     ...(concurrency === undefined ? {} : { concurrency }),
     consecutiveFailures,
     cachedSteps: index.settlements.filter(settlement => settlement.cached).length,
@@ -458,6 +469,7 @@ export function rebuildHoles(
   index: EventIndex,
   limit = HOLE_LIMIT,
 ): GetWorkflowRunHole[] {
+  if (index.holeReached.length === 0) return [];
   const active = service.active.get(run.runId);
   // 活着的引擎是权威：它说没停驻就是没停驻（进程死后再报「在等」是谎话）。
   // 冷读面没有引擎，按 journal 重建：到达过、且没有 hole-filled 的，就是仍在等的留白——
@@ -489,10 +501,28 @@ export function rebuildHoles(
   return [...byInstance.values()];
 }
 
-function compiledHoles(scriptText: string | undefined): { siteId: string; name: string; type: string; line: number; open: boolean }[] {
+interface CompiledHoleInfo {
+  siteId: string;
+  name: string;
+  type: string;
+  line: number;
+  open: boolean;
+}
+
+const COMPILED_HOLES_CACHE_LIMIT = 64;
+const compiledHolesCache = new Map<string, CompiledHoleInfo[]>();
+
+function compiledHoles(scriptText: string | undefined): CompiledHoleInfo[] {
   if (scriptText === undefined) return [];
+  const cached = compiledHolesCache.get(scriptText);
+  if (cached !== undefined) {
+    compiledHolesCache.delete(scriptText);
+    compiledHolesCache.set(scriptText, cached);
+    return cached;
+  }
+  let parsed: CompiledHoleInfo[];
   try {
-    return collectSites(createWorkflowProgram(scriptText)).holes.map(site => ({
+    parsed = collectSites(createWorkflowProgram(scriptText)).holes.map(site => ({
       siteId: site.id,
       name: site.name ?? site.id,
       type: site.typeText ?? 'unknown',
@@ -500,8 +530,14 @@ function compiledHoles(scriptText: string | undefined): { siteId: string; name: 
       open: site.body === undefined,
     }));
   } catch {
-    return [];
+    parsed = [];
   }
+  if (compiledHolesCache.size >= COMPILED_HOLES_CACHE_LIMIT) {
+    const oldest = compiledHolesCache.keys().next().value;
+    if (oldest !== undefined) compiledHolesCache.delete(oldest);
+  }
+  compiledHolesCache.set(scriptText, parsed);
+  return parsed;
 }
 
 /** 审批载荷里的留白：run 的 waiting/filled；没有到达记录时退回编译期 open。 */
@@ -740,6 +776,7 @@ export function rebuildUiHoles(
   index: EventIndex,
   limit = HOLE_LIMIT,
 ): UiHole[] {
+  if (index.holeReached.length === 0) return [];
   const metadata = service.journal.metadata<{ scriptPath?: string; scriptLineOffset?: number }>(run.runId);
   const scriptPath = metadata?.scriptPath ?? index.launch?.scriptPath;
   const draftPath = scriptPath === undefined ? undefined : describeScriptPath(service.cwdOf(parent), scriptPath);

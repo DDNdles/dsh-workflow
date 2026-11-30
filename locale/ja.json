@@ -1,16 +1,49 @@
 {
-  "meta": { "title": "ワークフロー", "description": "型付きで永続化可能なマルチエージェントワークフロー。タイムラインと成果物を備えています。" },
+  "meta": {
+    "title": "ワークフロー",
+    "description": "型付きで永続化可能なマルチエージェントワークフロー。タイムラインと成果物を備えています。",
+    "detail": "docs/DETAIL.md"
+  },
   "panel": "ワークフロー",
   "title": "ワークフローセンター",
   "subtitle": "実行履歴・保存済み定義・承認レビュー",
   "views": "ワークフロー表示",
   "loading": "読み込み中…",
   "refresh": "更新",
-  "session": { "select": "会話", "none": "会話を選択", "noneTitle": "会話を選択してください", "noneBody": "ワークフロー履歴と保存済み定義は会話ごとに管理されます。" },
-  "view": { "runs": "実行", "saved": "保存済み", "settings": "設定", "timeline": "タイムライン", "actors": "アクター", "steps": "ステップ", "events": "イベント", "artifacts": "成果物", "source": "ソース" },
-  "status": { "running": "実行中", "waiting": "待機中", "pending": "保留中", "completed": "完了", "stopped": "停止", "errored": "エラー" },
-  "a11y": { "runStatus": "実行ステータス: {status}" },
-  "runs": { "empty": "ワークフローの実行はありません", "emptyHint": "会話で /workflow を使って作成できます。", "select": "実行を選択", "selectHint": "タイムラインや詳細を確認するワークフロー実行を選択してください。" },
+  "session": {
+    "select": "会話",
+    "none": "会話を選択",
+    "noneTitle": "会話を選択してください",
+    "noneBody": "ワークフロー履歴と保存済み定義は会話ごとに管理されます。"
+  },
+  "view": {
+    "runs": "実行",
+    "saved": "保存済み",
+    "settings": "設定",
+    "timeline": "タイムライン",
+    "actors": "アクター",
+    "steps": "ステップ",
+    "events": "イベント",
+    "artifacts": "成果物",
+    "source": "ソース"
+  },
+  "status": {
+    "running": "実行中",
+    "waiting": "待機中",
+    "pending": "保留中",
+    "completed": "完了",
+    "stopped": "停止",
+    "errored": "エラー"
+  },
+  "a11y": {
+    "runStatus": "実行ステータス: {status}"
+  },
+  "runs": {
+    "empty": "ワークフローの実行はありません",
+    "emptyHint": "会話で /workflow を使って作成できます。",
+    "select": "実行を選択",
+    "selectHint": "タイムラインや詳細を確認するワークフロー実行を選択してください。"
+  },
   "approval": {
     "title": "ワークフローを確認",
     "pending": "確認待ち",
@@ -29,10 +62,31 @@
     "defaultConcurrency": "既定の並列数",
     "defaultModel": "セッション既定",
     "noStations": "このスクリプトにはフェーズやエージェントステップがありません。下のソースを確認してください。",
-    "operation": { "create": "作成", "amend": "改訂", "fill": "ホールを埋める", "save": "保存", "resume": "再開", "eval": "評価", "retune": "並列数調整" },
-    "adjust": { "model": "サブエージェントモデル", "permission": "サブエージェント権限", "concurrency": "並列数", "decrease": "並列数を減らす", "increase": "並列数を増やす", "apply": "調整を適用", "applied": "調整を仮反映しました。チャットのネイティブ承認カードで「今回のみ許可」を押すと確定します。" },
+    "operation": {
+      "create": "作成",
+      "amend": "改訂",
+      "fill": "ホールを埋める",
+      "save": "保存",
+      "resume": "再開",
+      "eval": "評価",
+      "retune": "並列数調整"
+    },
+    "adjust": {
+      "model": "サブエージェントモデル",
+      "permission": "サブエージェント権限",
+      "concurrency": "並列数",
+      "decrease": "並列数を減らす",
+      "increase": "並列数を増やす",
+      "apply": "調整を適用",
+      "applied": "調整を仮反映しました。チャットのネイティブ承認カードで「今回のみ許可」を押すと確定します。"
+    },
     "nativeHint": "許可または拒否はチャット内のネイティブ承認カードで行ってください。",
-    "save": { "path": "保存先", "overwrite": "このパスには既にファイルが存在し、上書きされます。", "hidesGlobal": "このプロジェクトワークフローは同名のグローバル定義を隠します。", "hiddenByProject": "同名のプロジェクトワークフローが既にあり、このグローバル定義を隠します。" }
+    "save": {
+      "path": "保存先",
+      "overwrite": "このパスには既にファイルが存在し、上書きされます。",
+      "hidesGlobal": "このプロジェクトワークフローは同名のグローバル定義を隠します。",
+      "hiddenByProject": "同名のプロジェクトワークフローが既にあり、このグローバル定義を隠します。"
+    }
   },
   "run": {
     "title": "ワークフロー実行",
@@ -86,7 +140,13 @@
       "artifacts": "成果物",
       "source": "ソース"
     },
-    "stopReason": { "user": "ユーザーにより停止", "model": "モデルにより停止", "provider": "プロバイダーエラーで停止", "interrupted": "ホスト停止により中断", "superseded": "新しい実行に置換" }
+    "stopReason": {
+      "user": "ユーザーにより停止",
+      "model": "モデルにより停止",
+      "provider": "プロバイダーエラーで停止",
+      "interrupted": "ホスト停止により中断",
+      "superseded": "新しい実行に置換"
+    }
   },
   "timeline": {
     "workflow": "ワークフロー",
@@ -98,7 +158,11 @@
     "waitingFor": "待機 {duration}",
     "empty": "この実行にはフェーズグラフがありません。",
     "unavailable": "この実行にはフェーズグラフがありません。",
-    "hole": { "waiting": "補完待ち", "open": "ホール", "filled": "補完済み" }
+    "hole": {
+      "waiting": "補完待ち",
+      "open": "ホール",
+      "filled": "補完済み"
+    }
   },
   "spine": {
     "tasks": "{count} タスク",
@@ -127,10 +191,29 @@
     "close": "閉じる",
     "back": "戻る"
   },
-  "source": { "title": "ワークフローソース", "show": "ソースを表示", "hide": "ソースを非表示", "unavailable": "ワークフローソースは利用できません。" },
-  "actors": { "title": "アクター", "transcript": "トランスクリプト", "open": "セッションを開く", "empty": "まだアクターは実行されていません。" },
-  "steps": { "title": "ステップと結果", "empty": "完了したステップはありません。", "unphased": "フェーズ外", "openArtifact": "成果物を開く" },
-  "events": { "title": "実行イベント", "empty": "記録されたイベントはありません。", "unknown": "イベント" },
+  "source": {
+    "title": "ワークフローソース",
+    "show": "ソースを表示",
+    "hide": "ソースを非表示",
+    "unavailable": "ワークフローソースは利用できません。"
+  },
+  "actors": {
+    "title": "アクター",
+    "transcript": "トランスクリプト",
+    "open": "セッションを開く",
+    "empty": "まだアクターは実行されていません。"
+  },
+  "steps": {
+    "title": "ステップと結果",
+    "empty": "完了したステップはありません。",
+    "unphased": "フェーズ外",
+    "openArtifact": "成果物を開く"
+  },
+  "events": {
+    "title": "実行イベント",
+    "empty": "記録されたイベントはありません。",
+    "unknown": "イベント"
+  },
   "questions": {
     "title": "質問",
     "answer": "アクターに回答",
@@ -156,7 +239,11 @@
     "placeholder": "このホールの TypeScript 本体を入力…",
     "waitingHint": "埋めるとこのホールから実行が再開されます。",
     "filled": "{by} により補完",
-    "state": { "waiting": "待機中", "open": "未到達", "filled": "補完済み" }
+    "state": {
+      "waiting": "待機中",
+      "open": "未到達",
+      "filled": "補完済み"
+    }
   },
   "artifacts": {
     "title": "成果物",
@@ -170,7 +257,14 @@
     "items": "{count} 件",
     "reportTruncated": "最初のレポート行のみを表示しています。",
     "otherColumn": "その他",
-    "kind": { "file": "ファイル", "markdown": "ドキュメント", "chart": "チャート", "table": "テーブル", "metrics": "メトリクス", "board": "ボード" }
+    "kind": {
+      "file": "ファイル",
+      "markdown": "ドキュメント",
+      "chart": "チャート",
+      "table": "テーブル",
+      "metrics": "メトリクス",
+      "board": "ボード"
+    }
   },
   "saved": {
     "title": "保存済みワークフロー",
@@ -204,7 +298,10 @@
     "shadowedHint": "同名のプロジェクト定義がグローバル定義を上書きしています。",
     "invalidCount": "{count} 件のファイルを読み込めませんでした",
     "invalidReason": "ファイルを解析できませんでした。",
-    "group": { "project": "プロジェクト", "global": "グローバル" },
+    "group": {
+      "project": "プロジェクト",
+      "global": "グローバル"
+    },
     "groupOther": "その他のスコープ",
     "empty": "保存済みワークフローが見つかりません。",
     "select": "保存済みワークフローを選択",
@@ -218,8 +315,19 @@
     "historyEmpty": "このスクリプトの実行履歴はまだありません。",
     "path": "パス"
   },
-  "chat": { "active": "実行中のワークフロー", "progress": "{settled}/{observed} ステップ", "lastEvent": "最新イベント", "questions": "{count} 件の質問", "holes": "{count} 件のホール", "openRun": "実行詳細を開く" },
-  "tab": { "unavailableTitle": "会話なし", "unavailable": "ワークフローセンターまたは会話カードからワークフローを開いてください。", "pickRun": "ワークフローセンターから実行を選択してください。" },
+  "chat": {
+    "active": "実行中のワークフロー",
+    "progress": "{settled}/{observed} ステップ",
+    "lastEvent": "最新イベント",
+    "questions": "{count} 件の質問",
+    "holes": "{count} 件のホール",
+    "openRun": "実行詳細を開く"
+  },
+  "tab": {
+    "unavailableTitle": "会話なし",
+    "unavailable": "ワークフローセンターまたは会話カードからワークフローを開いてください。",
+    "pickRun": "ワークフローセンターから実行を選択してください。"
+  },
   "transcript": {
     "title": "トランスクリプト",
     "loading": "トランスクリプトを読み込み中…",
@@ -243,23 +351,50 @@
     "trigger": {
       "title": "トリガー方式",
       "description": "会話内でワークフローツールを有効にするタイミングを制御します。",
-      "alwaysOn": { "label": "モデルとコマンド", "desc": "モデル自身と /workflow の両方から実行できます。" },
-      "onDemand": { "label": "コマンドのみ (/workflow)", "desc": "会話で /workflow を実行するまでツールを無効にします。" },
-      "disabled": { "label": "常に無効", "desc": "/workflow とすべてのワークフローツールを無効にします。" }
+      "alwaysOn": {
+        "label": "モデルとコマンド",
+        "desc": "モデル自身と /workflow の両方から実行できます。"
+      },
+      "onDemand": {
+        "label": "コマンドのみ (/workflow)",
+        "desc": "会話で /workflow を実行するまでツールを無効にします。"
+      },
+      "disabled": {
+        "label": "常に無効",
+        "desc": "/workflow とすべてのワークフローツールを無効にします。"
+      }
     },
     "approval": {
       "title": "確認ワークフロー",
       "description": "ワークフローの起動または変更前に確認を求めます。",
-      "ask": { "label": "起動前に確認する", "desc": "実行前に ZCode スタイルの確認カードを表示します。" },
-      "alwaysAllow": { "label": "常に許可（確認しない）", "desc": "確認プロンプトを省略して直接実行します。" }
+      "ask": {
+        "label": "起動前に確認する",
+        "desc": "実行前に ZCode スタイルの確認カードを表示します。"
+      },
+      "alwaysAllow": {
+        "label": "常に許可（確認しない）",
+        "desc": "確認プロンプトを省略して直接実行します。"
+      }
     },
     "permission": {
       "title": "サブエージェントの既定サンドボックス権限",
       "description": "既定ではメインセッションと同じプロジェクトディレクトリとサンドボックス権限を継承します。",
-      "inherit": { "label": "メインセッションに従う", "desc": "現在の会話のサンドボックス設定と同期します。" },
-      "read-only": { "label": "読み取り専用", "desc": "プロジェクト内の読み取り専用アクセスに制限します。" },
-      "workspace-write": { "label": "ワークスペース書き込み", "desc": "プロジェクトディレクトリ内のファイル編集を許可します。" },
-      "danger-full-access": { "label": "フルアクセス", "desc": "完全なサンドボックスアクセスを許可します。" }
+      "inherit": {
+        "label": "メインセッションに従う",
+        "desc": "現在の会話のサンドボックス設定と同期します。"
+      },
+      "read-only": {
+        "label": "読み取り専用",
+        "desc": "プロジェクト内の読み取り専用アクセスに制限します。"
+      },
+      "workspace-write": {
+        "label": "ワークスペース書き込み",
+        "desc": "プロジェクトディレクトリ内のファイル編集を許可します。"
+      },
+      "danger-full-access": {
+        "label": "フルアクセス",
+        "desc": "完全なサンドボックスアクセスを許可します。"
+      }
     },
     "model": {
       "title": "既定のサブエージェントモデル",
@@ -267,5 +402,14 @@
       "inherit": "メイン会話のモデルに従う"
     }
   },
-  "errors": { "title": "リクエスト失敗", "default": "ワークフローリクエストに失敗しました。", "remote": "ワークフローホストがリクエストを拒否しました。", "loading": "ワークフローデータを読み込めませんでした。", "action": "操作に失敗しました。", "sessionClosedTitle": "会話が開かれていません", "sessionClosedBody": "この実行は閉じた会話に属しています。履歴は保持されており、会話を開くと読み込まれます。", "openSession": "会話を開く" }
+  "errors": {
+    "title": "リクエスト失敗",
+    "default": "ワークフローリクエストに失敗しました。",
+    "remote": "ワークフローホストがリクエストを拒否しました。",
+    "loading": "ワークフローデータを読み込めませんでした。",
+    "action": "操作に失敗しました。",
+    "sessionClosedTitle": "会話が開かれていません",
+    "sessionClosedBody": "この実行は閉じた会話に属しています。履歴は保持されており、会話を開くと読み込まれます。",
+    "openSession": "会話を開く"
+  }
 }

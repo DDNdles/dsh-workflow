@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, PenLine, RotateCw, Terminal } from 'lucide-react';
+import { ChevronRight, PenLine, Terminal } from 'lucide-react';
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
 import { HoleList } from './holes.js';
 import {
-  RosterMeter,
   WorkflowAgentPill,
   WorkflowMoreRow,
   WorkflowRoll,
@@ -29,10 +28,12 @@ function actorIdOfPill(pill: TimelinePillLike): string | undefined {
   return `${pill.instance.siteId}@${pill.instance.ordinal}`;
 }
 
-function SpineLamp({
+function SpineLampGroup({
+  cx,
   status,
   hasHole,
 }: {
+  cx: number;
   status?: string;
   hasHole?: boolean;
 }) {
@@ -45,53 +46,82 @@ function SpineLamp({
           ? 'is-failed'
           : 'is-pending';
   return (
-    <span className={`dwf-spine-lamp ${tone} ${hasHole ? 'has-hole' : ''}`.trim()}>
-      <span className="dwf-spine-lamp-core" />
-      {status === 'running' ? <span aria-hidden="true" className="dwf-spine-lamp-halo" /> : null}
-      {hasHole ? <span aria-hidden="true" className="dwf-spine-lamp-hole-ring" /> : null}
-    </span>
+    <g className={`dwf-spine-lamp ${tone} ${hasHole ? 'has-hole' : ''}`.trim()}>
+      <circle className="dwf-spine-lamp-cutout" cx={cx} cy="50%" r={6.2} />
+      {status === 'running' ? (
+        <circle className="dwf-spine-lamp-halo-svg" cx={cx} cy="50%" r={5.4} />
+      ) : null}
+      {status === 'done' || status === 'failed' ? (
+        <circle className="dwf-spine-lamp-ring-svg" cx={cx} cy="50%" r={5.1} />
+      ) : null}
+      {hasHole ? (
+        <circle
+          className="dwf-spine-lamp-hole-svg"
+          cx={cx}
+          cy="50%"
+          r={6}
+          strokeDasharray="2.2 2"
+        />
+      ) : null}
+      <circle
+        className="dwf-spine-lamp-core-svg"
+        cx={cx}
+        cy="50%"
+        r={status === 'pending' ? 3.25 : 3.4}
+      />
+    </g>
   );
+}
+
+function stationOverflowCount(station: TimelineStation): number {
+  const pills: TimelinePillLike[] = station.pills ?? [];
+  const agentPills = pills.filter((p) => p.laneClass === 'agent');
+  const shown = Math.min(agentPills.length, MAX_CLUSTER_FACES);
+  return Math.max(0, agentPills.length - shown) + Math.max(0, station.unlisted?.actors ?? 0);
 }
 
 function PhaseSummaryCluster({
   station,
+  reserveOverflow = false,
 }: {
   station: TimelineStation;
+  reserveOverflow?: boolean;
 }) {
   const pills: TimelinePillLike[] = station.pills ?? [];
   const hasWorkspace = pills.some((p) => p.laneClass === 'workspace');
   const agentPills = pills.filter((p) => p.laneClass === 'agent');
-  const isRostered = Boolean(station.unlisted?.actors) || pills.length > 6;
-
-  if (isRostered) {
-    return <RosterMeter pills={pills} unlisted={station.unlisted} width={44} />;
-  }
 
   const faces = agentPills.slice(0, MAX_CLUSTER_FACES);
-  const overflow = Math.max(0, agentPills.length - MAX_CLUSTER_FACES);
+  const overflow = stationOverflowCount(station);
 
   return (
     <span className="dwf-spine-cluster">
-      {hasWorkspace ? (
-        <Terminal aria-hidden="true" className="dwf-spine-ws-icon" size={13} strokeWidth={2} />
-      ) : null}
-      {faces.length > 0 ? (
-        <span aria-hidden="true" className="dwf-spine-faces">
-          {faces.map((pill) => (
-            <span className="dwf-spine-face-item" key={pill.key}>
-              <WorkflowWhaleAvatar
-                {...(pill.avatarIndex === undefined ? {} : { avatarIndex: pill.avatarIndex })}
-                name={pillDisplayName(pill)}
-                ring
-                showCompletionMark={pill.status === 'done'}
-                size={19}
-                {...(pill.status === undefined ? {} : { status: pill.status })}
-              />
-            </span>
-          ))}
+      <span className="dwf-spine-faces-slot">
+        {hasWorkspace && faces.length === 0 ? (
+          <Terminal aria-hidden="true" className="dwf-spine-ws-icon" size={13} strokeWidth={2} />
+        ) : null}
+        {faces.length > 0 ? (
+          <span aria-hidden="true" className="dwf-spine-faces">
+            {faces.map((pill) => (
+              <span className="dwf-spine-face-item" key={pill.key}>
+                <WorkflowWhaleAvatar
+                  {...(pill.avatarIndex === undefined ? {} : { avatarIndex: pill.avatarIndex })}
+                  name={pillDisplayName(pill)}
+                  ring
+                  showCompletionMark={pill.status === 'done'}
+                  size={19}
+                  {...(pill.status === undefined ? {} : { status: pill.status })}
+                />
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </span>
+      {reserveOverflow || overflow > 0 ? (
+        <span className="dwf-spine-cluster-more dwf-num">
+          {overflow > 0 ? `+${overflow}` : ''}
         </span>
       ) : null}
-      {overflow > 0 ? <span className="dwf-spine-cluster-more dwf-num">+{overflow}</span> : null}
     </span>
   );
 }
@@ -241,6 +271,15 @@ export function WorkflowRunPhaseList({
     };
   }, [stations, questions, holes]);
 
+  const hasAnyOverflow = useMemo(
+    () => stations.some((s) => stationOverflowCount(s) > 0),
+    [stations],
+  );
+  const hasAnyFraction = useMemo(
+    () => stations.some((s) => Boolean(s.fraction && s.fraction.observed > 0)),
+    [stations],
+  );
+
   const maxTrack = useMemo(
     () => stations.reduce((acc, s) => Math.max(acc, s.track ?? 0), 0),
     [stations],
@@ -343,35 +382,27 @@ export function WorkflowRunPhaseList({
               key={`${station.id}-${idx}`}
             >
               <div className="dwf-spine-row">
-                {/* Continuous left vertical rails + status lamp */}
+                {/* Continuous left vertical rails + status lamp in one shared SVG coordinate space */}
                 <svg
                   aria-hidden="true"
-                  className="dwf-spine-rail-svg"
+                  className="dwf-spine-rail-svg dwf-spine-lamp-svg"
                   height="100%"
                   width={contentPadLeft}
                 >
                   {[...activeTracks].map((tr) => {
                     const x = trackX(tr);
                     if (tr === track) {
+                      const lineClass = `dwf-spine-line ${station.status === 'done' ? 'is-done' : ''}`;
+                      if (!isFirst && !isLast) {
+                        return <line className={lineClass} key={tr} x1={x} x2={x} y1="0%" y2="100%" />;
+                      }
                       return (
                         <g key={tr}>
                           {!isFirst ? (
-                            <line
-                              className={`dwf-spine-line ${station.status === 'done' ? 'is-done' : ''}`}
-                              x1={x}
-                              x2={x}
-                              y1="0%"
-                              y2="50%"
-                            />
+                            <line className={lineClass} x1={x} x2={x} y1="0%" y2="50%" />
                           ) : null}
                           {!isLast ? (
-                            <line
-                              className={`dwf-spine-line ${station.status === 'done' ? 'is-done' : ''}`}
-                              x1={x}
-                              x2={x}
-                              y1="50%"
-                              y2="100%"
-                            />
+                            <line className={lineClass} x1={x} x2={x} y1="50%" y2="100%" />
                           ) : null}
                         </g>
                       );
@@ -387,17 +418,12 @@ export function WorkflowRunPhaseList({
                       />
                     );
                   })}
-                </svg>
-
-                <div
-                  className="dwf-spine-lamp-slot"
-                  style={{ left: trackX(track) }}
-                >
-                  <SpineLamp
+                  <SpineLampGroup
+                    cx={trackX(track)}
                     hasHole={Boolean(station.hole && station.hole.state === 'waiting')}
                     status={station.status}
                   />
-                </div>
+                </svg>
 
                 <button
                   aria-expanded={hasChildren ? expanded : undefined}
@@ -417,30 +443,27 @@ export function WorkflowRunPhaseList({
                       <span>{station.hole.name ?? station.hole.id}</span>
                     </span>
                   ) : null}
-                  {!expanded ? <PhaseSummaryCluster station={station} /> : null}
-                  {station.fraction && station.fraction.observed > 0 ? (
-                    <span className="dwf-spine-frac dwf-num">
-                      {station.fraction.settled}/{station.fraction.observed}
-                    </span>
-                  ) : null}
-                  {(station.rounds ?? 0) > 1 ? (
-                    <span
-                      className="dwf-spine-rounds dwf-num"
-                      title={t('timeline.rounds', { count: station.rounds })}
-                    >
-                      <RotateCw aria-hidden="true" size={11} />
-                      {station.rounds}
-                    </span>
-                  ) : null}
-                  {hasChildren ? (
-                    <ChevronRight
-                      aria-hidden="true"
-                      className={`dwf-spine-chev ${expanded ? 'is-open' : ''}`}
-                      size={14}
-                    />
-                  ) : (
-                    <span aria-hidden="true" className="dwf-spine-chev-spacer" />
-                  )}
+                  <span className="dwf-spine-meta">
+                    {!expanded ? (
+                      <PhaseSummaryCluster reserveOverflow={hasAnyOverflow} station={station} />
+                    ) : null}
+                    {hasAnyFraction ? (
+                      <span className="dwf-spine-frac dwf-num">
+                        {station.fraction && station.fraction.observed > 0
+                          ? `${station.fraction.settled}/${station.fraction.observed}`
+                          : ''}
+                      </span>
+                    ) : null}
+                    {hasChildren ? (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={`dwf-spine-chev ${expanded ? 'is-open' : ''}`}
+                        size={14}
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="dwf-spine-chev-spacer" />
+                    )}
+                  </span>
                 </button>
               </div>
 

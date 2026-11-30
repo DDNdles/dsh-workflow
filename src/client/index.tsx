@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ChevronRight, ExternalLink, Maximize2, Play, RefreshCw, Settings, Square, Workflow } from 'lucide-react';
+import { ChevronDown, ChevronUp, Maximize2, Play, Square, Workflow, X } from 'lucide-react';
 import de from '../../locale/de.json' with { type: 'json' };
 import en from '../../locale/en.json' with { type: 'json' };
 import es from '../../locale/es.json' with { type: 'json' };
@@ -13,12 +13,10 @@ import { flattenDictionary } from './locale.js';
 import { ApprovalCard, ApprovalDetail } from './approval.js';
 import { WorkflowArtifactStrip } from './artifacts-ui.js';
 import { RemoteCallError, rpc } from './rpc.js';
-import { activateTabKey } from './a11y.js';
 import { RunDetail } from './run-detail.js';
-import { SavedPanel } from './saved.js';
-import { WorkflowSettingsSection, WorkflowSettingsView } from './settings.js';
+import { WorkflowSettingsSection } from './settings.js';
 import { ZCODE_CSS } from './styles.js';
-import { WorkflowTimeline, normalizeTimelineGraph, statusLabel, timelineRun } from './timeline.js';
+import { WorkflowStatusDot, WorkflowTimeline, normalizeTimelineGraph, statusLabel, timelineRun } from './timeline.js';
 import { WorkflowWhaleAvatar, type WhaleAvatarStatus } from './whale-avatar.js';
 
 export { RemoteCallError, rpc } from './rpc.js';
@@ -225,8 +223,8 @@ export function buildTurnCardView(run: any, t: Translator): TurnCardView {
 }
 
 const LAST_RUN_PREFIX = 'dsh-workflow:last-run:';
+const LAST_RUN_NAME_PREFIX = 'dsh-workflow:last-run-name:';
 const LAST_SESSION_KEY = 'dsh-workflow:last-session';
-const CENTER_TAB_KEY = 'dsh-workflow:center-tab';
 
 interface KeyValueStore {
   getItem(key: string): string | null;
@@ -251,21 +249,33 @@ function writeStored(key: string, value: string): void {
   try { uiStore()?.setItem(key, value); } catch { /* quota or blocked storage must not break the panel */ }
 }
 
-export function rememberRun(sessionId: string, runId: string) {
+function cleanRunLabel(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || /^dwfrun-[a-f0-9-]+$/i.test(text)) return '';
+  return text;
+}
+
+export function rememberRun(sessionId: string, runId: string, runName?: string) {
   if (!sessionId || !runId) return;
+  const label = cleanRunLabel(runName);
   lastRunBySession.set(sessionId, runId);
-  lastRunTab = { sessionId, runId };
+  if (label) {
+    lastRunNameByRunId.set(runId, label);
+    writeStored(LAST_RUN_NAME_PREFIX + runId, label);
+  }
+  lastRunTab = { sessionId, runId, ...(label ? { runName: label } : {}) };
   writeStored(LAST_SESSION_KEY, sessionId);
   writeStored(LAST_RUN_PREFIX + sessionId, runId);
 }
 
 const lastRunBySession = new Map<string, string>();
+const lastRunNameByRunId = new Map<string, string>();
 /**
  * The sidebar keeps no navigation params across a reload and the slot body gets no
  * session id, so the last opened (session, run) pair is the identity fallback. The
  * pair is mirrored into `localStorage` so a renderer reload restores it too.
  */
-let lastRunTab: { sessionId: string; runId: string } | undefined;
+let lastRunTab: { sessionId: string; runId: string; runName?: string } | undefined;
 
 /** The run last opened for a session: in-memory first, then the persisted value. */
 export function lastRunFor(sessionId: string): string {
@@ -277,8 +287,18 @@ export function lastRunFor(sessionId: string): string {
   return stored;
 }
 
+export function lastRunNameFor(runId: string): string {
+  if (!runId) return '';
+  const remembered = lastRunNameByRunId.get(runId);
+  if (remembered) return remembered;
+  const stored = cleanRunLabel(readStored(LAST_RUN_NAME_PREFIX + runId));
+  if (stored) lastRunNameByRunId.set(runId, stored);
+  return stored;
+}
+
 export function __resetLastRunTabs(): void {
   lastRunBySession.clear();
+  lastRunNameByRunId.clear();
   lastRunTab = undefined;
 }
 
@@ -297,9 +317,60 @@ export function resolveRunTabIdentity(
   return { sessionId, runId: params?.runId || picked || remembered || '' };
 }
 
-function openRunTab(ctx: any, sessionId: string, runId: string) {
-  rememberRun(sessionId, runId);
-  ctx.sidebarRight?.openTab?.(TAB_KIND, { params: { sessionId, runId } });
+function openRunTab(ctx: any, sessionId: string, runId: string, runName?: string) {
+  const label = cleanRunLabel(runName);
+  rememberRun(sessionId, runId, label);
+  ctx.sidebarRight?.openTab?.(TAB_KIND, { params: { sessionId, runId, ...(label ? { runName: label } : {}) } });
+}
+
+export function openActorConversationTab(
+  ctx: any,
+  parentSessionId: string,
+  childSessionId: string,
+  label?: string,
+) {
+  if (!childSessionId) return;
+  const readonlyBridge = (
+    globalThis as {
+      __DSH_READONLY_CHAT__?: {
+        openSession?: (options: {
+          sessionId: string;
+          parentSessionId?: string;
+          title?: string;
+          mode?: string;
+          preferNewPane?: boolean;
+        }) => void;
+      };
+    }
+  ).__DSH_READONLY_CHAT__;
+  if (typeof readonlyBridge?.openSession === 'function') {
+    readonlyBridge.openSession({
+      sessionId: childSessionId,
+      ...(parentSessionId ? { parentSessionId } : {}),
+      ...(label ? { title: label } : {}),
+      mode: 'unknown',
+      preferNewPane: false,
+    });
+    return;
+  }
+  if (parentSessionId && typeof ctx?.sidebarRight?.openResource === 'function') {
+    const query = new URLSearchParams({ parent: parentSessionId, mode: 'unknown' });
+    const address = `dsh-resource://subagentchat/session/${encodeURIComponent(childSessionId)}?${query}`;
+    ctx.sidebarRight.openResource(address, { kind: 'subagentchat', preferNewPane: false });
+    return;
+  }
+  ctx?.uiWorkspace?.openSession?.(childSessionId);
+}
+
+function actorSessionIdForPill(snapshot: any, pill: any): string | undefined {
+  if (!pill?.instance) return undefined;
+  const actors: any[] = snapshot?.actors ?? [];
+  const match = actors.find(
+    (actor) =>
+      actor?.siteId === pill.instance.siteId &&
+      Number(actor?.ordinal ?? 0) === Number(pill.instance.ordinal ?? 0),
+  );
+  return typeof match?.sessionId === 'string' && match.sessionId ? match.sessionId : undefined;
 }
 
 function cardKindKey(status: string, stopReason?: string, supersededBy?: string): string {
@@ -403,7 +474,7 @@ function WorkflowTurnRunCard({
           <button
             aria-label={t('chat.openRun')}
             className="dwf-card-expand-btn"
-            onClick={() => openRunTab(ctx, sessionId, view.runId)}
+            onClick={() => openRunTab(ctx, sessionId, view.runId, view.title)}
             title={t('chat.openRun')}
             type="button"
           >
@@ -415,9 +486,16 @@ function WorkflowTurnRunCard({
       {graph && snap ? (
         <WorkflowTimeline
           graph={graph}
-          onOpenMore={() => openRunTab(ctx, sessionId, view.runId)}
-          onOpenPill={() => openRunTab(ctx, sessionId, view.runId)}
-          onSelectStation={() => openRunTab(ctx, sessionId, view.runId)}
+          onOpenMore={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+          onOpenPill={(pill) => {
+            const childSessionId = actorSessionIdForPill(snap, pill);
+            if (childSessionId) {
+              openActorConversationTab(ctx, run?.ownerSessionId || sessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
+              return;
+            }
+            openRunTab(ctx, sessionId, view.runId, view.title);
+          }}
+          onSelectStation={() => openRunTab(ctx, sessionId, view.runId, view.title)}
           snapshot={snap}
           t={t}
         />
@@ -432,7 +510,7 @@ function WorkflowTurnRunCard({
                     className="dwf-pill dwf-pill-md dwf-pill-openable"
                     data-status={st}
                     key={`${actor.name}:${index}`}
-                    onClick={() => openRunTab(ctx, sessionId, view.runId)}
+                    onClick={() => openRunTab(ctx, sessionId, view.runId, view.title)}
                     style={{ width: 'auto', maxWidth: 180 }}
                     type="button"
                   >
@@ -470,7 +548,7 @@ function WorkflowTurnRunCard({
       {(snap?.artifacts?.length ?? 0) > 0 ? (
         <WorkflowArtifactStrip
           artifacts={snap.artifacts}
-          onOpen={() => openRunTab(ctx, sessionId, view.runId)}
+          onOpen={() => openRunTab(ctx, sessionId, view.runId, view.title)}
           t={t}
         />
       ) : null}
@@ -496,7 +574,7 @@ export function WorkflowTurnCard(props: any) {
   const canApprove = useAccess(props, sessionId, 'approve');
   const canStop = useAccess(props, sessionId, 'stop');
   const canResume = useAccess(props, sessionId, 'resume');
-  const approvals: any[] = value?.approvals ?? [];
+  const approvals: any[] = (value?.approvals ?? []).filter((approval: any) => approval?.native !== true);
   const runs = selectActiveRuns(value?.runs ?? []).filter((run: any) => run.ownedByThisSession !== false).slice(0, 3);
   if (!runs.length && !approvals.length) return null;
   const act = async (runId: string, endpoint: string) => {
@@ -517,6 +595,7 @@ export function WorkflowTurnCard(props: any) {
         <ApprovalCard
           key={approval.id}
           approval={approval}
+          ctx={ctx}
           t={t}
           rpc={(endpoint, payload, signal) => rpc(ctx, sessionId, endpoint, payload, signal)}
           onChanged={refresh}
@@ -542,89 +621,264 @@ export function WorkflowTurnCard(props: any) {
   );
 }
 
-function WorkflowCenter(props: any) {
+/** Runs shown in the compact composer dock: active runs plus the most recent non-superseded session run. */
+export function selectDockRuns(runs: any[]): any[] {
+  const owned = (runs ?? [])
+    .filter((run: any) => run && run.ownedByThisSession !== false && run.stopReason !== 'superseded' && !run.supersededBy)
+    .sort((left: any, right: any) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+  const active = owned.filter((run: any) => run.status === 'running' || run.status === 'pending');
+  if (active.length > 0) return active.slice(0, 4);
+  return owned.slice(0, 1);
+}
+
+function dockStatusTone(status: string): string {
+  if (status === 'completed' || status === 'done') return 'is-done';
+  if (status === 'running' || status === 'pending') return 'is-running';
+  if (status === 'errored' || status === 'failed') return 'is-failed';
+  return 'is-pending';
+}
+
+function DockRunTimeline({
+  ctx,
+  sessionId,
+  run,
+  cursor,
+  t,
+}: {
+  ctx: any;
+  sessionId: string;
+  run: any;
+  cursor: number;
+  t: Translator;
+}) {
+  const view = buildTurnCardView(run, t);
+  const snapshot = useRunSnapshot(ctx, sessionId, view.runId, cursor);
+  const snap = snapshot.value;
+  const graph = snap?.meta?.graph;
+  const ownerSessionId = run?.ownerSessionId || sessionId;
+
+  if (graph && snap) {
+    return (
+      <div className="dwf-input-dock-timeline" data-testid="workflow-input-dock-timeline">
+        <WorkflowTimeline
+          graph={graph}
+          onOpenMore={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+          onOpenPill={(pill) => {
+            const childSessionId = actorSessionIdForPill(snap, pill);
+            if (childSessionId) {
+              openActorConversationTab(ctx, ownerSessionId, childSessionId, pill.lane?.name ?? pill.instance?.siteId);
+              return;
+            }
+            openRunTab(ctx, sessionId, view.runId, view.title);
+          }}
+          onSelectStation={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+          snapshot={snap}
+          t={t}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="dwf-input-dock-fallback">
+      {view.actors.length > 0 ? (
+        <div className="dwf-input-dock-actors">
+          {view.actors.map((actor, index) => {
+            const st = normalizeActorState(actor.state);
+            return (
+              <button
+                className="dwf-pill dwf-pill-row dwf-pill-openable"
+                data-status={st}
+                key={`${view.runId}:${actor.name}:${index}`}
+                onClick={() => openRunTab(ctx, sessionId, view.runId, view.title)}
+                style={{ width: 'auto', maxWidth: 168, height: 26 }}
+                type="button"
+              >
+                <WorkflowWhaleAvatar
+                  avatarIndex={index}
+                  name={actor.name}
+                  showCompletionMark={st === 'done'}
+                  size={16}
+                  status={st}
+                />
+                <span className="dwf-pill-name">{actor.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="dwf-input-dock-loading">
+          {snapshot.loading ? t('run.loading') : view.progressLabel}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Compact composer dock card (`conversation.input.dock`), modeled after DSH's TodoPanel and ZCode's
+ * horizontal workflow card: floats directly above the chat input box with expandable scrollable graph.
+ */
+export function WorkflowInputDock(props: any) {
   const { ctx, t } = props;
-  const sessions = props.useSessions((state: any) => state);
-  const sessionRows = Object.values(sessions?.byId ?? {}) as any[];
-  const current = sessionRows.find(row => (row.retainedBy?.mainView ?? 0) > 0)?.id ?? '';
-  const [manualSession, setManualSession] = useState('');
-  const sessionId = sessionRows.some(row => row.id === manualSession) ? manualSession : current;
-  const [tab, setTab] = useState(() => {
-    const saved = readStored(CENTER_TAB_KEY);
-    return saved === 'saved' || saved === 'settings' ? saved : 'runs';
-  });
-  // Selection is tagged with its session so a session switch never applies the old run id
-  // to the new session before the remembered run is resolved.
-  const [selection, setSelection] = useState<{ sessionId: string; runId: string }>({ sessionId: '', runId: '' });
-  const [panelError, setPanelError] = useState('');
-  const { value: data, error, refresh } = useWorkflowList(ctx, sessionId);
-  const canApprove = useAccess(props, sessionId, 'approve');
+  const sessionId = typeof props.sessionId === 'string' && props.sessionId
+    ? props.sessionId
+    : (typeof props.session?.id === 'string' ? props.session.id : '');
+  const { value, refresh } = useWorkflowList(ctx, sessionId);
+  const [collapsed, setCollapsed] = useState(true);
+  const [selectedRunId, setSelectedRunId] = useState('');
+  const [dismissedKey, setDismissedKey] = useState('');
+  const [busyRunId, setBusyRunId] = useState('');
   const canStop = useAccess(props, sessionId, 'stop');
   const canResume = useAccess(props, sessionId, 'resume');
-  const canAnswer = useAccess(props, sessionId, 'answer');
-  const canFill = useAccess(props, sessionId, 'fill');
-  const canSave = useAccess(props, sessionId, 'save');
-  const canRunSaved = useAccess(props, sessionId, 'runSaved');
-  const canDelete = useAccess(props, sessionId, 'delete');
-  const canConfigure = useAccess(props, sessionId, 'configureRun');
-  useEffect(() => { writeStored(CENTER_TAB_KEY, tab); }, [tab]);
-  const selectedRunId = selection.sessionId === sessionId ? selection.runId : lastRunFor(sessionId);
-  const selectedRun = (data?.runs ?? []).find((run: any) => run.runId === selectedRunId) ?? data?.runs?.[0];
-  useEffect(() => {
-    if (selectedRun && (selection.sessionId !== sessionId || selectedRun.runId !== selection.runId)) {
-      setSelection({ sessionId, runId: selectedRun.runId });
-      rememberRun(sessionId, selectedRun.runId);
+
+  const runs = useMemo(() => selectDockRuns(value?.runs ?? []), [value?.runs]);
+  const primary = runs.find((item: any) => item.runId === selectedRunId) ?? runs[0];
+  if (!sessionId || !primary) return null;
+
+  const isLive = primary.status === 'running' || primary.status === 'pending';
+  const terminalKey = `${primary.runId}:${primary.status}:${primary.updatedAt ?? 0}`;
+  if (!isLive && dismissedKey === terminalKey) return null;
+
+  const primaryView = buildTurnCardView(primary, t);
+  const tone = dockStatusTone(primaryView.status);
+
+  const act = async (runId: string, endpoint: 'stop' | 'resume') => {
+    setBusyRunId(runId);
+    try {
+      await rpc(ctx, sessionId, endpoint, { runId });
+      await refresh();
+    } catch {
+      // Errors surface in the run detail tab.
+    } finally {
+      setBusyRunId('');
     }
-  }, [selectedRun?.runId, sessionId]);
-  const snapshot = useRunSnapshot(ctx, sessionId, selectedRun?.runId ?? '', data?.cursor ?? 0);
-  const call = useCallback(
-    (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(ctx, sessionId, endpoint, payload, signal),
-    [ctx, sessionId],
-  );
-  const selectedOwnerSessionId = selectedRun?.ownerSessionId || sessionId;
-  const readCall = useCallback(
-    (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(ctx, selectedOwnerSessionId, endpoint, payload, signal),
-    [ctx, selectedOwnerSessionId],
-  );
-  const approvals = data?.approvals ?? [];
-  const openRun = (runId: string) => {
-    rememberRun(sessionId, runId);
-    setSelection({ sessionId, runId });
   };
-  return <div className="dwf">
-    <header className="dwf-head">
-      <div className="dwf-brand"><span className="dwf-brand-icon"><Workflow size={18} /></span><div><h1>{t('title')}</h1><div className="dwf-subtitle">{t('subtitle')}</div></div></div>
-      <div className="dwf-spacer" />
-      <label className="dwf-session"><span className="dwf-label">{t('session.select')}</span><select className="dwf-select" aria-label={t('session.select')} value={sessionId} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.none')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id.slice(0, 12)}</option>)}</select></label>
-      <button className="dwf-icon-btn" type="button" aria-label={t('refresh')} title={t('refresh')} onClick={() => void refresh()} disabled={!sessionId}><RefreshCw size={15} /></button>
-    </header>
-    <div className="dwf-sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="center-live"><span>{selectedRun ? t('a11y.runStatus', { status: statusLabel(selectedRun.status, t) }) : ''}</span></div>
-    <nav className="dwf-tabs" role="tablist" aria-label={t('views')} onKeyDown={event => activateTabKey(event, ['runs', 'saved', 'settings'], tab, setTab)}>
-      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-runs" aria-selected={tab === 'runs'} aria-controls="dwf-center-panel-runs" tabIndex={tab === 'runs' ? 0 : -1} onClick={() => setTab('runs')}>{t('view.runs')} {(data?.runs?.length ?? 0) > 0 && <small>{data.runs.length}</small>}</button>
-      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-saved" aria-selected={tab === 'saved'} aria-controls="dwf-center-panel-saved" tabIndex={tab === 'saved' ? 0 : -1} onClick={() => setTab('saved')}>{t('view.saved')}</button>
-      <button className="dwf-tab" type="button" role="tab" id="dwf-center-tab-settings" aria-selected={tab === 'settings'} aria-controls="dwf-center-panel-settings" tabIndex={tab === 'settings' ? 0 : -1} onClick={() => setTab('settings')}><Settings size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />{t('view.settings')}</button>
-    </nav>
-    {tab === 'settings'
-      ? <div className="dwf-detail" id="dwf-center-panel-settings" role="tabpanel" aria-labelledby="dwf-center-tab-settings" style={{ flex: 1, minHeight: 0 }}><WorkflowSettingsView ctx={ctx} t={t} initialSettings={data?.settings} onUpdated={refresh} /></div>
-      : !sessionId
-      ? <div className="dwf-empty"><div><strong>{t('session.noneTitle')}</strong>{t('session.noneBody')}<div className="dwf-actions" style={{ justifyContent: 'center', marginTop: 12 }}><select className="dwf-select" value={manualSession} onChange={event => setManualSession(event.target.value)}><option value="">{t('session.select')}</option>{sessionRows.map(row => <option key={row.id} value={row.id}>{row.title || row.id}</option>)}</select></div></div></div>
-      : tab === 'runs' ? <div className="dwf-body" id="dwf-center-panel-runs" role="tabpanel" aria-labelledby="dwf-center-tab-runs">
-        <aside className="dwf-list"><div className="dwf-section-title">{t('view.runs')}</div>
-          {error && <div className="dwf-message" data-kind="error">{error}</div>}
-          {approvals.map((approval: any) => <div key={approval.id} className="dwf-row" aria-current={false}><AlertTriangle size={15} color="var(--dsw-alias-state-warn-primary)" /><span className="dwf-row-main"><span className="dwf-row-title" title={approval.name || t('approval.title')}>{approval.name || t('approval.title')}</span><span className="dwf-row-meta">{t('approval.pending')}</span></span></div>)}
-          {(data?.runs ?? []).length ? data.runs.map((run: any) => <button className="dwf-row" type="button" aria-current={selectedRun?.runId === run.runId} key={run.runId} onClick={() => { rememberRun(sessionId, run.runId); setSelection({ sessionId, runId: run.runId }); }}><Activity size={15} /><span className="dwf-row-main"><span className="dwf-row-title" title={run.name || run.label || run.runId}>{run.name || run.label || run.runId}</span><span className="dwf-row-meta"><span className="dwf-status" data-state={run.status}><i className="dwf-dot" />{statusLabel(run.status, t)}</span> · {run.runId}</span></span><ChevronRight size={14} /></button>) : !data ? <div className="dwf-message">{t('loading')}</div> : <div className="dwf-empty"><div><strong>{t('runs.empty')}</strong>{t('runs.emptyHint')}</div></div>}
-        </aside>
-        <section className="dwf-detail">
-          {panelError && <div className="dwf-message" data-kind="error" data-testid="center-error">{panelError}</div>}
-          {approvals.map((approval: any) => <ApprovalCard key={approval.id} approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={data?.settings?.defaultSubagentPermission} />)}
-          {selectedRun
-            ? <RunDetail run={selectedRun} snapshot={snapshot.value} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && selectedRun.ownedByThisSession !== false, resume: canResume && selectedRun.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={selectedOwnerSessionId} />
-            : <div className="dwf-empty"><div><strong>{t('runs.select')}</strong>{t('runs.selectHint')}</div></div>}
-          {snapshot.error && <div className="dwf-message" data-kind="error">{snapshot.error}</div>}
-        </section>
+
+  return (
+    <section
+      aria-label={t('run.title')}
+      className="dwf-input-dock"
+      data-status={primaryView.status}
+      data-testid="workflow-input-dock"
+    >
+      <div className="dwf-input-dock-body">
+        <div className="dwf-input-dock-head">
+          <button
+            aria-expanded={!collapsed}
+            className="dwf-input-dock-toggle"
+            onClick={() => setCollapsed((prev) => !prev)}
+            type="button"
+          >
+            <span aria-hidden="true" className={`dwf-input-dock-lead ${tone}`}>
+              <Workflow size={15} />
+            </span>
+            <span className="dwf-input-dock-title" title={primaryView.title}>
+              {primaryView.title}
+            </span>
+            <span className="dwf-input-dock-meta dwf-num">
+              <WorkflowStatusDot size={14} tone={tone} />
+              <span>{statusLabel(primaryView.status, t)}</span>
+              <span>· {primaryView.progressLabel}</span>
+              {primaryView.pendingQuestions > 0 ? (
+                <span className="dwf-chip is-accent">{t('chat.questions', { count: primaryView.pendingQuestions })}</span>
+              ) : null}
+              {primaryView.holes > 0 ? (
+                <span className="dwf-chip is-warn">{t('chat.holes', { count: primaryView.holes })}</span>
+              ) : null}
+            </span>
+          </button>
+
+          <div className="dwf-input-dock-actions">
+            {primaryView.status === 'running' && canStop ? (
+              <button
+                aria-label={t('run.stop')}
+                className="dwf-input-dock-btn"
+                disabled={busyRunId === primaryView.runId}
+                onClick={() => void act(primaryView.runId, 'stop')}
+                title={t('run.stop')}
+                type="button"
+              >
+                <Square size={11} />
+              </button>
+            ) : null}
+            {primaryView.status === 'stopped' && primary.stopReason !== 'superseded' && canResume ? (
+              <button
+                aria-label={t('run.resume')}
+                className="dwf-input-dock-btn"
+                disabled={busyRunId === primaryView.runId}
+                onClick={() => void act(primaryView.runId, 'resume')}
+                title={t('run.resume')}
+                type="button"
+              >
+                <Play size={12} />
+              </button>
+            ) : null}
+            <button
+              aria-label={t('chat.openRun')}
+              className="dwf-input-dock-btn"
+              onClick={() => openRunTab(ctx, sessionId, primaryView.runId, primaryView.title)}
+              title={t('chat.openRun')}
+              type="button"
+            >
+              <Maximize2 size={13} />
+            </button>
+            <button
+              aria-label={collapsed ? t('chat.openRun') : t('common.close')}
+              className="dwf-input-dock-btn"
+              onClick={() => setCollapsed((prev) => !prev)}
+              type="button"
+            >
+              {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {!isLive ? (
+              <button
+                aria-label={t('common.close')}
+                className="dwf-input-dock-btn"
+                onClick={() => setDismissedKey(terminalKey)}
+                title={t('common.close')}
+                type="button"
+              >
+                <X size={13} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {!collapsed ? (
+          <div className="dwf-input-dock-list">
+            {runs.length > 1 ? (
+              <div className="dwf-input-dock-tabs">
+                {runs.map((run: any) => {
+                  const view = buildTurnCardView(run, t);
+                  const runTone = dockStatusTone(view.status);
+                  const active = view.runId === primaryView.runId;
+                  return (
+                    <button
+                      className={`dwf-input-dock-tab ${active ? 'is-active' : ''}`.trim()}
+                      key={view.runId}
+                      onClick={() => setSelectedRunId(view.runId)}
+                      type="button"
+                    >
+                      <WorkflowStatusDot size={12} tone={runTone} />
+                      <span className="dwf-input-dock-tab-name">{view.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <DockRunTimeline
+              ctx={ctx}
+              cursor={value?.cursor ?? 0}
+              run={primary}
+              sessionId={sessionId}
+              t={t}
+            />
+          </div>
+        ) : null}
       </div>
-        : <div id="dwf-center-panel-saved" role="tabpanel" aria-labelledby="dwf-center-tab-saved" style={{ display: 'flex', flex: 1, minHeight: 0 }}><SavedPanel ctx={ctx} sessionId={sessionId} t={t} rpc={call} access={{ save: canSave, run: canRunSaved, delete: canDelete }} onRun={async () => { setTab('runs'); await refresh(); }} /></div>}
-  </div>;
+    </section>
+  );
 }
 
 function WorkflowRunTab(props: any) {
@@ -632,30 +886,43 @@ function WorkflowRunTab(props: any) {
   const params = tab?.navigation?.params ?? {};
   const [picked, setPicked] = useState('');
   const { sessionId, runId } = resolveRunTabIdentity(params, props.sessionId, picked);
-  useEffect(() => { if (params.sessionId && params.runId) rememberRun(params.sessionId, params.runId); }, [params.sessionId, params.runId]);
+  useEffect(() => {
+    if (params.sessionId && params.runId) rememberRun(params.sessionId, params.runId, params.runName);
+  }, [params.sessionId, params.runId, params.runName]);
   const { value: list, error, refresh } = useWorkflowList(props.ctx, sessionId);
   const run = (list?.runs ?? []).find((item: any) => item.runId === runId);
   const snapshot = useRunSnapshot(props.ctx, sessionId, runId, list?.cursor ?? 0);
+  useEffect(() => {
+    const label = run?.label ?? snapshot.value?.label;
+    if (sessionId && runId && label) rememberRun(sessionId, runId, label);
+  }, [sessionId, runId, run?.label, snapshot.value?.label]);
   const canApprove = useAccess(props, sessionId, 'approve');
   const canStop = useAccess(props, sessionId, 'stop');
   const canResume = useAccess(props, sessionId, 'resume');
   const canAnswer = useAccess(props, sessionId, 'answer');
   const canFill = useAccess(props, sessionId, 'fill');
-  const canSave = useAccess(props, sessionId, 'save');
   const canConfigure = useAccess(props, sessionId, 'configureRun');
   const [panelError, setPanelError] = useState('');
   const call = useCallback(
     (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(props.ctx, sessionId, endpoint, payload, signal),
     [props.ctx, sessionId],
   );
+  const runOwnerSessionId = run?.ownerSessionId || sessionId;
+  const readCall = useCallback(
+    (endpoint: string, payload: Record<string, unknown> = {}, signal?: AbortSignal) => rpc(props.ctx, runOwnerSessionId, endpoint, payload, signal),
+    [props.ctx, runOwnerSessionId],
+  );
   const openRun = (id: string) => { rememberRun(sessionId, id); setPicked(id); };
+  const openActorTab = useCallback((childSessionId: string, label?: string) => {
+    openActorConversationTab(props.ctx, runOwnerSessionId, childSessionId, label);
+  }, [props.ctx, runOwnerSessionId]);
   const t = props.t;
   if (!sessionId) return <div className="dwf" style={{ padding: 14 }}><div className="dwf-empty"><div><strong>{t('tab.unavailableTitle')}</strong>{t('tab.unavailable')}</div></div></div>;
   return <div className="dwf" style={{ overflow: 'auto', boxSizing: 'border-box' }}>
     {panelError && <div className="dwf-message" data-kind="error" style={{ margin: '10px 14px 0' }}>{panelError}</div>}
-    {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={list?.settings?.defaultSubagentPermission} /></div>)}
+    {(list?.approvals ?? []).map((approval: any) => <div key={approval.id} style={{ padding: '8px 14px 0' }}><ApprovalCard approval={approval} ctx={props.ctx} t={t} rpc={call} onChanged={refresh} onError={setPanelError} disabled={!canApprove} defaultPermission={list?.settings?.defaultSubagentPermission} /></div>)}
     {run
-      ? <RunDetail run={run} snapshot={snapshot.value} t={t} rpc={call} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, save: canSave, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={sessionId} />
+      ? <RunDetail ctx={props.ctx} run={run} snapshot={snapshot.value} refreshKey={list?.cursor ?? 0} t={t} rpc={call} readRpc={readCall} onChanged={refresh} onOpenRun={openRun} onOpenSession={(id: string) => props.ctx.uiWorkspace?.openSession?.(id)} onOpenActorTab={openActorTab} access={{ stop: canStop && run.ownedByThisSession !== false, resume: canResume && run.ownedByThisSession !== false, answer: canAnswer, fill: canFill, configure: canConfigure }} loadError={snapshot.error} loadErrorCode={snapshot.code} ownerSessionId={runOwnerSessionId} />
       : <div className="dwf-empty"><div><strong>{error ? t('errors.title') : t('runs.select')}</strong>{error || t('tab.pickRun')}</div></div>}
     {snapshot.error && <div className="dwf-message" data-kind="error" style={{ margin: '8px 14px' }}>{snapshot.error}</div>}
   </div>;
@@ -665,31 +932,8 @@ function WorkflowTabTitle(props: any) {
   const { tab } = props.useTabInfo();
   const params = tab?.navigation?.params ?? {};
   const { runId } = resolveRunTabIdentity(params, props.sessionId, '');
-  return <span title={runId || undefined}><Workflow size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />{runId ? `${props.t('run.title')} · ${String(runId).slice(-8)}` : props.t('run.title')}</span>;
-}
-
-let subscription: { ctx: any; id?: string; started: boolean } | undefined;
-
-/** The panel-wide approval subscription: one id per plugin instance, released on dispose. */
-function ensureSubscription(ctx: any) {
-  if (subscription?.ctx === ctx) return;
-  const entry: { ctx: any; id?: string; started: boolean } = { ctx, started: false };
-  subscription = entry;
-  void rpc(ctx, '', 'subscribe', {}).then((result: any) => {
-    const id = typeof result === 'string' ? result : result?.id;
-    if (subscription !== entry) {
-      if (id) void rpc(ctx, '', 'unsubscribe', { id }).catch(() => {});
-      return;
-    }
-    entry.started = true;
-    entry.id = id;
-  }).catch(() => { entry.started = true; });
-}
-
-function disposeSubscription() {
-  const entry = subscription;
-  subscription = undefined;
-  if (entry?.id) void rpc(entry.ctx, '', 'unsubscribe', { id: entry.id }).catch(() => {});
+  const label = cleanRunLabel(params?.runName) || lastRunNameFor(runId) || props.t('run.title');
+  return <span title={label}><Workflow size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} />{label}</span>;
 }
 
 const css = `
@@ -713,21 +957,43 @@ const css = `
 @media(max-width:520px){.dwf-head{flex-wrap:wrap;gap:8px;align-items:flex-end}.dwf-brand{flex:1 1 100%}.dwf-spacer{display:none}.dwf-session{max-width:none;min-width:0;flex:1 1 calc(100% - 42px)}.dwf-session .dwf-select{width:100%}.dwf-tabs{overflow-x:auto}.dwf-titleline{flex-wrap:wrap}.dwf-kv,.dwf-row-meta,.dwf-terminal,.dwf-message{overflow-wrap:anywhere}.dwf-actions{flex-wrap:wrap}.dwf-artifact-version{flex-wrap:wrap}.dwf-artifact-version .dwf-select{min-width:100%}}
 @media(max-width:520px){.dwf-titleline h2{font-size:15px}.dwf-detail{padding:12px}.dwf-approval-model,.dwf-approval-concurrency{flex-wrap:wrap}.dwf-approval-save-path{flex-direction:column;gap:2px}.dwf-chat-run-head{flex-wrap:wrap}.dwf-chat-card{margin:6px 8px}.dwf-station{font-size:11px}}
 .dwf-turncard-list{display:flex;flex-direction:column;gap:8px;margin:6px 0}
-.dwf-settings{max-width:720px;display:flex;flex-direction:column;gap:12px}
-.dwf-settings-host{height:auto;overflow:visible;background:transparent}
+.dwf-settings{width:100%;max-width:760px;display:flex;flex-direction:column;gap:14px;color:var(--dwf-text,var(--dsw-alias-label-primary))}
+.dwf-settings-host{height:auto;overflow:visible;background:transparent;padding-bottom:120px}
 .dwf-settings-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.dwf-settings-head h2{margin:0;font-size:16px;font-weight:650;display:flex;align-items:center;gap:7px}
-.dwf-settings-subtitle{margin:4px 0 0;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));font-size:12px}
-.dwf-settings-group h3{margin:0 0 4px;font-size:13px;font-weight:620;display:flex;align-items:center;gap:6px}
-.dwf-settings-desc{margin:0 0 10px;font-size:12px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
-.dwf-settings-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}
-.dwf-settings-option{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;border:1px solid var(--dwf-border,var(--dsw-alias-border-l2));border-radius:7px;background:var(--dwf-panel,var(--dsw-alias-bg-layer-1));text-align:left;transition:border-color .15s,background .15s}
-.dwf-settings-option:hover:not(:disabled){border-color:var(--dwf-accent,var(--dsw-alias-state-business-primary))}
-.dwf-settings-option.is-active{border-color:var(--dwf-accent,var(--dsw-alias-state-business-primary));background:color-mix(in srgb,var(--dwf-accent,var(--dsw-alias-state-business-primary)) 10%,transparent)}
-.dwf-settings-option-title{font-weight:600;font-size:12px}
-.dwf-settings-option-desc{font-size:11px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));line-height:1.35}
-.dwf-settings-model-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.dwf-settings-model-row .dwf-input{flex:1;min-width:200px}
+.dwf-settings-head h2{margin:0;font-size:18px;font-weight:600;line-height:26px;color:var(--dwf-text,var(--dsw-alias-label-primary))}
+.dwf-settings-subtitle{margin:4px 0 0;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));font-size:13px;line-height:20px}
+.dwf-settings-card{border:.5px solid var(--dwf-border,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-xl,12px);background:var(--dwf-card-bg,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;overflow:visible}
+.dwf-settings-row{display:grid;grid-template-columns:minmax(0,1fr) 260px;align-items:center;gap:20px;padding:14px 16px;border-top:.5px solid var(--dwf-border,var(--dsw-alias-border-l2))}
+.dwf-settings-row:first-child{border-top:0}
+.dwf-settings-row-copy{min-width:0}
+.dwf-settings-row-label{font-size:14px;font-weight:500;line-height:20px;color:var(--dwf-text,var(--dsw-alias-label-primary))}
+.dwf-settings-row-desc{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
+.dwf-settings-row-control{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;width:100%}
+.dwf-select-rich{position:relative;width:100%;max-width:260px}
+.dwf-select-trigger{width:100%;min-height:36px;padding:6px 10px;border:.5px solid var(--dwf-border,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-md,8px);background:var(--dwf-bg,var(--dsw-alias-bg-base));color:var(--dwf-text,var(--dsw-alias-label-primary));display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;transition:border-color .15s,background .15s}
+.dwf-select-trigger:hover:not(:disabled){background:var(--dwf-surface-hover,var(--dsw-alias-interactive-bg-hover));border-color:var(--dsw-alias-border-l3,var(--dwf-border))}
+.dwf-select-trigger[aria-expanded=true]{border-color:var(--dwf-accent,var(--dsw-alias-state-business-primary))}
+.dwf-select-trigger-main{display:inline-flex;align-items:center;gap:7px;min-width:0;flex:1}
+.dwf-select-trigger-icon{flex:none;display:inline-flex;align-items:center;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
+.dwf-select-trigger-label{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwf-select-chevron{flex:none;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));transition:transform .15s}
+.dwf-select-trigger[aria-expanded=true] .dwf-select-chevron{transform:rotate(180deg)}
+.dwf-select-popover{position:absolute;top:calc(100% + 4px);right:0;width:260px;max-width:min(300px,calc(100vw - 48px));z-index:30;padding:4px;border:.5px solid var(--dwf-border,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-bg-layer-2,var(--dwf-card-bg));box-shadow:var(--dsw-elevation-prominent,0 10px 28px rgba(0,0,0,.28));display:flex;flex-direction:column;gap:2px}
+.dwf-select-popover[hidden]{display:none}
+.dwf-select-option{width:100%;border:0;border-radius:var(--dsw-radius-md,7px);background:transparent;padding:8px 9px;display:flex;align-items:flex-start;gap:8px;text-align:left;transition:background .12s}
+.dwf-select-option:hover:not(:disabled){background:var(--dwf-surface-hover,var(--dsw-alias-interactive-bg-hover))}
+.dwf-select-option.is-active{background:color-mix(in srgb,var(--dwf-accent,var(--dsw-alias-state-business-primary)) 10%,transparent)}
+.dwf-select-option-icon{flex:none;margin-top:2px;display:inline-flex;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
+.dwf-select-option.is-active .dwf-select-option-icon{color:var(--dwf-accent,var(--dsw-alias-state-business-primary))}
+.dwf-select-option-body{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.dwf-select-option-top{display:flex;align-items:center;gap:6px}
+.dwf-select-option-title{font-size:13px;font-weight:500;line-height:18px;color:var(--dwf-text,var(--dsw-alias-label-primary))}
+.dwf-select-option-desc{font-size:11.5px;line-height:16px;color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary));white-space:normal}
+.dwf-select-option-check{flex:none;margin-top:2px;color:var(--dwf-accent,var(--dsw-alias-state-business-primary));display:inline-flex}
+.dwf-settings-default-tag{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:500;background:var(--dwf-surface,var(--dsw-alias-fill-tsp-secondary));color:var(--dwf-text-subtle,var(--dsw-alias-label-secondary))}
+.dwf-settings-model-form{display:flex;flex-direction:column;gap:6px;width:100%;max-width:260px}
+.dwf-settings-model-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:640px){.dwf-settings-row{grid-template-columns:1fr;gap:10px}.dwf-settings-row-control{justify-content:flex-start}.dwf-select-rich,.dwf-settings-model-form{max-width:none}.dwf-select-popover{left:0;right:auto;width:100%}}
 .dwf-run-config{align-items:flex-end;flex-wrap:wrap}
 .dwf-run-config .dwf-label{min-width:150px;flex:1}
 .dwf-actor-row{display:flex;flex-direction:column;gap:6px}
@@ -755,23 +1021,22 @@ export function apply(ctx: any) {
     document.head.append(style);
     return () => style.remove();
   });
-  ctx.effect(() => { ensureSubscription(ctx); return () => disposeSubscription(); });
-  ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
-    name: 'main', key: PANEL_ID, locale: NS, inject: () => ({ ctx, t }),
-  }, WorkflowCenter)));
-  ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-    name: 'sidebar.panellist', id: PANEL_ID, order: 25, locale: NS, label: () => t('panel'),
-  }, ({ size, active }: any) => <span title={t('panel')} style={{ width: size, height: size, display: 'grid', placeItems: 'center', color: active ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)' }}><Workflow size={size * 0.72} /></span>)));
   ctx.effect(() => ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
     name: 'conversation.chat.turnTail', id: 'dsh-workflow-active-runs', order: 30, locale: NS,
     inject: (sessionId?: unknown) => ({ ctx, t, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) }),
   }, WorkflowTurnCard)));
+  ctx.effect(() => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock', id: 'dsh-workflow-dock', order: 5, locale: NS,
+    inject: (sessionId?: unknown) => ({ ctx, t, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) }),
+  }, WorkflowInputDock)));
   // dsh 的审批卡在 `conversation.approval.detail` 子槽里渲染详情；dsh-client-ui-chat 已在
   // priority 0 注册了 shell command 提取器。single 槽取 priority 最低的注册，所以用 -1 遮蔽，
   // 非工作流审批仍由 ApprovalDetail 自己渲染同一份 command。
+  // 不再向 host 调用 subscribe：没有独立的 WorkflowCenter 审批面板后，approval/request 必须
+  // 透传给 dsh 原生审批卡（conversation.composer -> ApprovalCard），由本子槽渲染富详情。
   ctx.effect(() => ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({
     name: 'conversation.approval.detail', id: 'dsh-workflow-approval-detail', priority: -1, locale: NS,
-    inject: () => ({ ctx, t }),
+    inject: (sessionId?: unknown) => ({ ctx, t, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) }),
   }, ApprovalDetail)));
   ctx.effect(() => ctx.sidebarRightTabs.register({ id: TAB_ID, kind: TAB_KIND, priority: 'extension', title: () => t('run.title') }));
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({

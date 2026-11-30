@@ -14,8 +14,8 @@ import {
 /** 当前组合里真实存在的全局工具（dsh 的 restrict 只接受这些名字）。 */
 const DEFAULT_RESTRICTABLE = [
   'read', 'read_image', 'glob', 'grep', 'bash', 'write', 'edit', 'patch', 'web_search', 'web_fetch', 'skill', 'todo',
-  'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'SaveWorkflow', 'EvalWorkflowSnippet', 'ResumeWorkflowRun',
-  'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns', 'ListSavedWorkflows',
+  'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'EvalWorkflowSnippet', 'ResumeWorkflowRun',
+  'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns',
   'EnterPlanMode', 'ExitPlanMode', 'ReadTopicResource', 'ask_user_question', 'subagent', 'subagent_fork', 'workflow',
 ];
 
@@ -619,7 +619,7 @@ describe('DSH workflow actor lifecycle', () => {
     expect(scope.restrictions).toHaveLength(1);
     const deny: string[] = scope.restrictions[0].deny;
     expect(deny).toEqual(expect.arrayContaining([
-      'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'SaveWorkflow', 'EvalWorkflowSnippet',
+      'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'EvalWorkflowSnippet',
       'ResumeWorkflowRun', 'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns',
       'EnterPlanMode', 'ExitPlanMode', 'ReadTopicResource', 'ask_user_question', 'subagent',
     ]));

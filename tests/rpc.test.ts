@@ -12,8 +12,8 @@ afterEach(async () => {
 });
 
 const NAMED_ENDPOINTS = [
-  'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
-  'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript',
+  'list', 'get', 'wait', 'approve', 'create', 'stop', 'resume', 'amend', 'fill',
+  'answer', 'models', 'artifact', 'transcript',
   'reports', 'approvalPreview', 'subscribe', 'unsubscribe', 'settings', 'updateSettings',
   'configureRun', 'configureActor',
 ];
@@ -168,14 +168,6 @@ describe('workflow RPC dispatch', () => {
     await dispatch(allowAccess, service, 'create', { sessionId: 'parent', input: { script: 'return 1;' } }, signal, ownerPeer);
     expect(service.create).toHaveBeenCalledWith({ id: 'parent' }, { script: 'return 1;' }, signal, expect.objectContaining({ origin: 'ui', toolName: 'CreateWorkflow' }));
 
-    await dispatch(allowAccess, service, 'runSaved', { sessionId: 'parent', name: 'saved', scope: 'project', args: { x: 1 } }, signal, ownerPeer);
-    expect(service.create).toHaveBeenLastCalledWith(
-      { id: 'parent' },
-      { saved: { name: 'saved', scope: 'project', args: { x: 1 } } },
-      signal,
-      expect.objectContaining({ origin: 'ui' }),
-    );
-
     await dispatch(allowAccess, service, 'amend', { sessionId: 'parent', runId: 'run-1', input: { script: 'return 2;' } }, signal, ownerPeer);
     expect(service.amend).toHaveBeenCalledWith({ id: 'parent' }, { script: 'return 2;', run_id: 'run-1' }, signal, expect.objectContaining({ origin: 'ui', toolName: 'AmendWorkflow' }));
 
@@ -185,14 +177,6 @@ describe('workflow RPC dispatch', () => {
       { runId: 'run-1', holeId: 'hole#1', script: 'return 1;' },
       signal,
       expect.objectContaining({ origin: 'ui', toolName: 'FillWorkflowHole' }),
-    );
-
-    await dispatch(allowAccess, service, 'save', { sessionId: 'parent', name: 'saved', description: 'd', scope: 'project', script: 'return 1;' }, signal, ownerPeer);
-    expect(service.save).toHaveBeenCalledWith(
-      { id: 'parent' },
-      expect.objectContaining({ name: 'saved', scope: 'project' }),
-      signal,
-      expect.objectContaining({ origin: 'ui', toolName: 'SaveWorkflow' }),
     );
   });
 
@@ -270,7 +254,7 @@ describe('workflow RPC dispatch', () => {
 
   it('requires an answer-capable peer for every mutating endpoint', async () => {
     const signal = new AbortController().signal;
-    for (const endpoint of ['approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete', 'updateSettings', 'configureRun', 'configureActor']) {
+    for (const endpoint of ['approve', 'create', 'stop', 'resume', 'amend', 'fill', 'answer', 'updateSettings', 'configureRun', 'configureActor']) {
       const service = fakeService();
       const response = await dispatch(allowAccess, service, endpoint, { sessionId: 'parent' }, signal, {
         principal: { kind: 'owner' }, interactions: 'none',

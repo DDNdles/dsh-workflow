@@ -37,12 +37,11 @@ export const Config = Schema.object({ dataDir: Schema.string().default('') });
 const COMPACTION_EVENTS = new Set(['compaction/start', 'compaction/end', 'compaction/prune', 'compaction/summary']);
 
 const SOURCE_MESSAGES = {
-  createMissing: 'No workflow source arrived. Pass `script` for a one-off script written inline, `saved` to run a workflow saved in this project, or `path` for a script file on disk.',
-  createConflict: 'Provide exactly one workflow source: `script`, `saved` or `path`. Passing more than one is ambiguous.',
+  createMissing: 'No workflow source arrived. Pass `script` for a one-off script written inline, or `path` for a script file on disk.',
+  createConflict: 'Provide exactly one workflow source: `script` or `path`. Passing more than one is ambiguous.',
   amendConflict: 'Provide at most one revised script: `path` or `script`. Passing both is ambiguous; omit both to keep the predecessor\'s script.',
   fillConflict: 'Provide exactly one body source: `script` for the hole\'s statements written inline, or `path` for a file holding them.',
   evalConflict: 'Provide exactly one snippet source: `code` for the snippet inline, or `path` for a file holding it.',
-  saveConflict: 'Provide exactly one script source: `script` for the body inline, or `script_path` for the file holding it.',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,12 +53,9 @@ function validateToolInput(toolName: WorkflowToolName, args: unknown): void {
   const present = (fields: string[]) => fields.filter(field => input[field] !== undefined);
   switch (toolName) {
     case 'CreateWorkflow': {
-      const sources = present(['script', 'saved', 'path']);
+      const sources = present(['script', 'path']);
       if (sources.length === 0) throw new Error(SOURCE_MESSAGES.createMissing);
       if (sources.length > 1) throw new Error(SOURCE_MESSAGES.createConflict);
-      if (input.args !== undefined && input.path === undefined) {
-        throw new Error('`args` belongs to the `path` source; a saved workflow takes `saved.args` and an inline script declares no arguments.');
-      }
       return;
     }
     case 'AmendWorkflow':
@@ -72,9 +68,6 @@ function validateToolInput(toolName: WorkflowToolName, args: unknown): void {
       validateEvalInput(input);
       if (present(['code', 'path']).length !== 1) throw new Error(SOURCE_MESSAGES.evalConflict);
       return;
-    case 'SaveWorkflow':
-      if (present(['script', 'script_path']).length !== 1) throw new Error(SOURCE_MESSAGES.saveConflict);
-      return;
     default:
       return;
   }
@@ -85,7 +78,6 @@ function needsSkill(toolName: WorkflowToolName, args: unknown): boolean {
     case 'CreateWorkflow': return createWorkflowNeedsSkill(args);
     case 'AmendWorkflow': return amendWorkflowNeedsSkill(args);
     case 'FillWorkflowHole':
-    case 'SaveWorkflow':
     case 'EvalWorkflowSnippet':
       return true;
     default:
@@ -147,17 +139,6 @@ async function runTool(service: WorkflowHostService, toolName: WorkflowToolName,
       return service.resume(parent, String(args.run_id), exec.signal, options);
     case 'ResolveWorkflowQuestion':
       return service.answer(parent, String(args.question_id), String(args.answer));
-    case 'ListSavedWorkflows': {
-      const result = await service.saved.list(await service.cwd(parent));
-      // shadowed 是 UI 的遮蔽说明；工具投影只留 workflows/invalid。
-      if (isRecord(result) && 'shadowed' in result) {
-        const { shadowed: _shadowed, ...rest } = result;
-        return rest;
-      }
-      return result;
-    }
-    case 'SaveWorkflow':
-      return service.save(parent, args, exec.signal, options);
     case 'EvalWorkflowSnippet':
       // snippet 的第四参同样是调用身份：authorize 用 toolName/callId 登记 hostPending，
       // 没有它 dsh 的 approval/request 会退化成 `eval`，面板无法按 `EvalWorkflowSnippet:<callId>` 取回。

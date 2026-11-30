@@ -1,5 +1,4 @@
 import type { RunRecord } from '@zcode/dynamic-workflow';
-import type { SavedWorkflows, SavedWorkflowShadowing } from './saved.js';
 import type {
   SubagentPermissionMode,
   WorkflowApprovalMode,
@@ -29,29 +28,22 @@ export interface Diagnostic { code: number; line: number; column: number; messag
 
 export type RunStatusName = 'pending' | 'running' | 'completed' | 'errored' | 'stopped';
 export type RunStopReasonName = 'user' | 'model' | 'provider' | 'interrupted' | 'superseded';
-export type SavedScopeName = 'project' | 'global';
 export type ServiceOrigin = 'tool' | 'ui';
 
 export interface ServiceCallOptions {
   toolCallId?: string;
   toolName?: string;
   origin?: ServiceOrigin;
+  /** True when the user directly triggered the action in the UI (explicit user consent). */
+  userConfirmed?: boolean;
 }
 
 // ——————————————————————————————— 输入 ———————————————————————————————
 
-export interface CreateWorkflowSavedSource {
-  name: string;
-  args?: Record<string, unknown>;
-  scope?: SavedScopeName;
-}
-
 export interface CreateWorkflowInput {
   name?: string;
   script?: string;
-  saved?: CreateWorkflowSavedSource;
   path?: string;
-  args?: Record<string, unknown>;
   /** 运行时 clamp 到至少 1（没有上限）；缺席即默认并发。 */
   max_concurrency?: number;
   subagent_model?: string;
@@ -105,17 +97,6 @@ export interface EvalWorkflowSnippetInput {
   timeoutMs?: number;
 }
 
-export interface SaveWorkflowInput {
-  name: string;
-  description: string;
-  whenToUse?: string;
-  args?: Record<string, unknown>;
-  script?: string;
-  script_path?: string;
-  scope: SavedScopeName;
-  run_id?: string;
-}
-
 export interface ListWorkflowRunsInput {
   /** 运行时 clamp 到 1..50；默认 20。 */
   limit?: number;
@@ -149,17 +130,6 @@ export interface CreateWorkflowOutput {
   retuned?: { runId: string; maxConcurrency: number; previous: number; defaultConcurrency: number };
   /** FillWorkflowHole 补的是哪处留白。 */
   fill?: WorkflowFillOutput;
-}
-
-export interface SaveWorkflowOutput {
-  ok: boolean;
-  diagnostics: Diagnostic[];
-  response: string;
-  name: string;
-  scope: SavedScopeName;
-  /** 文件落点；未写成时是**本该**写到的位置。 */
-  path: string;
-  overwritten?: boolean;
 }
 
 export interface EvalWorkflowSnippetOutput {
@@ -236,19 +206,13 @@ export interface ApprovalView {
   defaultConcurrency: number;
   subagentModel?: string;
   modelBindings?: Record<string, string>;
-  /** Save 确认窗：这次要写的文件（未写成时是**本该**写到的位置）。 */
-  path?: string;
-  /** Save 确认窗：目标已存在，这次批准的是一次覆盖。 */
-  overwrite?: boolean;
-  /** Save 确认窗：另一档已有同名定义（遮蔽事实）；缺席 = 无同名。 */
-  shadowing?: SavedWorkflowShadowing;
   /**
    * 确认窗可调的两项设置：create/amend 是 `{subagent_model:true, concurrency_ceiling:默认并发}`，
-   * save/fill/eval 是 `{subagent_model:false}`（不是布尔 false——它是对象，带一个必填的布尔）。
+   * fill/eval 是 `{subagent_model:false}`（不是布尔 false——它是对象，带一个必填的布尔）。
    * `approve` 的 adjustment 只对 `operation==='create'|'amend'` 应用。
    */
   adjustable_settings: { subagent_model: boolean; concurrency_ceiling?: number };
-  /** `session` = 本会话内始终允许；`false` = 每次都问（Save）。 */
+  /** `session` = 本会话内始终允许；`false` = 每次都问。 */
   allowAlways: 'session' | false;
   /**
    * `true` = 这次审批由 dsh 自己的审批卡裁决（Desktop 的 ui-approval 在 waterfall 前面消费了
@@ -555,13 +519,11 @@ export const WORKFLOW_TOOL_OUTPUT_BUDGET = { default: 24_000, get: 400_000 } as 
  * 冻结：`dispatch.ts` 的 `WorkflowHostService` 继承它，`WorkflowService` 实现它。
  */
 export interface WorkflowServiceApi {
-  readonly saved: SavedWorkflows;
   setApprovalPort(port?: ApprovalPort): void;
   create(parent: unknown, input: CreateWorkflowInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<CreateWorkflowOutput>;
   amend(parent: unknown, input: AmendWorkflowInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<CreateWorkflowOutput>;
   fill(parent: unknown, input: FillWorkflowHoleInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<CreateWorkflowOutput>;
   snippet(parent: unknown, input: EvalWorkflowSnippetInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<EvalWorkflowSnippetOutput>;
-  save(parent: unknown, input: SaveWorkflowInput, signal: AbortSignal, opts?: ServiceCallOptions): Promise<SaveWorkflowOutput>;
   list(parent: unknown, input?: ListWorkflowRunsInput): Promise<ListWorkflowRunsOutput | UiListWorkflowRunsOutput>;
   toolSnapshot(parent: unknown, runId: string): Promise<GetWorkflowRunOutput>;
   uiSnapshot(parent: unknown, runId: string): Promise<UiSnapshot>;

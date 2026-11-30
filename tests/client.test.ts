@@ -17,7 +17,7 @@ import { WorkflowSettingsSection, WorkflowSettingsView } from '../src/client/set
 import { HoleList } from '../src/client/holes.js';
 import { QuestionList } from '../src/client/questions.js';
 import { ActorTranscript } from '../src/client/transcript.js';
-import { SavedDeleteConfirm, SavedInvalidList } from '../src/client/saved.js';
+import { WorkflowModelSelect, normalizeModelGroups } from '../src/client/model-select.js';
 import { activateTabKey, tabListTarget } from '../src/client/a11y.js';
 
 const contexts: Context[] = [];
@@ -51,8 +51,9 @@ function fixture(withTabs = true) {
   const tabs = { register: vi.fn(() => unregisterTab) };
   const unregisterLocale = vi.fn();
   const locale = { bind: () => (key: string) => key, register: vi.fn(() => unregisterLocale) };
+  const connectionCall = vi.fn(async () => ({ ok: true, value: null }));
   const services = {
-    connection: {}, locale, slots,
+    connection: { rpc: { call: connectionCall } }, locale, slots,
     sidebarRight: {}, uiWorkspace: {},
     ...(withTabs ? { sidebarRightTabs: tabs } : {}),
   };
@@ -60,7 +61,7 @@ function fixture(withTabs = true) {
     for (const [name, value] of Object.entries(services)) provider.reflect.provide(name, value);
   } });
   const fiber = ctx.plugin(client);
-  return { ctx, fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle };
+  return { ctx, fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle, connectionCall };
 }
 
 function fakeConnection(overrides: { list?: any; wait?: any } = {}) {
@@ -86,12 +87,15 @@ function fakeConnection(overrides: { list?: any; wait?: any } = {}) {
 
 describe('Harness client activation', () => {
   it('activates under the real Cordis service guard and disposes its UI', async () => {
-    const { fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle } = fixture();
+    const { fiber, tabs, locale, unregisterLocale, unregisterTab, registrations, appendStyle, removeStyle, connectionCall } = fixture();
     await vi.waitFor(() => expect(fiber.state).toBe(2));
+    // Without WorkflowCenter, the client must not register a panel subscriber that hijacks DSH native approval/request.
+    expect(connectionCall).not.toHaveBeenCalled();
     expect(tabs.register).toHaveBeenCalledOnce();
-    expect(registrations.size).toBe(8);
-    expect(registrations.has('main:dsh-workflow')).toBe(true);
-    expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(true);
+    expect(registrations.size).toBe(7);
+    expect(registrations.has('main:dsh-workflow')).toBe(false);
+    expect(registrations.has('sidebar.panellist:dsh-workflow')).toBe(false);
+    expect(registrations.has('conversation.input.dock:dsh-workflow-dock')).toBe(true);
     expect(registrations.has('conversation.chat.turnTail:dsh-workflow-active-runs')).toBe(true);
     const turnTailDef = registrations.get('conversation.chat.turnTail:dsh-workflow-active-runs')?.definition;
     expect(Object.hasOwn(turnTailDef?.inject?.() ?? {}, 'sessionId')).toBe(false);
@@ -490,33 +494,6 @@ describe('ApprovalCard adjustable settings', () => {
     expect(fixed).toContain('approval-concurrency-readonly');
   });
 
-  it('shows the save target, overwrite and both official shadowing enum values on a Save approval', () => {
-    const base = {
-      id: 's1', operation: 'save', name: 'Save', script: 'return 1;', graph,
-      holes: [], maxConcurrency: 1, defaultConcurrency: 1,
-      adjustable_settings: { subagent_model: false }, allowAlways: false,
-      path: 'C:/project/.dsh/workflows/review.dwf.ts', overwrite: true,
-    };
-    const projectSave = render({ ...base, shadowing: 'hides_global' });
-    expect(projectSave).toContain('data-testid="approval-save-target"');
-    expect(projectSave).toContain('C:/project/.dsh/workflows/review.dwf.ts');
-    expect(projectSave).toContain('data-testid="approval-save-overwrite"');
-    expect(projectSave).toContain('approval.save.overwrite');
-    expect(projectSave).toContain('data-testid="approval-save-shadowing"');
-    expect(projectSave).toContain('data-shadowing="hides_global"');
-    expect(projectSave).toContain('approval.save.hidesGlobal');
-    expect(projectSave).not.toContain('approval.save.hiddenByProject');
-
-    const globalSave = render({ ...base, id: 's2', shadowing: 'hidden_by_project' });
-    expect(globalSave).toContain('data-shadowing="hidden_by_project"');
-    expect(globalSave).toContain('approval.save.hiddenByProject');
-    expect(globalSave).not.toContain('approval.save.hidesGlobal');
-
-    // 旧的对象形状不再是合法载荷：不渲染遮蔽提示（fail closed）。
-    const legacyObject = render({ ...base, id: 's3', shadowing: { name: 'review', scope: 'global' } });
-    expect(legacyObject).not.toContain('data-testid="approval-save-shadowing"');
-  });
-
   it('sends an adjustment only for adjustable fields that changed', () => {
     const create = {
       maxConcurrency: 2, defaultConcurrency: 2, subagentModel: 'provider/one',
@@ -527,11 +504,11 @@ describe('ApprovalCard adjustable settings', () => {
       subagent_model: 'provider/two',
     });
     expect(approvalAdjustment(create, { concurrency: 2, model: 'provider/one' })).toBeUndefined();
-    const save = {
+    const evalApproval = {
       maxConcurrency: 2, defaultConcurrency: 2,
       adjustable_settings: { subagent_model: false },
     };
-    expect(approvalAdjustment(save, { concurrency: 9, model: 'provider/two' })).toBeUndefined();
+    expect(approvalAdjustment(evalApproval, { concurrency: 9, model: 'provider/two' })).toBeUndefined();
   });
 });
 
@@ -921,32 +898,113 @@ describe('run detail', () => {
   });
 });
 
-describe('saved panel pieces', () => {
+describe('tab title, model select, and dock UX fixes', () => {
   const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key);
 
-  it('lists unreadable definitions with path and reason instead of clickable rows', () => {
-    const html = renderToStaticMarkup(React.createElement(SavedInvalidList, {
-      invalid: [{ name: 'broken', scope: 'project', path: '/p/.dsh/workflows/broken.dwf.ts', reason: 'Missing workflow metadata block', invalid: true }],
+  it('renders a clean tab title without hex runId suffixes', async () => {
+    const { fiber, registrations } = fixture();
+    await vi.waitFor(() => expect(fiber.state).toBe(2));
+    const TabTitle = registrations.get('sidebar.right.pane.tab.title:dsh-workflow-run')?.component;
+    expect(TabTitle).toBeTypeOf('function');
+
+    const fallbackHtml = renderToStaticMarkup(React.createElement(TabTitle, {
+      useTabInfo: () => ({ tab: { navigation: { params: { sessionId: 's1', runId: 'dwfrun-edb6a8ff1122' } } } }),
       t,
     }));
-    expect(html).toContain('saved.invalidCount');
-    expect(html).toContain('/p/.dsh/workflows/broken.dwf.ts');
-    expect(html).toContain('Missing workflow metadata block');
+    expect(fallbackHtml).toContain('run.title');
+    expect(fallbackHtml).not.toContain('edb6a8');
+
+    const namedHtml = renderToStaticMarkup(React.createElement(TabTitle, {
+      useTabInfo: () => ({ tab: { navigation: { params: { sessionId: 's1', runId: 'dwfrun-edb6a8ff1122', runName: 'USTC 检索审计' } } } }),
+      t,
+    }));
+    expect(namedHtml).toContain('USTC 检索审计');
+    expect(namedHtml).not.toContain('edb6a8');
   });
 
-  it('confirms deletion inline with the file path', () => {
-    const html = renderToStaticMarkup(React.createElement(SavedDeleteConfirm, {
-      target: { name: 'review', scope: 'project', path: '/p/.dsh/workflows/review.dwf.ts' },
-      busy: false,
-      disabled: false,
-      t,
-      onConfirm: () => {},
-      onCancel: () => {},
+  it('renders WorkflowModelSelect with provider groups and reasoning effort selector', () => {
+    const groups = normalizeModelGroups([
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        models: [
+          {
+            id: 'deepseek-reasoner',
+            name: 'DeepSeek Reasoner',
+            reasoning: {
+              defaultEffort: 'high',
+              efforts: [
+                { id: 'medium', name: 'Medium' },
+                { id: 'high', name: 'High' },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+    expect(groups).toHaveLength(1);
+    const html = renderToStaticMarkup(React.createElement(WorkflowModelSelect, {
+      ariaLabel: 'Subagent model',
+      value: 'deepseek/deepseek-reasoner$high',
+      groups,
+      inheritLabel: 'Follow session',
+      onChange: () => {},
+      testId: 'test-model-select',
     }));
-    expect(html).toContain('data-testid="saved-delete-confirm"');
-    expect(html).toContain('/p/.dsh/workflows/review.dwf.ts');
-    expect(html).toContain('saved.deleteConfirmTitle');
-    expect(html).toContain('saved.cancel');
+    expect(html).toContain('data-testid="test-model-select"');
+    expect(html).toContain('DeepSeek Reasoner');
+    expect(html).toContain('class="dwf-model-effort"');
+    expect(html).toContain('High');
+  });
+
+  it('selects live runs first and latest recent terminal run for the composer dock', () => {
+    const picked = client.selectDockRuns([
+      { runId: 'old-done', status: 'completed', updatedAt: 10 },
+      { runId: 'live-1', status: 'running', updatedAt: 20 },
+      { runId: 'newer-done', status: 'completed', updatedAt: 30 },
+    ]);
+    expect(picked.map((r: any) => r.runId)).toEqual(['live-1']);
+
+    const terminalPicked = client.selectDockRuns([
+      { runId: 'old-done', status: 'completed', updatedAt: 10 },
+      { runId: 'newer-done', status: 'completed', updatedAt: 30 },
+    ]);
+    expect(terminalPicked.map((r: any) => r.runId)).toEqual(['newer-done']);
+  });
+
+  it('routes actor conversation opening through dsh-readonly-chat bridge when present and falls back to subagentchat', () => {
+    const bridgeCalls: any[] = [];
+    const resourceCalls: any[] = [];
+    const mockCtx = {
+      sidebarRight: {
+        openResource: (address: string, options: any) => resourceCalls.push({ address, options }),
+      },
+    };
+    const prev = (globalThis as any).__DSH_READONLY_CHAT__;
+    try {
+      (globalThis as any).__DSH_READONLY_CHAT__ = {
+        openSession: (opts: any) => bridgeCalls.push(opts),
+      };
+      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
+      expect(bridgeCalls).toEqual([{
+        sessionId: 'dwfa-1',
+        parentSessionId: 'parent-1',
+        title: '搜索员·校史沿革',
+        mode: 'unknown',
+        preferNewPane: false,
+      }]);
+      expect(resourceCalls).toHaveLength(0);
+
+      delete (globalThis as any).__DSH_READONLY_CHAT__;
+      client.openActorConversationTab(mockCtx, 'parent-1', 'dwfa-1', '搜索员·校史沿革');
+      expect(resourceCalls).toEqual([{
+        address: 'dsh-resource://subagentchat/session/dwfa-1?parent=parent-1&mode=unknown',
+        options: { kind: 'subagentchat', preferNewPane: false },
+      }]);
+    } finally {
+      if (prev === undefined) delete (globalThis as any).__DSH_READONLY_CHAT__;
+      else (globalThis as any).__DSH_READONLY_CHAT__ = prev;
+    }
   });
 });
 
@@ -1017,6 +1075,8 @@ describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
     }));
     expect(html).toContain('data-testid="workflow-timeline"');
     expect(html).toContain('data-testid="workflow-timeline-station"');
+    expect(html).toContain('dwf-tl-lamp-svg');
+    expect(html).not.toContain('dwf-tl-head-rounds');
     expect(html).toContain('Parallel Build');
     expect(html).toContain('data-lane="workspace"');
     expect(html).toContain('Builder 1');
@@ -1082,7 +1142,12 @@ describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
     expect(spineHtml).toContain('data-testid="workflow-run-phase-list"');
     expect(spineHtml).toContain('Audit Gap');
     expect(spineHtml).toContain('Implement All');
-    expect(spineHtml).toContain('data-testid="workflow-roster-meter"');
+    expect(spineHtml).toContain('dwf-spine-lamp-svg');
+    expect(spineHtml).toContain('class="dwf-spine-meta"');
+    expect(spineHtml).toContain('class="dwf-spine-faces-slot"');
+    expect(spineHtml).not.toContain('dwf-spine-rounds');
+    expect(spineHtml).not.toContain('data-testid="workflow-roster-meter"');
+    expect(spineHtml).toContain('+5');
     expect(spineHtml).toContain(DEEPSEEK_WHALE_PATH);
 
     const detailHtml = renderToStaticMarkup(React.createElement(RunDetail, {
@@ -1092,7 +1157,7 @@ describe('DeepSeek whale role avatars and ZCode timeline/spine views', () => {
       rpc: async () => ({}),
     }));
     expect(detailHtml).toContain('data-testid="workflow-run-header"');
-    expect(detailHtml).toContain('data-testid="workflow-run-save-btn"');
+    expect(detailHtml).not.toContain('data-testid="workflow-run-save-btn"');
     expect(detailHtml).toContain('data-testid="workflow-run-stop"');
     expect(detailHtml).toContain('run.summary.subagentModel');
     expect(detailHtml).toContain('run.resultCompletedHint');

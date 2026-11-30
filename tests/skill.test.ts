@@ -31,7 +31,6 @@ describe('packaged workflow skill', () => {
     expect(body).not.toContain('.zcode/workflow-drafts');
     expect(body).not.toContain('.zcode/workflows');
     expect(body).toContain('.dsh/workflow-drafts');
-    expect(body).toContain('.dsh/workflows');
     // 上游正文自带一份 facade；注册正文不得再追加第二份。
     expect(body.split('<!-- facade-dts:start -->')).toHaveLength(2);
     expect(body).not.toContain('## DSH host facade');

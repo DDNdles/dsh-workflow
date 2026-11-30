@@ -7,7 +7,7 @@
 /** 教模型写工作流的技能名（SKILL.md 的 name 与工具描述都引用它）。 */
 export const DYNAMIC_WORKFLOW_SKILL_NAME = 'dynamic-workflows';
 
-/** 模型面固定为 10 个工具；StopWorkflowRun/GetWorkflowRunRoster 只是 UI RPC。 */
+/** 模型面固定为 8 个工具（工作流为临时会话态，不提供保存工具）；StopWorkflowRun/GetWorkflowRunRoster 只是 UI RPC。 */
 export const WORKFLOW_TOOL_NAMES = [
   'CreateWorkflow',
   'AmendWorkflow',
@@ -16,8 +16,6 @@ export const WORKFLOW_TOOL_NAMES = [
   'ListWorkflowRuns',
   'ResumeWorkflowRun',
   'ResolveWorkflowQuestion',
-  'ListSavedWorkflows',
-  'SaveWorkflow',
   'EvalWorkflowSnippet',
 ] as const;
 
@@ -39,8 +37,6 @@ export const WORKFLOW_TOOL_BUDGETS: Record<WorkflowToolName, number> = {
   ListWorkflowRuns: WORKFLOW_MODEL_BUDGET_BYTES,
   ResumeWorkflowRun: WORKFLOW_MODEL_BUDGET_BYTES,
   ResolveWorkflowQuestion: WORKFLOW_MODEL_BUDGET_BYTES,
-  ListSavedWorkflows: WORKFLOW_MODEL_BUDGET_BYTES,
-  SaveWorkflow: WORKFLOW_MODEL_BUDGET_BYTES,
   EvalWorkflowSnippet: WORKFLOW_MODEL_BUDGET_BYTES,
 };
 
@@ -55,23 +51,6 @@ const diagnostic = {
     column: { type: 'integer' },
     message: { type: 'string' },
   },
-};
-
-const scope = {
-  type: 'string',
-  enum: ['project', 'global'],
-  description: '"project" when the script depends on this repository; "global" when it depends on nothing in it.',
-};
-
-const savedSource = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    name: { type: 'string', description: 'Name of a saved workflow (see ListSavedWorkflows).' },
-    args: { type: 'object', additionalProperties: true, description: 'Values for the arguments the saved workflow declares.' },
-    scope: { ...scope, description: 'Which archive to take it from; omit for the normal lookup order.' },
-  },
-  required: ['name'],
 };
 
 const retuned = {
@@ -131,11 +110,9 @@ export const CREATE_WORKFLOW_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    name: { type: 'string', description: 'Short run label in the user\'s language. Always pass it for an inline script; defaults to the saved workflow\'s name.' },
-    script: { type: 'string', description: 'The whole workflow script, inline. Exactly one of `script`, `saved` and `path`.' },
-    saved: savedSource,
-    path: { type: 'string', description: 'A script file on disk, usually the file a previous result named. Exactly one of `script`, `saved` and `path`.' },
-    args: { type: 'object', additionalProperties: true, description: 'Values for the arguments a `path` file declares. Only with `path`.' },
+    name: { type: 'string', description: 'Short run label in the user\'s language. Always pass it for an inline script.' },
+    script: { type: 'string', description: 'The whole workflow script, inline. Exactly one of `script` and `path`.' },
+    path: { type: 'string', description: 'A script file on disk, usually the file a previous result named. Exactly one of `script` and `path`.' },
     max_concurrency: { type: 'integer', description: 'Subagents working at once, above or below the default. Only when the user asks for more or less parallelism.' },
     subagent_model: { type: 'string', description: 'Model for the subagents (`providerId/modelId` or a model id). Only when the user asks.' },
   },
@@ -509,80 +486,6 @@ export const RESOLVE_WORKFLOW_QUESTION_OUTPUT_SCHEMA = {
   },
 };
 
-const savedWorkflowEntry = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['name', 'description', 'scope', 'path'],
-  properties: {
-    name: { type: 'string' },
-    description: { type: 'string' },
-    whenToUse: { type: 'string' },
-    args: { type: 'object', additionalProperties: true },
-    scope,
-    path: { type: 'string' },
-  },
-};
-
-export const LIST_SAVED_WORKFLOWS_PARAMETERS = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {},
-};
-
-export const LIST_SAVED_WORKFLOWS_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['workflows'],
-  properties: {
-    workflows: { type: 'array', items: savedWorkflowEntry },
-    invalid: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['path', 'reason'],
-        properties: {
-          path: { type: 'string' },
-          reason: { type: 'string' },
-        },
-      },
-    },
-    truncated: { type: 'boolean' },
-  },
-};
-
-export const SAVE_WORKFLOW_PARAMETERS = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['name', 'description', 'scope'],
-  properties: {
-    name: { type: 'string', description: 'File-safe identifier: letters, digits, dot, dash and underscore.' },
-    description: { type: 'string', description: 'One line saying what the workflow does.' },
-    whenToUse: { type: 'string', description: 'When this workflow is the right answer.' },
-    args: { type: 'object', additionalProperties: true, description: 'Argument declarations the script reads off `args`.' },
-    script: { type: 'string', description: 'The script body, inline, without a metadata block. This OR `script_path`, never both.' },
-    script_path: { type: 'string', description: 'A file holding the script body, usually a draft a result named. This OR `script`, never both.' },
-    scope,
-    run_id: { type: 'string', description: 'Provenance only: the id of the run this workflow was distilled from.' },
-  },
-};
-
-export const SAVE_WORKFLOW_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['diagnostics', 'ok', 'response', 'name', 'scope', 'path'],
-  properties: {
-    diagnostics: { type: 'array', items: diagnostic },
-    ok: { type: 'boolean' },
-    response: { type: 'string' },
-    name: { type: 'string' },
-    scope,
-    path: { type: 'string' },
-    overwritten: { type: 'boolean' },
-    truncated: { type: 'boolean' },
-  },
-};
-
 export const EVAL_WORKFLOW_SNIPPET_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
@@ -615,8 +518,6 @@ export const WORKFLOW_TOOL_PARAMETERS: Record<WorkflowToolName, Record<string, u
   ListWorkflowRuns: LIST_WORKFLOW_RUNS_PARAMETERS,
   ResumeWorkflowRun: RESUME_WORKFLOW_RUN_PARAMETERS,
   ResolveWorkflowQuestion: RESOLVE_WORKFLOW_QUESTION_PARAMETERS,
-  ListSavedWorkflows: LIST_SAVED_WORKFLOWS_PARAMETERS,
-  SaveWorkflow: SAVE_WORKFLOW_PARAMETERS,
   EvalWorkflowSnippet: EVAL_WORKFLOW_SNIPPET_PARAMETERS,
 };
 
@@ -628,8 +529,6 @@ export const WORKFLOW_TOOL_OUTPUT_SCHEMAS: Record<WorkflowToolName, Record<strin
   ListWorkflowRuns: LIST_WORKFLOW_RUNS_OUTPUT_SCHEMA,
   ResumeWorkflowRun: RESUME_WORKFLOW_RUN_OUTPUT_SCHEMA,
   ResolveWorkflowQuestion: RESOLVE_WORKFLOW_QUESTION_OUTPUT_SCHEMA,
-  ListSavedWorkflows: LIST_SAVED_WORKFLOWS_OUTPUT_SCHEMA,
-  SaveWorkflow: SAVE_WORKFLOW_OUTPUT_SCHEMA,
   EvalWorkflowSnippet: EVAL_WORKFLOW_SNIPPET_OUTPUT_SCHEMA,
 };
 
@@ -641,7 +540,7 @@ export const WORKFLOW_TOOL_DESCRIPTIONS: Record<WorkflowToolName, string> = {
     '',
     'When to use:',
     '- The user explicitly asks for a workflow — "use a workflow", "with a workflow", "使用 workflow", "用工作流", or any phrasing that names workflow/工作流 as the means: this tool is mandatory.',
-    '- Pass exactly one source: `script` (a one-off script written inline; it is saved to a draft file the result names — revise that file and resubmit with `path`), `saved` (a workflow saved in this project or globally), or `path` (a script file on disk).',
+    '- Pass exactly one source: `script` (a one-off script written inline; it is saved to a draft file the result names — revise that file and resubmit with `path`) or `path` (a script file on disk).',
     '',
     'Do not use:',
     '- Do not start a workflow when the user did not name one: delegate with the Agent tool or do the work yourself.',
@@ -702,7 +601,6 @@ export const WORKFLOW_TOOL_DESCRIPTIONS: Record<WorkflowToolName, string> = {
     '- Pass `statuses: ["running", "pending"]` to see only what is still in flight.',
     '',
     'Do not use:',
-    '- Do not use it as the list of saved workflow definitions — use ListSavedWorkflows.',
     '- Do not pass a cwd: the project scope always comes from the session.',
     '',
     SKILL_LINE,
@@ -730,33 +628,6 @@ export const WORKFLOW_TOOL_DESCRIPTIONS: Record<WorkflowToolName, string> = {
     'Do not use:',
     '- Do not answer a qid that is no longer waiting; read GetWorkflowRun again first.',
     '- Do not use a workflow-hole fill or an amend as the answer channel — this tool answers the question.',
-    '',
-    SKILL_LINE,
-  ].join('\n'),
-
-  ListSavedWorkflows: [
-    'List the workflow definitions saved for this project and globally. Each row carries the metadata and the file path; unreadable files are reported separately instead of failing the whole list.',
-    '',
-    'When to use:',
-    '- Before writing a workflow from scratch, and before running one by name with CreateWorkflow\'s `saved` source.',
-    '',
-    'Do not use:',
-    '- Do not use it to inspect run history — use ListWorkflowRuns.',
-    '- Do not expect script bodies: listing returns metadata only.',
-    '',
-    SKILL_LINE,
-  ].join('\n'),
-
-  SaveWorkflow: [
-    'Save a typechecked workflow definition under this project or globally, so it can be run later by name. The user reviews the destination before it is written.',
-    '',
-    'When to use:',
-    '- The user asks to save, name or reuse a workflow; pass the body inline with `script` or a draft file with `script_path`, never both.',
-    '- `scope` is required: "project" when the script depends on this repository, "global" when it depends on nothing in it.',
-    '',
-    'Do not use:',
-    '- Do not pass a body that already starts with a `/* zcode-workflow` metadata block: the block is written for you.',
-    '- Do not use SaveWorkflow to run a workflow — use CreateWorkflow.',
     '',
     SKILL_LINE,
   ].join('\n'),
@@ -840,10 +711,9 @@ export function applyToolBudget(toolName: WorkflowToolName, value: unknown): unk
   return Buffer.byteLength(text, 'utf8') > WORKFLOW_TOOL_BUDGETS[toolName] ? { ...value, truncated: true } : value;
 }
 
-/** Create 的技能门例外：只按名字运行一个保存的 workflow 不是写脚本。 */
-export function createWorkflowNeedsSkill(input: unknown): boolean {
-  if (!isRecord(input)) return true;
-  return !(input.saved !== undefined && input.script === undefined && input.path === undefined);
+/** CreateWorkflow 总是需要加载 dynamic-workflows 技能。 */
+export function createWorkflowNeedsSkill(_input: unknown): boolean {
+  return true;
 }
 
 /** Amend 的技能门例外：`script` 与 `path` 都不带是只改设定，沿用前驱脚本。 */
@@ -858,12 +728,6 @@ export function amendWorkflowNeedsSkill(input: unknown): boolean {
 
 type TypeEquals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type AssertTrue<T extends true> = T;
-
-/** SaveWorkflow 的入参就是官方八个字段。 */
-type SaveParametersStayComplete = AssertTrue<TypeEquals<
-  keyof typeof SAVE_WORKFLOW_PARAMETERS.properties,
-  'name' | 'description' | 'whenToUse' | 'args' | 'script' | 'script_path' | 'scope' | 'run_id'
->>;
 
 /** FillWorkflowHole 只认 run_id/hole_id/script/path（hole_id 是站点 id）。 */
 type FillParametersStayNarrow = AssertTrue<TypeEquals<

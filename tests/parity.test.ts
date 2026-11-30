@@ -6,7 +6,6 @@ import {
   AMEND_WORKFLOW_PARAMETERS,
   FILL_WORKFLOW_HOLE_PARAMETERS,
   EVAL_WORKFLOW_SNIPPET_PARAMETERS,
-  SAVE_WORKFLOW_PARAMETERS,
   WORKFLOW_TOOL_BUDGETS,
   WORKFLOW_TOOL_NAMES,
   WORKFLOW_TOOL_OUTPUT_SCHEMAS,
@@ -47,16 +46,16 @@ type Json = Record<string, unknown>;
 
 /** UI RPC 的命名端点（`call` 是兼容包装，不在契约列表里）。 */
 const RPC_ENDPOINTS = [
-  'list', 'get', 'wait', 'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill',
-  'answer', 'saved', 'savedGet', 'save', 'delete', 'models', 'artifact', 'transcript', 'reports',
+  'list', 'get', 'wait', 'approve', 'create', 'stop', 'resume', 'amend', 'fill',
+  'answer', 'models', 'artifact', 'transcript', 'reports',
   'approvalPreview', 'subscribe', 'unsubscribe', 'settings', 'updateSettings', 'configureRun', 'configureActor',
 ] as const;
 
-/** ApprovalView 的字段全集（含 Save 的 path/overwrite/shadowing）。 */
+/** ApprovalView 的字段全集。 */
 const APPROVAL_FIELDS = [
   'id', 'createdAt', 'operation', 'name', 'script', 'graph', 'run', 'holes',
   'maxConcurrency', 'defaultConcurrency', 'subagentModel', 'modelBindings',
-  'path', 'overwrite', 'shadowing', 'adjustable_settings', 'allowAlways',
+  'adjustable_settings', 'allowAlways',
 ];
 
 /** UiSnapshot 在工具投影之外增加的 UI-only 字段。 */
@@ -81,6 +80,7 @@ async function updateSnapshot(): Promise<void> {
   }
   const next = {
     ...current,
+    tools: [...WORKFLOW_TOOL_NAMES],
     approvalFields: APPROVAL_FIELDS,
     uiSnapshotFields: UI_SNAPSHOT_FIELDS,
     holeFields: HOLE_FIELDS,
@@ -117,13 +117,15 @@ function flattenKeys(value: unknown, prefix = ''): string[] {
 }
 
 describe('model-facing tool contract parity', () => {
-  it('exposes exactly the ten official workflow tools', () => {
+  it('exposes the eight ephemeral workflow tools without save/saved tools', () => {
     expect([...WORKFLOW_TOOL_NAMES].sort()).toEqual([
       'AmendWorkflow', 'CreateWorkflow', 'EvalWorkflowSnippet', 'FillWorkflowHole', 'GetWorkflowRun',
-      'ListSavedWorkflows', 'ListWorkflowRuns', 'ResolveWorkflowQuestion', 'ResumeWorkflowRun', 'SaveWorkflow',
+      'ListWorkflowRuns', 'ResolveWorkflowQuestion', 'ResumeWorkflowRun',
     ]);
     expect(Object.keys(WORKFLOW_TOOL_PARAMETERS).sort()).toEqual([...WORKFLOW_TOOL_NAMES].sort());
     expect(Object.keys(WORKFLOW_TOOL_OUTPUT_SCHEMAS).sort()).toEqual([...WORKFLOW_TOOL_NAMES].sort());
+    expect(WORKFLOW_TOOL_NAMES).not.toContain('SaveWorkflow' as never);
+    expect(WORKFLOW_TOOL_NAMES).not.toContain('ListSavedWorkflows' as never);
     // StopWorkflowRun / GetWorkflowRunRoster 只保留为 UI RPC，不在模型面。
     expect(WORKFLOW_TOOL_NAMES).not.toContain('StopWorkflowRun' as never);
     expect(WORKFLOW_TOOL_NAMES).not.toContain('GetWorkflowRunRoster' as never);
@@ -165,30 +167,12 @@ describe('model-facing tool contract parity', () => {
     expect(outputProperties.diagnostics).toMatchObject({ type: 'array' });
   });
 
-  it('keeps Save on script|script_path with a required scope and no model overwrite knob', () => {
-    const properties = propertiesOf(SAVE_WORKFLOW_PARAMETERS, 'Save');
-    expect(Object.keys(properties).sort()).toEqual([
-      'args', 'description', 'name', 'run_id', 'scope', 'script', 'script_path', 'whenToUse',
-    ]);
-    expect(requiredOf(SAVE_WORKFLOW_PARAMETERS, 'Save').sort()).toEqual(['description', 'name', 'scope']);
-    expect(properties).not.toHaveProperty('overwrite');
-    expect(properties.scope).toMatchObject({ type: 'string', enum: ['project', 'global'] });
-    const output = propertiesOf(WORKFLOW_TOOL_OUTPUT_SCHEMAS.SaveWorkflow, 'Save output');
-    expect(Object.keys(output).sort()).toEqual([
-      'diagnostics', 'name', 'ok', 'overwritten', 'path', 'response', 'scope', 'truncated',
-    ]);
-    expect(requiredOf(WORKFLOW_TOOL_OUTPUT_SCHEMAS.SaveWorkflow, 'Save output').sort()).toEqual([
-      'diagnostics', 'name', 'ok', 'path', 'response', 'scope',
-    ]);
-  });
-
-  it('keeps Create on exactly one of script|saved|path and Amend on script|path', () => {
+  it('keeps Create on exactly one of script|path and Amend on script|path', () => {
     const create = propertiesOf(CREATE_WORKFLOW_PARAMETERS, 'Create');
     expect(Object.keys(create).sort()).toEqual([
-      'args', 'max_concurrency', 'name', 'path', 'saved', 'script', 'subagent_model',
+      'max_concurrency', 'name', 'path', 'script', 'subagent_model',
     ]);
     expect(requiredOf(CREATE_WORKFLOW_PARAMETERS, 'Create')).toEqual([]);
-    expect(propertiesOf(create.saved, 'Create saved').name).toMatchObject({ type: 'string' });
     const amend = propertiesOf(AMEND_WORKFLOW_PARAMETERS, 'Amend');
     expect(Object.keys(amend).sort()).toEqual([
       'max_concurrency', 'name', 'path', 'run_id', 'script', 'subagent_model',
@@ -256,7 +240,6 @@ describe('skill projection parity', () => {
     const transformed = transformSkillBody(parsed.body);
     expect(transformed).not.toContain('.zcode/');
     expect(transformed).toContain('.dsh/workflow-drafts');
-    expect(transformed).toContain('.dsh/workflows');
     expect(transformed.split(FACADE_START_MARKER).length - 1).toBe(1);
     // when_to_use 是上游 frontmatter 的键名（SKILL.md:4），必须保留给技能注册与工具描述；
     // 它在正文之外，注册时由 index.ts 以 `## When to use` 段前置，不在 transformSkillBody 里。
@@ -266,7 +249,8 @@ describe('skill projection parity', () => {
 
   it('only appends a facade when the body does not already carry one', () => {
     const withMarker = `# body\n${FACADE_START_MARKER}\n...\n`;
-    expect(transformSkillBody(withMarker)).toBe(withMarker);
+    expect(transformSkillBody(withMarker)).toContain(FACADE_START_MARKER);
+    expect(transformSkillBody(withMarker)).not.toContain('DSH host facade');
     const bare = '# body\n';
     const projected = transformSkillBody(bare);
     expect(projected.split(FACADE_START_MARKER).length - 1).toBe(0);
@@ -327,27 +311,20 @@ describe('default concurrency and output budgets', () => {
 // ————————————————————————— 审批 / UI snapshot / 枚举的契约冻结 —————————————————————————
 
 describe('approval and UI projection parity', () => {
-  it('freezes the ApprovalView fields, including the Save payload', () => {
+  it('freezes the ApprovalView fields', () => {
     expectTypeOf<ApprovalView>().toHaveProperty('operation');
     expectTypeOf<ApprovalView>().toHaveProperty('allowAlways');
     expectTypeOf<ApprovalView>().toHaveProperty('adjustable_settings');
-    expectTypeOf<ApprovalView>().toHaveProperty('path');
-    expectTypeOf<ApprovalView>().toHaveProperty('overwrite');
-    expectTypeOf<ApprovalView>().toHaveProperty('shadowing');
     expectTypeOf<ApprovalView['allowAlways']>().toEqualTypeOf<'session' | false>();
     expectTypeOf<ApprovalView['adjustable_settings']>().toEqualTypeOf<{
       subagent_model: boolean;
       concurrency_ceiling?: number;
     }>();
-    expectTypeOf<ApprovalView['path']>().toEqualTypeOf<string | undefined>();
-    expectTypeOf<ApprovalView['overwrite']>().toEqualTypeOf<boolean | undefined>();
-    // 官方的 `shadowing` 是枚举，不是对象：`hides_global` / `hidden_by_project`。
-    expectTypeOf<ApprovalView['shadowing']>().toEqualTypeOf<'hides_global' | 'hidden_by_project' | undefined>();
 
     const sample: ApprovalView = {
       id: 'dwfapproval-1',
       createdAt: 1,
-      operation: 'save',
+      operation: 'create',
       name: 'review',
       script: 'return 1;',
       graph: { phases: [] },
@@ -357,14 +334,11 @@ describe('approval and UI projection parity', () => {
       defaultConcurrency: 4,
       subagentModel: 'test/model',
       modelBindings: { '@default': 'test/model' },
-      path: '.dsh/workflows/review.dwf.ts',
-      overwrite: false,
-      shadowing: 'hides_global',
-      adjustable_settings: { subagent_model: false },
-      allowAlways: false,
+      adjustable_settings: { subagent_model: true, concurrency_ceiling: 4 },
+      allowAlways: 'session',
     };
     expect(Object.keys(sample).sort()).toEqual([...APPROVAL_FIELDS].sort());
-    expect(sample.adjustable_settings).toEqual({ subagent_model: false });
+    expect(sample.adjustable_settings).toEqual({ subagent_model: true, concurrency_ceiling: 4 });
   });
 
   it('keeps UiSnapshot holes UI-only and the tool Get strict', () => {
@@ -398,7 +372,6 @@ describe('approval and UI projection parity', () => {
     expectTypeOf<Parameters<WorkflowServiceApi['fill']>[3]>().toEqualTypeOf<ServiceCallOptions | undefined>();
     expectTypeOf<Parameters<WorkflowServiceApi['create']>[3]>().toEqualTypeOf<ServiceCallOptions | undefined>();
     expectTypeOf<Parameters<WorkflowServiceApi['amend']>[3]>().toEqualTypeOf<ServiceCallOptions | undefined>();
-    expectTypeOf<Parameters<WorkflowServiceApi['save']>[3]>().toEqualTypeOf<ServiceCallOptions | undefined>();
     expectTypeOf<Parameters<WorkflowServiceApi['resume']>[3]>().toEqualTypeOf<ServiceCallOptions | undefined>();
   });
 

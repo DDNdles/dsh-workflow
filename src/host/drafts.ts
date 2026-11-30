@@ -1,10 +1,34 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { SAVED_WORKFLOW_SENTINEL, parseDefinition, assertContained, assertDirectoryWithin, type SavedMeta } from './saved.js';
+
+/** `target` 是否落在 `root` 内（含 `root` 自身）。两侧都应已 realpath。 */
+export function isPathInside(root: string, target: string): boolean {
+  const relation = path.relative(root, target);
+  return relation === '' || (relation !== '..' && !relation.startsWith(`..${path.sep}`) && !path.isAbsolute(relation));
+}
+
+/** realpath 复核：符号链接指向工作区外的文件不读也不写。 */
+export function assertContained(root: string, target: string): void {
+  if (!isPathInside(root, target)) throw new Error('Workflow file path escapes its workspace directory');
+}
+
+/** mkdir 之前先确认最近的已存在祖先解析后仍在根内。 */
+export async function assertDirectoryWithin(root: string, directory: string): Promise<void> {
+  let probe = directory;
+  for (;;) {
+    try { assertContained(root, await fs.realpath(probe)); return; }
+    catch (error: any) {
+      if (error?.code !== 'ENOENT') throw error;
+      const parent = path.dirname(probe);
+      if (parent === probe) throw error;
+      probe = parent;
+    }
+  }
+}
 
 /**
- * 草稿目录：项目工作区之下，与 `.dsh/workflows`（保存的定义）平级。
+ * 草稿目录：项目工作区之下。
  * 目录自带一份 `.gitignore: *`——草稿是会话的便利，不是要被提交的源码。
  */
 export const WORKFLOW_DRAFT_DIR = '.dsh/workflow-drafts';
@@ -107,19 +131,7 @@ export async function rewriteDraftScript(file: string, script: string, root?: st
       try { target = await fs.realpath(target); } catch (error: any) { if (error.code !== 'ENOENT') throw error; }
       assertContained(realRoot, target);
     }
-    let prefix = '';
-    try {
-      const current = await fs.readFile(target, 'utf8');
-      if (current.trimStart().startsWith(SAVED_WORKFLOW_SENTINEL)) {
-        const lines = current.split('\n');
-        let first = 0;
-        while (first < lines.length && !lines[first]!.trim()) first += 1;
-        let end = first + 1;
-        while (end < lines.length && lines[end]!.trim() !== '*/') end += 1;
-        if (end < lines.length) prefix = `${lines.slice(0, end + 1).join('\n')}\n`;
-      }
-    } catch (error: any) { if (error.code !== 'ENOENT') throw error; }
-    await fs.writeFile(`${target}.tmp`, `${prefix}${script}`, { encoding: 'utf8' });
+    await fs.writeFile(`${target}.tmp`, script, { encoding: 'utf8' });
     await fs.rename(`${target}.tmp`, target);
     return true;
   } catch {
@@ -141,31 +153,23 @@ export async function discardDraft(cwd: string, file: string): Promise<boolean> 
 export interface ReadScriptFileResult {
   script: string;
   absolutePath: string;
-  meta?: SavedMeta;
   bodyLineOffset?: number;
 }
 
 /**
- * 读一个工作区里的脚本文件。默认**剥掉** `/* zcode-workflow` 元数据块（保存定义/草稿带块时
- * 正文才是脚本）；`keepMetadata` 用于 EvalWorkflowSnippet——那里的 `path` 是整文件即代码，
- * 一段恰好以 sentinel 开头的片段不该被当成声明块。
- *
+ * 读一个工作区里的脚本文件。
  * realpath 包含检查与 World.local 同一判据：指向工作区外的软链拒绝读取。
  */
 export async function readWorkflowScriptFile(
   cwd: string,
   inputPath: string,
-  options: { keepMetadata?: boolean } = {},
+  _options: { keepMetadata?: boolean } = {},
 ): Promise<ReadScriptFileResult> {
   const absolute = path.isAbsolute(inputPath) ? inputPath : path.resolve(cwd, inputPath);
   const [root, real] = await Promise.all([fs.realpath(cwd), fs.realpath(absolute)]);
   assertContained(root, real);
   const text = await fs.readFile(real, 'utf8');
-  if (options.keepMetadata === true || !text.trimStart().startsWith(SAVED_WORKFLOW_SENTINEL)) {
-    return { script: text, absolutePath: real };
-  }
-  const parsed = parseDefinition(text);
-  return { script: parsed.script, absolutePath: real, meta: parsed.meta, bodyLineOffset: parsed.bodyLineOffset };
+  return { script: text, absolutePath: real };
 }
 
 /**

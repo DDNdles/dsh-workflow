@@ -1,16 +1,49 @@
 {
-  "meta": { "title": "Fluxos de trabalho", "description": "Fluxos multiagente tipados e duráveis com linhas do tempo e artefatos." },
+  "meta": {
+    "title": "Fluxos de trabalho",
+    "description": "Fluxos multiagente tipados e duráveis com linhas do tempo e artefatos.",
+    "detail": "docs/DETAIL.md"
+  },
   "panel": "Fluxos",
   "title": "Central de fluxos",
   "subtitle": "Execuções, definições salvas e revisão",
   "views": "Visualizações de fluxo",
   "loading": "Carregando…",
   "refresh": "Atualizar",
-  "session": { "select": "Conversa", "none": "Escolher uma conversa", "noneTitle": "Selecionar uma conversa", "noneBody": "O histórico de fluxos e as definições salvas pertencem a uma conversa." },
-  "view": { "runs": "Execuções", "saved": "Salvos", "settings": "Configurações", "timeline": "Linha do tempo", "actors": "Atores", "steps": "Etapas", "events": "Eventos", "artifacts": "Artefatos", "source": "Código-fonte" },
-  "status": { "running": "Em execução", "waiting": "Aguardando", "pending": "Pendente", "completed": "Concluído", "stopped": "Interrompido", "errored": "Com erro" },
-  "a11y": { "runStatus": "Status da execução: {status}" },
-  "runs": { "empty": "Nenhuma execução de fluxo", "emptyHint": "Crie uma em uma conversa usando /workflow.", "select": "Escolher uma execução", "selectHint": "Selecione uma execução de fluxo para inspecionar sua linha do tempo e atividade." },
+  "session": {
+    "select": "Conversa",
+    "none": "Escolher uma conversa",
+    "noneTitle": "Selecionar uma conversa",
+    "noneBody": "O histórico de fluxos e as definições salvas pertencem a uma conversa."
+  },
+  "view": {
+    "runs": "Execuções",
+    "saved": "Salvos",
+    "settings": "Configurações",
+    "timeline": "Linha do tempo",
+    "actors": "Atores",
+    "steps": "Etapas",
+    "events": "Eventos",
+    "artifacts": "Artefatos",
+    "source": "Código-fonte"
+  },
+  "status": {
+    "running": "Em execução",
+    "waiting": "Aguardando",
+    "pending": "Pendente",
+    "completed": "Concluído",
+    "stopped": "Interrompido",
+    "errored": "Com erro"
+  },
+  "a11y": {
+    "runStatus": "Status da execução: {status}"
+  },
+  "runs": {
+    "empty": "Nenhuma execução de fluxo",
+    "emptyHint": "Crie uma em uma conversa usando /workflow.",
+    "select": "Escolher uma execução",
+    "selectHint": "Selecione uma execução de fluxo para inspecionar sua linha do tempo e atividade."
+  },
   "approval": {
     "title": "Revisar fluxo de trabalho",
     "pending": "Requer revisão",
@@ -29,10 +62,31 @@
     "defaultConcurrency": "Paralelismo padrão",
     "defaultModel": "Padrão da sessão",
     "noStations": "Este script não possui fases ou etapas de agente; revise o código-fonte abaixo.",
-    "operation": { "create": "Criar", "amend": "Emendar", "fill": "Preencher lacuna", "save": "Salvar", "resume": "Retomar", "eval": "Avaliar", "retune": "Reajustar" },
-    "adjust": { "model": "Modelo do subagente", "permission": "Permissão do subagente", "concurrency": "Paralelismo", "decrease": "Diminuir paralelismo", "increase": "Aumentar paralelismo", "apply": "Aplicar ajuste", "applied": "Ajuste preparado; entra em vigor após Permitir uma vez no cartão de aprovação nativo." },
+    "operation": {
+      "create": "Criar",
+      "amend": "Emendar",
+      "fill": "Preencher lacuna",
+      "save": "Salvar",
+      "resume": "Retomar",
+      "eval": "Avaliar",
+      "retune": "Reajustar"
+    },
+    "adjust": {
+      "model": "Modelo do subagente",
+      "permission": "Permissão do subagente",
+      "concurrency": "Paralelismo",
+      "decrease": "Diminuir paralelismo",
+      "increase": "Aumentar paralelismo",
+      "apply": "Aplicar ajuste",
+      "applied": "Ajuste preparado; entra em vigor após Permitir uma vez no cartão de aprovação nativo."
+    },
     "nativeHint": "Use o cartão nativo de aprovação no chat para permitir ou recusar.",
-    "save": { "path": "Salvar em", "overwrite": "Já existe um arquivo neste caminho e ele será sobrescrito.", "hidesGlobal": "Este fluxo de projeto oculta o fluxo global de mesmo nome.", "hiddenByProject": "Já existe um fluxo de projeto com este nome ocultando este salvamento global." }
+    "save": {
+      "path": "Salvar em",
+      "overwrite": "Já existe um arquivo neste caminho e ele será sobrescrito.",
+      "hidesGlobal": "Este fluxo de projeto oculta o fluxo global de mesmo nome.",
+      "hiddenByProject": "Já existe um fluxo de projeto com este nome ocultando este salvamento global."
+    }
   },
   "run": {
     "title": "Execução de fluxo",
@@ -86,7 +140,13 @@
       "artifacts": "Artefatos",
       "source": "Código-fonte"
     },
-    "stopReason": { "user": "Interrompido pelo usuário", "model": "Interrompido pelo modelo", "provider": "Interrompido pelo provedor", "interrupted": "Interrompido quando o host parou", "superseded": "Substituído por uma execução mais recente" }
+    "stopReason": {
+      "user": "Interrompido pelo usuário",
+      "model": "Interrompido pelo modelo",
+      "provider": "Interrompido pelo provedor",
+      "interrupted": "Interrompido quando o host parou",
+      "superseded": "Substituído por uma execução mais recente"
+    }
   },
   "timeline": {
     "workflow": "Fluxo",
@@ -98,7 +158,11 @@
     "waitingFor": "aguardando {duration}",
     "empty": "Esta execução não tem grafo de fases.",
     "unavailable": "Esta execução não tem grafo de fases.",
-    "hole": { "waiting": "aguardando código", "open": "lacuna", "filled": "preenchida" }
+    "hole": {
+      "waiting": "aguardando código",
+      "open": "lacuna",
+      "filled": "preenchida"
+    }
   },
   "spine": {
     "tasks": "{count} tarefas",
@@ -127,10 +191,29 @@
     "close": "Fechar",
     "back": "Voltar"
   },
-  "source": { "title": "Código-fonte do fluxo", "show": "Mostrar código-fonte", "hide": "Ocultar código-fonte", "unavailable": "O código-fonte do fluxo está indisponível." },
-  "actors": { "title": "Atores", "transcript": "Transcrição", "open": "Abrir sessão", "empty": "Nenhum ator foi executado ainda." },
-  "steps": { "title": "Etapas e resultados", "empty": "Nenhuma etapa concluída.", "unphased": "Sem fase", "openArtifact": "Abrir artefato" },
-  "events": { "title": "Eventos da execução", "empty": "Nenhum evento registrado.", "unknown": "evento" },
+  "source": {
+    "title": "Código-fonte do fluxo",
+    "show": "Mostrar código-fonte",
+    "hide": "Ocultar código-fonte",
+    "unavailable": "O código-fonte do fluxo está indisponível."
+  },
+  "actors": {
+    "title": "Atores",
+    "transcript": "Transcrição",
+    "open": "Abrir sessão",
+    "empty": "Nenhum ator foi executado ainda."
+  },
+  "steps": {
+    "title": "Etapas e resultados",
+    "empty": "Nenhuma etapa concluída.",
+    "unphased": "Sem fase",
+    "openArtifact": "Abrir artefato"
+  },
+  "events": {
+    "title": "Eventos da execução",
+    "empty": "Nenhum evento registrado.",
+    "unknown": "evento"
+  },
   "questions": {
     "title": "Perguntas",
     "answer": "Responder ao ator",
@@ -156,7 +239,11 @@
     "placeholder": "Escreva o corpo TypeScript para esta lacuna…",
     "waitingHint": "Preencher retoma a execução a partir desta lacuna.",
     "filled": "Preenchida por {by}",
-    "state": { "waiting": "aguardando", "open": "aberta", "filled": "preenchida" }
+    "state": {
+      "waiting": "aguardando",
+      "open": "aberta",
+      "filled": "preenchida"
+    }
   },
   "artifacts": {
     "title": "Artefatos",
@@ -170,7 +257,14 @@
     "items": "{count} itens",
     "reportTruncated": "Apenas as primeiras linhas do relatório são exibidas.",
     "otherColumn": "Outro",
-    "kind": { "file": "Arquivo", "markdown": "Documento", "chart": "Gráfico", "table": "Tabela", "metrics": "Métricas", "board": "Quadro" }
+    "kind": {
+      "file": "Arquivo",
+      "markdown": "Documento",
+      "chart": "Gráfico",
+      "table": "Tabela",
+      "metrics": "Métricas",
+      "board": "Quadro"
+    }
   },
   "saved": {
     "title": "Fluxos salvos",
@@ -204,7 +298,10 @@
     "shadowedHint": "Uma definição de projeto com o mesmo nome oculta a definição global.",
     "invalidCount": "{count} arquivo(s) não puderam ser lidos",
     "invalidReason": "Não foi possível analisar o arquivo.",
-    "group": { "project": "Projeto", "global": "Global" },
+    "group": {
+      "project": "Projeto",
+      "global": "Global"
+    },
     "groupOther": "Outros escopos",
     "empty": "Nenhum fluxo salvo encontrado.",
     "select": "Selecionar um fluxo salvo",
@@ -218,8 +315,19 @@
     "historyEmpty": "Ainda não há execuções exatamente deste script.",
     "path": "Caminho"
   },
-  "chat": { "active": "Fluxos ativos", "progress": "{settled}/{observed} etapas", "lastEvent": "Último evento", "questions": "{count} perguntas", "holes": "{count} lacunas", "openRun": "Abrir detalhes da execução" },
-  "tab": { "unavailableTitle": "Sem conversa", "unavailable": "Abra um fluxo pela central de fluxos ou por um cartão de conversa.", "pickRun": "Escolha uma execução na central de fluxos." },
+  "chat": {
+    "active": "Fluxos ativos",
+    "progress": "{settled}/{observed} etapas",
+    "lastEvent": "Último evento",
+    "questions": "{count} perguntas",
+    "holes": "{count} lacunas",
+    "openRun": "Abrir detalhes da execução"
+  },
+  "tab": {
+    "unavailableTitle": "Sem conversa",
+    "unavailable": "Abra um fluxo pela central de fluxos ou por um cartão de conversa.",
+    "pickRun": "Escolha uma execução na central de fluxos."
+  },
   "transcript": {
     "title": "Transcrição",
     "loading": "Carregando transcrição…",
@@ -243,23 +351,50 @@
     "trigger": {
       "title": "Modo de acionamento",
       "description": "Define quando as ferramentas de fluxo ficam ativas nas conversas.",
-      "alwaysOn": { "label": "Modelo e comando", "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos." },
-      "onDemand": { "label": "Somente comando (/workflow)", "desc": "As ferramentas ficam inativas até executar /workflow." },
-      "disabled": { "label": "Nunca acionar", "desc": "Desativa /workflow e todas as ferramentas de fluxo." }
+      "alwaysOn": {
+        "label": "Modelo e comando",
+        "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos."
+      },
+      "onDemand": {
+        "label": "Somente comando (/workflow)",
+        "desc": "As ferramentas ficam inativas até executar /workflow."
+      },
+      "disabled": {
+        "label": "Nunca acionar",
+        "desc": "Desativa /workflow e todas as ferramentas de fluxo."
+      }
     },
     "approval": {
       "title": "Fluxo de confirmação",
       "description": "Exigir revisão antes de iniciar ou alterar um fluxo.",
-      "ask": { "label": "Perguntar antes de iniciar", "desc": "Mostrar o cartão de confirmação estilo ZCode antes de executar." },
-      "alwaysAllow": { "label": "Sempre permitir (sem perguntar)", "desc": "Pular confirmações e iniciar fluxos diretamente." }
+      "ask": {
+        "label": "Perguntar antes de iniciar",
+        "desc": "Mostrar o cartão de confirmação estilo ZCode antes de executar."
+      },
+      "alwaysAllow": {
+        "label": "Sempre permitir (sem perguntar)",
+        "desc": "Pular confirmações e iniciar fluxos diretamente."
+      }
     },
     "permission": {
       "title": "Permissão sandbox padrão do subagente",
       "description": "Por padrão, subagentes compartilham o sandbox e o diretório da sessão principal.",
-      "inherit": { "label": "Seguir sessão principal", "desc": "Espelha sempre o modo sandbox ativo da conversa." },
-      "read-only": { "label": "Somente leitura", "desc": "Restringir subagentes ao acesso somente leitura." },
-      "workspace-write": { "label": "Escrita no workspace", "desc": "Permitir edição de arquivos no diretório do projeto." },
-      "danger-full-access": { "label": "Acesso total", "desc": "Permitir acesso completo ao sandbox." }
+      "inherit": {
+        "label": "Seguir sessão principal",
+        "desc": "Espelha sempre o modo sandbox ativo da conversa."
+      },
+      "read-only": {
+        "label": "Somente leitura",
+        "desc": "Restringir subagentes ao acesso somente leitura."
+      },
+      "workspace-write": {
+        "label": "Escrita no workspace",
+        "desc": "Permitir edição de arquivos no diretório do projeto."
+      },
+      "danger-full-access": {
+        "label": "Acesso total",
+        "desc": "Permitir acesso completo ao sandbox."
+      }
     },
     "model": {
       "title": "Modelo padrão do subagente",
@@ -267,5 +402,14 @@
       "inherit": "Seguir modelo da conversa principal"
     }
   },
-  "errors": { "title": "Falha na solicitação", "default": "A solicitação de fluxo falhou.", "remote": "O host de fluxos rejeitou a solicitação.", "loading": "Não foi possível carregar os dados do fluxo.", "action": "A ação falhou.", "sessionClosedTitle": "Conversa não aberta", "sessionClosedBody": "Esta execução pertence a uma conversa fechada. Abra-a para carregá-la; o histórico é preservado.", "openSession": "Abrir conversa" }
+  "errors": {
+    "title": "Falha na solicitação",
+    "default": "A solicitação de fluxo falhou.",
+    "remote": "O host de fluxos rejeitou a solicitação.",
+    "loading": "Não foi possível carregar os dados do fluxo.",
+    "action": "A ação falhou.",
+    "sessionClosedTitle": "Conversa não aberta",
+    "sessionClosedBody": "Esta execução pertence a uma conversa fechada. Abra-a para carregá-la; o histórico é preservado.",
+    "openSession": "Abrir conversa"
+  }
 }

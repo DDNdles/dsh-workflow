@@ -2,7 +2,7 @@ import type { Compilation } from '../core/compile.js';
 import type { ApprovalHoleView, ApprovalView, RunStatusName, RunStopReasonName } from './service-api.js';
 import { normalizeSubagentPermissionMode, type SubagentPermissionMode } from './settings.js';
 
-export type ApprovalOperation = 'create' | 'amend' | 'fill' | 'save' | 'eval' | 'resume' | 'retune' | 'answer';
+export type ApprovalOperation = 'create' | 'amend' | 'fill' | 'eval' | 'resume' | 'retune' | 'answer';
 
 export interface WorkflowRoute { provider: string; model: string; reasoningEffort?: string }
 
@@ -117,9 +117,6 @@ export function buildApprovalPayload(input: {
   subagentModel?: string;
   modelBindings?: Record<string, string>;
   allowAlways: 'session' | false;
-  path?: string;
-  overwrite?: boolean;
-  shadowing?: ApprovalView['shadowing'];
 }): ApprovalView {
   const adjustable = input.operation === 'create' || input.operation === 'amend'
     ? { subagent_model: true, concurrency_ceiling: input.defaultConcurrency }
@@ -139,15 +136,12 @@ export function buildApprovalPayload(input: {
     ...(input.modelBindings === undefined ? {} : { modelBindings: input.modelBindings }),
     adjustable_settings: adjustable,
     allowAlways: input.allowAlways,
-    ...(input.path === undefined ? {} : { path: input.path }),
-    ...(input.overwrite === undefined ? {} : { overwrite: input.overwrite }),
-    ...(input.shadowing === undefined ? {} : { shadowing: input.shadowing }),
   };
 }
 
 /**
  * 每个操作要不要打断用户（官方 contract 15）：
- * - Create 必问；Save 必问且不许会话级放行；
+ * - Create 必问；
  * - Amend/Fill 只对本会话、非用户停下、不引入新 provider 的前驱免问；
  * - Resume / retune / answer 不问；
  * - Eval 仅在编译干净且含 `world.run` 时问一次。
@@ -162,8 +156,6 @@ export function needsApproval(
   switch (operation) {
     case 'create':
       return { ask: true, allowAlways: 'session' };
-    case 'save':
-      return { ask: true, allowAlways: false };
     case 'amend':
     case 'fill':
       return {

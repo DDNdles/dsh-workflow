@@ -136,12 +136,14 @@ function assertSupportedJsonSchema(schema: unknown, path = 'schema', violations:
 }
 
 describe('model-facing tool contracts', () => {
-  it('exposes exactly the ten official workflow tools', () => {
+  it('exposes the eight ephemeral workflow tools', () => {
     expect([...WORKFLOW_TOOL_NAMES].sort()).toEqual([
       'AmendWorkflow', 'CreateWorkflow', 'EvalWorkflowSnippet', 'FillWorkflowHole',
-      'GetWorkflowRun', 'ListSavedWorkflows', 'ListWorkflowRuns', 'ResolveWorkflowQuestion',
-      'ResumeWorkflowRun', 'SaveWorkflow',
+      'GetWorkflowRun', 'ListWorkflowRuns', 'ResolveWorkflowQuestion',
+      'ResumeWorkflowRun',
     ]);
+    expect(WORKFLOW_TOOL_NAMES).not.toContain('SaveWorkflow');
+    expect(WORKFLOW_TOOL_NAMES).not.toContain('ListSavedWorkflows');
     expect(WORKFLOW_TOOL_NAMES).not.toContain('StopWorkflowRun');
     expect(WORKFLOW_TOOL_NAMES).not.toContain('GetWorkflowRunRoster');
   });
@@ -162,9 +164,9 @@ describe('model-facing tool contracts', () => {
 
   it('declares the official source and settings shapes', () => {
     const create = WORKFLOW_TOOL_PARAMETERS.CreateWorkflow as any;
-    expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(['name', 'script', 'saved', 'path', 'args', 'max_concurrency', 'subagent_model']));
+    expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(['name', 'script', 'path', 'max_concurrency', 'subagent_model']));
     expect(create.required).toBeUndefined();
-    expect(create.properties.saved.required).toEqual(['name']);
+    expect(create.properties.saved).toBeUndefined();
 
     const amend = WORKFLOW_TOOL_PARAMETERS.AmendWorkflow as any;
     expect(amend.required).toEqual(['run_id']);
@@ -179,12 +181,6 @@ describe('model-facing tool contracts', () => {
     const evaluate = WORKFLOW_TOOL_PARAMETERS.EvalWorkflowSnippet as any;
     expect(Object.keys(evaluate.properties)).toEqual(['code', 'path', 'timeoutMs']);
     expect(evaluate.properties.timeoutMs.default).toBe(60_000);
-
-    const save = WORKFLOW_TOOL_PARAMETERS.SaveWorkflow as any;
-    expect(save.required).toEqual(['name', 'description', 'scope']);
-    expect(Object.keys(save.properties)).toEqual(expect.arrayContaining(['script', 'script_path', 'run_id']));
-    expect(save.properties).not.toHaveProperty('overwrite');
-    expect(save.properties.scope.enum).toEqual(['project', 'global']);
   });
 
   it('reuses the CreateWorkflow output for amend and fill', () => {
@@ -275,7 +271,6 @@ describe('packaged skill adaptation', () => {
     const body = transformSkillBody(parseSkill(source).body);
     expect(body).not.toContain('.zcode/');
     expect(body).toContain('.dsh/workflow-drafts');
-    expect(body).toContain('.dsh/workflows');
     expect(body.split('<!-- facade-dts:start -->')).toHaveLength(2);
     expect(body).not.toContain('## DSH host facade');
   });
@@ -297,7 +292,7 @@ describe('workflow command body', () => {
     expect(body).toContain('subagent topology');
     expect(body).toContain('CreateWorkflow');
     expect(body).toContain('Do not substitute the Agent tool');
-    expect(body).toContain('.dsh/workflows');
+    expect(body).toContain('.dsh/workflow-drafts');
   });
 
   it('returns usage text for empty input instead of an empty prompt', () => {

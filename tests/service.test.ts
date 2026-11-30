@@ -105,23 +105,6 @@ describe('create: drafts and outputs', () => {
     expect(await fs.readFile(prepared.scriptPath, 'utf8')).toBe(script);
   });
 
-  it('writes a working copy for saved sources and uses it as scriptPath', async () => {
-    const service = newService();
-    const launch = stubLaunch(service);
-    stubApproval(service);
-    const script = 'const answer = args.topic;\nreturn answer;';
-    await service.saved.save(cwd, 'base', 'project', {
-      description: 'Base workflow',
-      args: { topic: { type: 'string', required: true } },
-    }, script);
-    const result = await service.create(parent(), { saved: { name: 'base', args: { topic: 'x' } } }, new AbortController().signal);
-    expect(result.ok).toBe(true);
-    const prepared = launch.mock.calls[0]![1];
-    expect(path.basename(prepared.scriptPath)).toMatch(/^saved-base-[a-f0-9]{8}\.ts$/);
-    expect(await fs.readFile(prepared.scriptPath, 'utf8')).toBe(script);
-    expect(prepared.args).toEqual({ topic: 'x' });
-  });
-
   it('uses a path source directly without writing a draft', async () => {
     const service = newService();
     const launch = stubLaunch(service);
@@ -136,11 +119,10 @@ describe('create: drafts and outputs', () => {
     await expect(fs.readdir(path.join(cwd, '.dsh', 'workflow-drafts'))).rejects.toThrow();
   });
 
-  it('rejects ambiguous, missing, and inline args sources', async () => {
+  it('rejects ambiguous and missing sources', async () => {
     const service = newService();
     await expect(service.create(parent(), { script: 'return 1;', path: 'x.ts' }, new AbortController().signal)).rejects.toThrow('exactly one');
     await expect(service.create(parent(), {}, new AbortController().signal)).rejects.toThrow('No workflow source');
-    await expect(service.create(parent(), { script: 'return 1;', args: { x: 1 } }, new AbortController().signal)).rejects.toThrow('inline');
   });
 
   it('writes an inline amend draft before compiling and names it on failure', async () => {
@@ -284,45 +266,6 @@ describe('hole notifications', () => {
     const match = /<prompt>([\s\S]*?)<\/prompt>/.exec(clipped);
     expect(match?.[1]?.length).toBe(4000);
     expect(match?.[1]?.endsWith('…')).toBe(true);
-  });
-});
-
-describe('save workflow', () => {
-  it('saves from script_path, stripping the metadata block', async () => {
-    const service = newService();
-    stubApproval(service);
-    const file = path.join(cwd, 'draft.ts');
-    await fs.writeFile(file, '/* zcode-workflow\ndescription: From the file\n*/\nreturn 7;', 'utf8');
-    const result = await service.save(parent(), {
-      name: 'from-path', description: 'From the call', scope: 'project', script_path: 'draft.ts',
-    }, new AbortController().signal);
-    expect(result).toMatchObject({ ok: true, name: 'from-path', scope: 'project' });
-    const text = await fs.readFile(result.path, 'utf8');
-    expect(text).toContain('description: From the call');
-    expect(text).not.toContain('From the file');
-    expect(text.trimEnd().endsWith('return 7;')).toBe(true);
-  });
-
-  it('requires scope and rejects an inline metadata block', async () => {
-    const service = newService();
-    await expect(service.save(parent(), { name: 'x', description: 'x', script: 'return 1;' } as any, new AbortController().signal)).rejects.toThrow('scope');
-    const result = await service.save(parent(), {
-      name: 'x', description: 'x', scope: 'project', script: '/* zcode-workflow\ndescription: x\n*/\nreturn 1;',
-    }, new AbortController().signal);
-    expect(result.ok).toBe(false);
-    expect(result.response).toContain('metadata block');
-  });
-
-  it('writes the planned path and reports overwritten', async () => {
-    const service = newService();
-    stubApproval(service);
-    const first = await service.save(parent(), { name: 'twice', description: 'One', scope: 'project', script: 'return 1;' }, new AbortController().signal);
-    expect(first.ok).toBe(true);
-    expect(first.overwritten).toBeUndefined();
-    const second = await service.save(parent(), { name: 'twice', description: 'Two', scope: 'project', script: 'return 2;' }, new AbortController().signal);
-    expect(second.ok).toBe(true);
-    expect(second.overwritten).toBe(true);
-    expect(second.path).toBe(first.path);
   });
 });
 

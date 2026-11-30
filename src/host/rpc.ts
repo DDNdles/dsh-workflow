@@ -60,11 +60,6 @@ export class WorkflowRpcService extends TypertRemoteService {
   }
 
   @Remote
-  async runSaved(payload: Payload, signal: AbortSignal) {
-    return this.invoke('runSaved', payload, signal);
-  }
-
-  @Remote
   async stop(payload: Payload, signal: AbortSignal) {
     return this.invoke('stop', payload, signal);
   }
@@ -87,26 +82,6 @@ export class WorkflowRpcService extends TypertRemoteService {
   @Remote
   async answer(payload: Payload, signal: AbortSignal) {
     return this.invoke('answer', payload, signal);
-  }
-
-  @Remote
-  async saved(payload: Payload, signal: AbortSignal) {
-    return this.invoke('saved', payload, signal);
-  }
-
-  @Remote
-  async savedGet(payload: Payload, signal: AbortSignal) {
-    return this.invoke('savedGet', payload, signal);
-  }
-
-  @Remote
-  async save(payload: Payload, signal: AbortSignal) {
-    return this.invoke('save', payload, signal);
-  }
-
-  @Remote
-  async delete(payload: Payload, signal: AbortSignal) {
-    return this.invoke('delete', payload, signal);
   }
 
   @Remote

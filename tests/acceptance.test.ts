@@ -167,28 +167,7 @@ describe('apply-ready acceptance: Amend and Resume', () => {
   });
 });
 
-describe('apply-ready acceptance: Save and Eval', () => {
-  it('saves from script_path and reports the path plus overwritten on the second write', async () => {
-    const h = await host();
-    markSkillLoaded(h.ctx, h.agent);
-    const body = trivialScript('saved-from-file');
-    await fs.writeFile(path.join(h.cwd, 'save-body.ts'), body, 'utf8');
-    const saved = await executeTool(h, 'SaveWorkflow', {
-      name: 'accept-saved', description: 'acceptance fixture', scope: 'project', script_path: 'save-body.ts',
-    });
-    expect(saved.ok).toBe(true);
-    expect(saved.path).toContain(path.join('.dsh', 'workflows', 'accept-saved.dwf.ts'));
-    expect(saved.overwritten).toBeUndefined();
-    const text = await fs.readFile(path.join(h.cwd, '.dsh', 'workflows', 'accept-saved.dwf.ts'), 'utf8');
-    expect(text).toContain(body);
-
-    const again = await executeTool(h, 'SaveWorkflow', {
-      name: 'accept-saved', description: 'acceptance fixture', scope: 'project', script_path: 'save-body.ts',
-    });
-    expect(again.ok).toBe(true);
-    expect(again.overwritten).toBe(true);
-  });
-
+describe('apply-ready acceptance: Eval', () => {
   it('runs code with a wall clock and returns logs plus durationMs', async () => {
     const h = await host();
     markSkillLoaded(h.ctx, h.agent);
@@ -201,7 +180,7 @@ describe('apply-ready acceptance: Save and Eval', () => {
 });
 
 describe('apply-ready acceptance: the model-facing surface', () => {
-  it('exposes exactly the ten tools, no UI-only tools, and skill-bearing descriptions', async () => {
+  it('exposes exactly the eight tools, no UI-only tools, and skill-bearing descriptions', async () => {
     const h = await host();
     expect(h.fiber.state).toBe(2);
     expect(h.ctx.get('dshWorkflow')).toBeTruthy();
@@ -280,7 +259,7 @@ if (realApproval === undefined) {
     await fiber.dispose();
   });
 
-  it('runs the plugin’s own Save approval through the real ApprovalService', async () => {
+  it('runs the plugin’s own Create approval through the real ApprovalService', async () => {
     const h = await createApplyHost({ realApproval });
     hosts.push(h);
     markSkillLoaded(h.ctx, h.agent);
@@ -290,13 +269,14 @@ if (realApproval === undefined) {
       asked.push(String(request?.toolName));
       return 'allowed-once';
     });
-    const saved = await executeTool(h, 'SaveWorkflow', {
-      name: 'real-approval-save', description: 'real approval fixture', scope: 'project',
-      script: trivialScript('real-approval-save'),
+    const created = await executeTool(h, 'CreateWorkflow', {
+      name: 'real-approval-create',
+      script: trivialScript('real-approval-create'),
     });
-    expect(saved.ok, saved.response).toBe(true);
-    expect(saved.path).toContain('real-approval-save.dwf.ts');
-    expect(asked).toEqual(['SaveWorkflow']);
+    expect(created.ok, created.response).toBe(true);
+    expect(created.backgroundTaskId).toBeTruthy();
+    expect(asked).toEqual(['CreateWorkflow']);
+    await waitForRun(h, created.backgroundTaskId as string, s => s.status === 'completed', 'real approval completed');
   });
 
   it('rejects and cancels plugin approvals fail-closed through the real ApprovalService', async () => {
@@ -311,9 +291,9 @@ if (realApproval === undefined) {
       });
     });
 
-    await expect(executeTool(h, 'SaveWorkflow', {
-      name: 'real-reject-save', description: 'reject fixture', scope: 'project',
-      script: trivialScript('real-reject-save'),
+    await expect(executeTool(h, 'CreateWorkflow', {
+      name: 'real-reject-create',
+      script: trivialScript('real-reject-create'),
     })).rejects.toThrow('Workflow declined by the user');
 
     mode = 'wait';

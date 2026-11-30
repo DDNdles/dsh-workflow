@@ -4,7 +4,7 @@
 // `call` 只看见一个端点，所以兼容包装必须在 peer 检查后按 action='dshWorkflow/'+endpoint
 // 再问一次 ctx.remoteAccess，插件内的变更闸门才没有死角。
 
-import type { SaveWorkflowInput, WorkflowApprovalBridge, WorkflowPluginSettings, WorkflowServiceApi } from './service-api.js';
+import type { WorkflowApprovalBridge, WorkflowPluginSettings, WorkflowServiceApi } from './service-api.js';
 
 export type { ApprovalPort, HostApprovalOutcome } from './service-api.js';
 
@@ -63,7 +63,7 @@ export class WorkflowRequestError extends Error {
 }
 
 const MUTATING_ENDPOINTS = new Set([
-  'approve', 'create', 'runSaved', 'stop', 'resume', 'amend', 'fill', 'answer', 'save', 'delete',
+  'approve', 'create', 'stop', 'resume', 'amend', 'fill', 'answer',
   'updateSettings', 'configureRun', 'configureActor',
 ]);
 
@@ -214,19 +214,6 @@ export async function dispatch(
           { origin: 'ui', toolName: 'CreateWorkflow' },
         );
         break;
-      case 'runSaved':
-        value = await service.create(
-          requireParent(service, input),
-          {
-            saved: { name: input.name, ...(input.scope ? { scope: input.scope } : {}), ...(input.args ? { args: input.args } : {}) },
-            ...(input.maxConcurrency !== undefined ? { max_concurrency: input.maxConcurrency } : {}),
-            ...(input.model !== undefined ? { subagent_model: input.model } : {}),
-            ...(input.subagentPermission !== undefined ? { subagent_permission: input.subagentPermission } : {}),
-          },
-          signal,
-          { origin: 'ui', toolName: 'CreateWorkflow' },
-        );
-        break;
       case 'stop':
         value = await service.stop(requireSessionId(input), String(input.runId), 'user');
         break;
@@ -266,24 +253,6 @@ export async function dispatch(
       case 'answer': {
         const parent = requireParent(service, input);
         value = await service.answer(parent, String(input.id ?? input.qid ?? input.question_id), String(input.answer));
-        break;
-      }
-      case 'saved': {
-        const parent = readParent(service, input);
-        value = await service.saved.list(await service.cwd(parent));
-        break;
-      }
-      case 'savedGet': {
-        const parent = readParent(service, input);
-        value = await service.saved.get(await service.cwd(parent), String(input.name), input.scope);
-        break;
-      }
-      case 'save':
-        value = await service.save(requireParent(service, input), input as unknown as SaveWorkflowInput, signal, { origin: 'ui', toolName: 'SaveWorkflow' });
-        break;
-      case 'delete': {
-        const parent = requireParent(service, input);
-        value = await service.saved.delete(await service.cwd(parent), String(input.name), input.scope as 'project' | 'global');
         break;
       }
       case 'models':

@@ -1,5 +1,9 @@
 {
-  "meta": { "title": "工作流", "description": "带时间线与产物的类型化、可持久多代理工作流。" },
+  "meta": {
+    "title": "动态工作流",
+    "description": "在对话中用 /workflow 编排多智能体协作流程，支持启动前确认、实时阶段时间线、并发与模型调节，以及子智能体会话查看。",
+    "detail": "docs/DETAIL.zh.md"
+  },
   "panel": "工作流",
   "title": "工作流中心",
   "subtitle": "运行、已保存定义与审阅",
@@ -219,7 +223,7 @@
     "path": "路径"
   },
   "chat": { "active": "活动工作流", "progress": "{settled}/{observed} 步", "lastEvent": "最近事件", "questions": "{count} 个问题", "holes": "{count} 处留白", "openRun": "打开运行详情" },
-  "tab": { "unavailableTitle": "没有会话", "unavailable": "请从工作流中心或会话卡片打开一个工作流。", "pickRun": "请从工作流中心选择一个运行。" },
+  "tab": { "unavailableTitle": "没有会话", "unavailable": "请从会话中的工作流卡片打开一个工作流。", "pickRun": "请从会话中的工作流卡片选择一个运行。" },
   "transcript": {
     "title": "转录",
     "loading": "正在加载转录…",
@@ -250,7 +254,7 @@
     "approval": {
       "title": "确认工作流",
       "description": "控制启动或修订工作流前的同意流程。",
-      "ask": { "label": "启动前询问确认", "desc": "每次执行前在聊天和工作流中心展示 ZCode 风格确认卡片。" },
+      "ask": { "label": "启动前询问确认", "desc": "每次执行前在聊天中展示 ZCode 风格确认卡片。" },
       "alwaysAllow": { "label": "不询问（始终同意）", "desc": "跳过确认提示，直接同意并启动工作流。" }
     },
     "permission": {

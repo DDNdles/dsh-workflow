@@ -9,8 +9,6 @@
     "ListWorkflowRuns",
     "ResumeWorkflowRun",
     "ResolveWorkflowQuestion",
-    "ListSavedWorkflows",
-    "SaveWorkflow",
     "EvalWorkflowSnippet"
   ],
   "rpcOnlyEndpoints": [
@@ -188,15 +186,10 @@
       "32": 16
     }
   },
-  "savedSentinel": "/* zcode-workflow",
   "draftDirectory": ".dsh/workflow-drafts",
-  "savedDirectories": {
-    "project": ".dsh/workflows",
-    "global": "~/.dsh/workflows"
-  },
   "skillPaths": {
     ".zcode/workflow-drafts": ".dsh/workflow-drafts",
-    ".zcode/workflows": ".dsh/workflows"
+    ".zcode/workflows": ".dsh/workflow-drafts"
   },
   "rpcEndpoints": [
     "list",
@@ -204,16 +197,11 @@
     "wait",
     "approve",
     "create",
-    "runSaved",
     "stop",
     "resume",
     "amend",
     "fill",
     "answer",
-    "saved",
-    "savedGet",
-    "save",
-    "delete",
     "models",
     "artifact",
     "transcript",
@@ -289,9 +277,6 @@
     "defaultConcurrency",
     "subagentModel",
     "modelBindings",
-    "path",
-    "overwrite",
-    "shadowing",
     "adjustable_settings",
     "allowAlways"
   ],

@@ -164,7 +164,7 @@ export function backgroundedResponse(runId: string, prepared: PreparedWorkflow):
   const draft = prepared.scriptPath === undefined
     ? ''
     : ` The run's script file is ${prepared.scriptPath}.`;
-  return `The workflow script compiled cleanly and the run started in the background with ID: ${runId}. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.${draft}`;
+  return `The workflow script compiled cleanly and the run started in the background with ID: ${runId}. It is still running — you will be notified with the final output when it completes. Do not wait for it or poll it with job_output; continue with other work unless the user asked you to wait.${draft}`;
 }
 
 /** 洞通知的正文（官方 `<workflow-hole>` 载荷）。 */

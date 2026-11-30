@@ -13,12 +13,6 @@ vi.mock('../src/host/service.js', () => ({
     journal = {};
     approvals = new Map();
     panels = new Map<string, string>();
-    saved = {
-      list: vi.fn(async () => ({ workflows: [], invalid: [], shadowed: [] })),
-      get: vi.fn(async () => ({ name: 'saved' })),
-      save: vi.fn(async () => ({ name: 'saved' })),
-      delete: vi.fn(async () => ({ deleted: true })),
-    };
     close = vi.fn();
     setApprovalPort = vi.fn();
     hasPanelSubscribers = vi.fn(() => false);
@@ -29,7 +23,6 @@ vi.mock('../src/host/service.js', () => ({
     amend = vi.fn(async () => ({ ok: true, diagnostics: [], response: 'amended' }));
     fill = vi.fn(async () => ({ ok: true, diagnostics: [], response: 'filled', fill: { siteId: 'hole#1', name: 'h' } }));
     snippet = vi.fn(async () => ({ ok: true, diagnostics: [], logs: [], response: 'done', durationMs: 1 }));
-    save = vi.fn(async () => ({ ok: true, diagnostics: [], response: 'saved', name: 'n', scope: 'project', path: 'p' }));
     list = vi.fn(async () => ({ runs: [] }));
     toolSnapshot = vi.fn(async () => ({ runId: 'run-1' }));
     uiSnapshot = vi.fn(async () => ({ runId: 'run-1' }));
@@ -119,7 +112,7 @@ function exec(agentId = 'agent-1') {
 }
 
 describe('Host entry activation', () => {
-  it('registers exactly the ten model-facing tools and the adapted skill', async () => {
+  it('registers exactly the eight model-facing tools and the adapted skill', async () => {
     const harness = await activate();
     const names = harness.registerTool.mock.calls.map(call => call[0].name).sort();
     expect(names).toEqual([...WORKFLOW_TOOL_NAMES].sort());
@@ -194,10 +187,6 @@ describe('workflow skill gate', () => {
     await expect(create.execute({ script: 'return 1;' }, agent)).rejects.toThrow(/dynamic-workflows/);
     expect(mocks.lastService.create).not.toHaveBeenCalled();
 
-    // saved-only Create is exempt.
-    await create.execute({ saved: { name: 'saved' } }, agent);
-    expect(mocks.lastService.create).toHaveBeenCalledOnce();
-
     // settings-only Amend is exempt.
     const amend = registeredTool(harness, 'AmendWorkflow');
     await amend.execute({ run_id: 'run-1', max_concurrency: 2 }, agent);
@@ -205,7 +194,6 @@ describe('workflow skill gate', () => {
 
     for (const [name, args] of [
       ['FillWorkflowHole', { run_id: 'run-1', hole_id: 'hole#1', script: 'return 1;' }],
-      ['SaveWorkflow', { name: 'n', description: 'd', scope: 'project', script: 'return 1;' }],
       ['EvalWorkflowSnippet', { code: 'return 1;' }],
     ] as const) {
       await expect(registeredTool(harness, name).execute(args, agent)).rejects.toThrow(/dynamic-workflows/);
@@ -213,18 +201,16 @@ describe('workflow skill gate', () => {
 
     (harness.ctx as any).emit('tools/result', { name: 'skill', arguments: { name: 'dynamic-workflows' }, agent: { id: 'agent-1' } }, { isError: false });
     await create.execute({ script: 'return 1;' }, agent);
-    expect(mocks.lastService.create).toHaveBeenCalledTimes(2);
+    expect(mocks.lastService.create).toHaveBeenCalledOnce();
 
     (harness.ctx as any).emit('session/event', { id: 'agent-1' }, { type: 'compaction/start' });
     await expect(create.execute({ script: 'return 1;' }, agent)).rejects.toThrow(/dynamic-workflows/);
 
-    // 重新加载技能后，脚本类工具全部放行（Fill/Save/Eval 与提交脚本的 Create 同一道门）。
+    // 重新加载技能后，脚本类工具全部放行（Fill/Eval 与提交脚本的 Create 同一道门）。
     (harness.ctx as any).emit('tools/result', { name: 'skill', arguments: { name: 'dynamic-workflows' }, agent: { id: 'agent-1' } }, { isError: false });
     await registeredTool(harness, 'FillWorkflowHole').execute({ run_id: 'run-1', hole_id: 'hole#1', script: 'return 1;' }, agent);
-    await registeredTool(harness, 'SaveWorkflow').execute({ name: 'n', description: 'd', scope: 'project', script: 'return 1;' }, agent);
     await registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;' }, agent);
     expect(mocks.lastService.fill).toHaveBeenCalledOnce();
-    expect(mocks.lastService.save).toHaveBeenCalledOnce();
     expect(mocks.lastService.snippet).toHaveBeenCalledOnce();
   });
 
@@ -241,12 +227,10 @@ describe('workflow skill gate', () => {
     await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 999 }, agent)).rejects.toThrow('between 1000 and 600000');
     await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 600_001 }, agent)).rejects.toThrow('between 1000 and 600000');
     await expect(registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 1200.5 }, agent)).rejects.toThrow('integer');
-    await expect(registeredTool(harness, 'SaveWorkflow').execute({ name: 'n', description: 'd', scope: 'project' }, agent)).rejects.toThrow('exactly one script source');
     expect(mocks.lastService.create).not.toHaveBeenCalled();
     expect(mocks.lastService.amend).not.toHaveBeenCalled();
     expect(mocks.lastService.fill).not.toHaveBeenCalled();
     expect(mocks.lastService.snippet).not.toHaveBeenCalled();
-    expect(mocks.lastService.save).not.toHaveBeenCalled();
   });
 
   it('turns a CompileError escaping the service into structured diagnostics and rethrows other failures', async () => {
@@ -294,7 +278,7 @@ describe('workflow skill gate', () => {
     mocks.lastService.panels.clear();
   });
 
-  it('delegates the ten tools to the service API with tool-origin options', async () => {
+  it('delegates the eight tools to the service API with tool-origin options', async () => {
     const harness = await activate();
     const agent = exec();
     (harness.ctx as any).emit('tools/result', { name: 'skill', arguments: { name: 'dynamic-workflows' }, agent: { id: 'agent-1' } }, { isError: false });
@@ -334,17 +318,6 @@ describe('workflow skill gate', () => {
 
     await registeredTool(harness, 'ResolveWorkflowQuestion').execute({ question_id: 'q-1', answer: 'yes' }, agent);
     expect(mocks.lastService.answer).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-1' }), 'q-1', 'yes');
-
-    const saved = await registeredTool(harness, 'ListSavedWorkflows').execute({}, agent);
-    expect(saved).toEqual({ workflows: [], invalid: [] });
-
-    await registeredTool(harness, 'SaveWorkflow').execute({ name: 'n', description: 'd', scope: 'project', script: 'return 1;' }, agent);
-    expect(mocks.lastService.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: 'agent-1' }),
-      expect.objectContaining({ name: 'n', scope: 'project' }),
-      expect.any(AbortSignal),
-      expect.objectContaining({ origin: 'tool', toolName: 'SaveWorkflow' }),
-    );
 
     await registeredTool(harness, 'EvalWorkflowSnippet').execute({ code: 'return 1;', timeoutMs: 2000 }, agent);
     expect(mocks.lastService.snippet).toHaveBeenLastCalledWith(

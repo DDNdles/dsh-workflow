@@ -1,5 +1,9 @@
 {
-  "meta": { "title": "Workflows", "description": "Typed, durable multi-agent workflows with timelines and artifacts." },
+  "meta": {
+    "title": "Dynamic workflows",
+    "description": "Orchestrate multi-agent workflows from chat with /workflow, pre-run review, live phase timelines, concurrency and model controls, and subagent inspection.",
+    "detail": "docs/DETAIL.md"
+  },
   "panel": "Workflows",
   "title": "Workflow center",
   "subtitle": "Runs, saved definitions and review",
@@ -219,7 +223,7 @@
     "path": "Path"
   },
   "chat": { "active": "Active workflows", "progress": "{settled}/{observed} steps", "lastEvent": "Last event", "questions": "{count} questions", "holes": "{count} holes", "openRun": "Open run details" },
-  "tab": { "unavailableTitle": "No conversation", "unavailable": "Open a workflow from the workflow center or from a conversation card.", "pickRun": "Choose a run from the workflow center." },
+  "tab": { "unavailableTitle": "No conversation", "unavailable": "Open a workflow from a conversation card.", "pickRun": "Open a run from a conversation card." },
   "transcript": {
     "title": "Transcript",
     "loading": "Loading transcript…",

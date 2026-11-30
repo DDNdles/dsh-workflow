@@ -10,7 +10,6 @@ import {
   WORKFLOW_TOOL_NAMES,
 } from '../src/host/tool-contracts.js';
 import { WORKFLOW_TOOL_OUTPUT_BUDGET } from '../src/host/service-api.js';
-import { SAVED_WORKFLOW_SENTINEL } from '../src/host/saved.js';
 import { transformSkillBody } from '../src/host/skill-body.js';
 import {
   WORKFLOW_DEFAULT_CONCURRENCY_FLOOR,
@@ -241,14 +240,13 @@ describe('contract snapshot', () => {
     expect(snapshot.artifactCaps.extensionContentTypes).toHaveLength(17);
   });
 
-  test('default concurrency, saved sentinel and skill paths match the sources', () => {
+  test('default concurrency and skill paths match the sources', () => {
     expect(snapshot.defaultConcurrency.floor).toBe(WORKFLOW_DEFAULT_CONCURRENCY_FLOOR);
     expect(snapshot.defaultConcurrency.ceiling).toBe(WORKFLOW_DEFAULT_CONCURRENCY_MAX);
     expect(snapshot.defaultConcurrency.reserved).toBe(WORKFLOW_RESERVED_PARALLELISM);
     for (const [cores, expected] of Object.entries(snapshot.defaultConcurrency.examples)) {
       expect(resolveWorkflowDefaultConcurrency(() => Number(cores))).toBe(expected);
     }
-    expect(snapshot.savedSentinel).toBe(SAVED_WORKFLOW_SENTINEL);
     for (const [from, to] of Object.entries(snapshot.skillPaths)) {
       expect(transformSkillBody(`before ${from} after`)).toContain(String(to));
     }

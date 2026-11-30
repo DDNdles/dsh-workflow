@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { PenLine, RotateCw } from 'lucide-react';
+import { PenLine } from 'lucide-react';
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
 import { narrowTimelineToFill } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-holes.js';
 import {
@@ -121,6 +121,38 @@ export function timelineRun(snapshot: any) {
   };
 }
 
+export function WorkflowStatusDot({
+  tone,
+  size = 14,
+  className = '',
+}: {
+  tone: string;
+  size?: number;
+  className?: string;
+}) {
+  const showRing = tone === 'is-done' || tone === 'is-failed';
+  const showHalo = tone === 'is-running';
+  return (
+    <span aria-hidden="true" className={`dwf-status-dot ${tone} ${className}`.trim()}>
+      <svg
+        className="dwf-status-dot-svg"
+        height={size}
+        viewBox="0 0 16 16"
+        width={size}
+      >
+        {showHalo ? <circle className="dwf-tl-lamp-halo-svg" cx={8} cy={8} r={5.4} /> : null}
+        {showRing ? <circle className="dwf-tl-lamp-ring-svg" cx={8} cy={8} r={5.1} /> : null}
+        <circle
+          className="dwf-tl-lamp-core-svg"
+          cx={8}
+          cy={8}
+          r={tone === 'is-pending' ? 3.25 : 3.4}
+        />
+      </svg>
+    </span>
+  );
+}
+
 function TimelineLedge({
   ledge,
   onSelect,
@@ -140,7 +172,7 @@ function TimelineLedge({
     >
       <span aria-hidden="true" className="dwf-tl-ledge-dots">
         {ledge.dots.map((dotStatus, idx) => (
-          <span className={`dwf-tl-ledge-dot is-${dotStatus}`} key={idx} />
+          <WorkflowStatusDot className="dwf-tl-ledge-dot" key={idx} size={10} tone={`is-${dotStatus}`} />
         ))}
       </span>
       <span className="dwf-tl-ledge-count dwf-num">+{ledge.overflowCount}</span>
@@ -171,9 +203,35 @@ function StationLamp({
       className={`dwf-tl-lamp ${tone} ${hasWaitingHole ? 'has-hole' : ''}`.trim()}
       title={waitingText}
     >
-      <span className="dwf-tl-lamp-core" />
-      {status === 'running' ? <span aria-hidden="true" className="dwf-tl-lamp-halo" /> : null}
-      {hasWaitingHole ? <span aria-hidden="true" className="dwf-tl-lamp-hole-ring" /> : null}
+      <svg
+        aria-hidden="true"
+        className="dwf-tl-lamp-svg"
+        height={16}
+        viewBox="0 0 16 16"
+        width={16}
+      >
+        {status === 'running' ? (
+          <circle className="dwf-tl-lamp-halo-svg" cx={8} cy={8} r={5.4} />
+        ) : null}
+        {status === 'done' || status === 'failed' ? (
+          <circle className="dwf-tl-lamp-ring-svg" cx={8} cy={8} r={5.1} />
+        ) : null}
+        {hasWaitingHole ? (
+          <circle
+            className="dwf-tl-lamp-hole-svg"
+            cx={8}
+            cy={8}
+            r={6}
+            strokeDasharray="2.2 2"
+          />
+        ) : null}
+        <circle
+          className="dwf-tl-lamp-core-svg"
+          cx={8}
+          cy={8}
+          r={status === 'pending' ? 3.25 : 3.4}
+        />
+      </svg>
     </span>
   );
 }
@@ -279,6 +337,17 @@ export function WorkflowTimeline({
           onScroll={(e) => {
             setScrollLeft(e.currentTarget.scrollLeft);
             setScrollWidth(e.currentTarget.scrollWidth);
+          }}
+          onWheel={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollWidth <= el.clientWidth + 2) return;
+            if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+            const nextLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + e.deltaY));
+            if (nextLeft !== el.scrollLeft) {
+              el.scrollLeft = nextLeft;
+              setScrollLeft(nextLeft);
+              e.preventDefault();
+            }
           }}
           ref={scrollerRef}
         >
@@ -431,7 +500,6 @@ export function WorkflowTimeline({
               const top = fillsH + arcsH + track * RAIL_ROW;
               const left = stationX(idx);
               const waited = station.hole?.since !== undefined ? formatWaited(station.hole.since, now) : undefined;
-              const rounds = station.rounds ?? 0;
               const fraction = station.fraction;
               const titleText = [
                 name,
@@ -445,12 +513,6 @@ export function WorkflowTimeline({
                 <span className="dwf-tl-head-chip">
                   <StationLamp hole={station.hole} status={station.status} waitingText={titleText} />
                   <span className="dwf-tl-head-name">{name}</span>
-                  {rounds > 1 ? (
-                    <span className="dwf-tl-head-rounds dwf-num" title={t('timeline.rounds', { count: rounds })}>
-                      <RotateCw aria-hidden="true" size={10} />
-                      {rounds}
-                    </span>
-                  ) : null}
                   {fraction && fraction.observed > 0 ? (
                     <span className="dwf-tl-head-frac dwf-num">
                       {fraction.settled}/{fraction.observed}

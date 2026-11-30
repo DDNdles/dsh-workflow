@@ -164,7 +164,7 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
     expect(claims('dshWorkflow/not-an-endpoint')).toBe(false);
   });
 
-  test('the model-facing tool set is exactly the ten contract tools', () => {
+  test('the model-facing tool set is exactly the eight contract tools', () => {
     const hint = 'The packed dist may predate src/host/tool-contracts.ts; run npm run build before packing.';
     expect(registeredTools.map((tool) => tool.name).sort(), hint).toEqual([...parity.tools].sort());
     for (const tool of registeredTools) {
@@ -179,7 +179,7 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
     expect(registeredSkills[0].name).toBe('dynamic-workflows');
     expect(typeof registeredSkills[0].source).toBe('string');
     expect((registeredSkills[0].source as string).length).toBeGreaterThan(0);
-    expect(registeredSkills[0].content).toContain('.dsh/workflows');
+    expect(registeredSkills[0].content).toContain('.dsh/workflow-drafts');
     expect(registeredSkills[0].content).not.toContain('.zcode/workflows');
     expect(registeredSkills[0].content.length).toBeGreaterThan(1000);
   });

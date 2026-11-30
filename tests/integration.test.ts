@@ -290,40 +290,6 @@ describe('Fill, Amend, Resume, Save, List', () => {
     await waitForHole(h, runId);
   });
 
-  it('saves with script_path, rejects a missing scope, and rejects the inline sentinel', async () => {
-    const h = await host();
-    const body = trivialScript('saved');
-    const draft = await writeText(h.cwd, 'draft.ts', `/* zcode-workflow\ndescription: draft\n*/\n${body}`);
-    const saved = await h.service.save(h.agent, {
-      name: 'from-path', description: 'from a draft', scope: 'project', script_path: draft,
-    }, new AbortController().signal);
-    expect(saved.ok).toBe(true);
-    expect(saved.path).toContain(path.join('.dsh', 'workflows', 'from-path.dwf.ts'));
-    expect(saved.overwritten).toBeUndefined();
-    const savedText = await readText(h.cwd, '.dsh/workflows/from-path.dwf.ts');
-    expect(savedText).toContain(body);
-    // script_path 的元数据块被剥掉，换成这次调用声明的字段。
-    expect(savedText).toContain('description: from a draft');
-    expect(savedText).not.toContain('description: draft');
-    // 再存一次同名：overwritten 必须出现。
-    const again = await h.service.save(h.agent, {
-      name: 'from-path', description: 'again', scope: 'project', script: body,
-    }, new AbortController().signal);
-    expect(again.ok).toBe(true);
-    expect(again.overwritten).toBe(true);
-    // 缺 scope：服务层也拒绝（schema 之外的第二道）。
-    await expect(h.service.save(h.agent, { name: 'x', description: 'x', script: body } as any, new AbortController().signal))
-      .rejects.toThrow(/scope/i);
-    // 内联 sentinel：专门的错误，不写盘。
-    const sentinel = await h.service.save(h.agent, {
-      name: 'inline', description: 'inline', scope: 'project', script: `/* zcode-workflow\ndescription: x\n*/\n${body}`,
-    }, new AbortController().signal);
-    expect(sentinel.ok).toBe(false);
-    expect(sentinel.response).toContain('/* zcode-workflow');
-    expect(sentinel.path).toContain(path.join('.dsh', 'workflows', 'inline.dwf.ts'));
-    expect(await exists(path.join(h.cwd, '.dsh/workflows/inline.dwf.ts'))).toBe(false);
-  });
-
   it('lists runs of the whole project cwd with ownership and UI-only fields', async () => {
     const workspace = await sharedWorkspace();
     const a = await host({ workspace, agentId: 'session-a' });
@@ -359,20 +325,6 @@ describe('Fill, Amend, Resume, Save, List', () => {
 // ————————————————————————————— 审批策略与 adjustment —————————————————————————————
 
 describe('approval policy and adjustment', () => {
-  it('keeps Save asking after a session-wide Create approval', async () => {
-    const h = await host();
-    h.approval.outcome = 'allowed-session';
-    const created = await h.service.create(h.agent, { name: 'session', script: trivialScript(1) }, new AbortController().signal, { origin: 'tool', toolName: 'CreateWorkflow' });
-    expect(created.ok).toBe(true);
-    h.approval.outcome = 'allowed-once';
-    const saved = await h.service.save(h.agent, {
-      name: 'after-session', description: 'still asks', scope: 'project', script: trivialScript(2),
-    }, new AbortController().signal, { origin: 'tool', toolName: 'SaveWorkflow' });
-    expect(saved.ok).toBe(true);
-    expect(h.approval.requests.map(request => request.toolName)).toEqual(['CreateWorkflow', 'SaveWorkflow']);
-    await waitForRunStatus(h.service, created.backgroundTaskId!, 'completed');
-  });
-
   it('asks for a Fill of a run the user stopped and skips it for an owned predecessor', async () => {
     const h = await host();
     const run = {
@@ -440,17 +392,6 @@ describe('approval policy and adjustment', () => {
     const metadata = h.service.journal.metadata<any>(result.backgroundTaskId!);
     expect(metadata.subagentModel).toBe('test/model');
     await waitForRunStatus(h.service, result.backgroundTaskId!, 'completed');
-  });
-
-  it('hides Always-allow on the Save approval payload', async () => {
-    const h = await host({ approval: { available: false } });
-    const pending = h.service.save(h.agent, {
-      name: 'save-payload', description: 'review', scope: 'project', script: trivialScript(1),
-    }, new AbortController().signal, { origin: 'ui', toolName: 'SaveWorkflow' });
-    const id = await waitForApproval(h.service, h.agent.id);
-    expect((h.service.approvals.get(id) as any).payload.allowAlways).toBe(false);
-    await h.service.approve(h.agent.id, id, 'allow');
-    await expect(pending).resolves.toMatchObject({ ok: true });
   });
 });
 
@@ -541,7 +482,7 @@ describe('driver persistent agents', () => {
     // actor 工具面减法表覆盖编排、内省、提问与嵌套代理。
     const record = h.subagents.records.get(harness.session.id)!;
     for (const name of [
-      'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'SaveWorkflow', 'EvalWorkflowSnippet',
+      'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'EvalWorkflowSnippet',
       'ResumeWorkflowRun', 'ResolveWorkflowQuestion', 'GetWorkflowRun', 'ListWorkflowRuns',
       'subagent', 'ask_user_question',
     ]) {
@@ -1154,28 +1095,7 @@ describe('host approval bridge', () => {
   });
 });
 
-describe('Save approval payload and report truncation', () => {
-  it('carries path/overwrite/shadowing and no adjustable model on the Save payload', async () => {
-    const h = await host({ approval: { available: false } });
-    await h.service.saved.save(h.cwd, 'dup', 'global', { description: 'global copy' }, trivialScript(1), false);
-    const pending = h.service.save(h.agent, {
-      name: 'dup', description: 'project copy', scope: 'project', script: trivialScript(2),
-    }, new AbortController().signal, { origin: 'ui', toolName: 'SaveWorkflow' });
-    const id = await waitForApproval(h.service, h.agent.id);
-    const payload = (h.service.approvals.get(id) as any).payload;
-    expect(payload).toMatchObject({
-      operation: 'save',
-      allowAlways: false,
-      adjustable_settings: { subagent_model: false },
-      overwrite: false,
-      path: expect.stringContaining('.dsh/workflows/dup.dwf.ts'),
-      shadowing: 'hides_global',
-    });
-    // save/fill/eval 的 adjustment 必须被忽略：传了也不改落点、不报错。
-    await h.service.approve(h.agent.id, id, 'allow', undefined, { max_concurrency: 7 });
-    await expect(pending).resolves.toMatchObject({ ok: true, scope: 'project' });
-  });
-
+describe('report truncation', () => {
   it('marks reportItems truncated at 256 entries for one preset artifact', async () => {
     const h = await host();
     const script = [
@@ -1192,27 +1112,6 @@ describe('Save approval payload and report truncation', () => {
     const report = await h.service.reportItems(h.agent, runId, 'many');
     expect(report.items).toHaveLength(256);
     expect(report.truncated).toBe(true);
-  });
-});
-
-describe('saved definitions and symlinked directories', () => {
-  it('refuses a saved directory that links outside the project', async (context) => {
-    const h = await host();
-    const outside = path.join(h.workspace.root, 'outside-saved');
-    await fs.mkdir(outside, { recursive: true });
-    await fs.writeFile(path.join(outside, 'evil.dwf.ts'), '/* zcode-workflow\ndescription: evil\n*/\nreturn 1;\n', 'utf8');
-    const directory = path.join(h.cwd, '.dsh', 'workflows');
-    await fs.mkdir(path.dirname(directory), { recursive: true });
-    try {
-      await fs.symlink(outside, directory, process.platform === 'win32' ? 'junction' : 'dir');
-    } catch (error: any) {
-      if (error?.code === 'EPERM' || error?.code === 'EACCES') { context.skip(); return; }
-      throw error;
-    }
-    await expect(h.service.saved.get(h.cwd, 'evil', 'project')).rejects.toThrow(/escape|outside|contained/i);
-    const listed = await h.service.saved.list(h.cwd);
-    expect(listed.workflows.map(workflow => workflow.name)).not.toContain('evil');
-    expect(listed.invalid?.some(entry => entry.path.includes('evil.dwf.ts'))).toBe(true);
   });
 });
 

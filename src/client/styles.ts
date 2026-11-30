@@ -3,6 +3,7 @@ export const ZCODE_CSS = `
    --dwf-* tokens onto plugin roots ensures Light & Dark theme inheritance works. */
 .dwf,
 .dwf-turncard-list,
+.dwf-input-dock,
 .dwf-approval,
 .dwf-run-detail,
 .dwf-tl-wrap,
@@ -364,12 +365,26 @@ export const ZCODE_CSS = `
   width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dwf-text-subtlest) 45%, transparent) transparent;
 }
 
 .dwf-tl-scroller::-webkit-scrollbar {
-  display: none;
+  height: 5px;
+}
+
+.dwf-tl-scroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dwf-tl-scroller::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--dwf-text-subtlest) 38%, transparent);
+}
+
+.dwf-tl-scroller:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--dwf-text-subtlest) 62%, transparent);
 }
 
 .dwf-tl-canvas {
@@ -500,9 +515,9 @@ button.dwf-tl-head-btn {
 .dwf-tl-head-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   max-width: 100%;
-  padding: 0 7px 0 12px;
+  padding: 0 7px 0 9px;
   background: var(--dwf-card-bg);
   line-height: 20px;
 }
@@ -512,47 +527,64 @@ button.dwf-tl-head-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 10px;
-  height: 10px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 
-.dwf-tl-lamp-core {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--dwf-card-bg);
-  border: 1.5px solid var(--dwf-text-subtlest);
+.dwf-tl-lamp-svg,
+.dwf-status-dot-svg {
+  display: block;
+  overflow: visible;
 }
 
-.dwf-tl-lamp.is-done .dwf-tl-lamp-core {
-  background: var(--dwf-success);
-  border-color: var(--dwf-success);
+.dwf-tl-lamp-core-svg {
+  fill: var(--dwf-card-bg);
+  stroke: var(--dwf-text-subtlest);
+  stroke-width: 1.5;
 }
 
-.dwf-tl-lamp.is-running .dwf-tl-lamp-core {
-  background: var(--dwf-warning);
-  border-color: var(--dwf-warning);
+.dwf-tl-lamp.is-done .dwf-tl-lamp-core-svg,
+.dwf-status-dot.is-done .dwf-tl-lamp-core-svg {
+  fill: var(--dwf-success);
+  stroke: none;
 }
 
-.dwf-tl-lamp.is-failed .dwf-tl-lamp-core {
-  background: var(--dwf-danger);
-  border-color: var(--dwf-danger);
+.dwf-tl-lamp.is-running .dwf-tl-lamp-core-svg,
+.dwf-status-dot.is-running .dwf-tl-lamp-core-svg {
+  fill: var(--dwf-warning);
+  stroke: none;
 }
 
-.dwf-tl-lamp-halo {
-  position: absolute;
-  inset: -2px;
-  border-radius: 9999px;
-  background: var(--dwf-warning);
+.dwf-tl-lamp.is-failed .dwf-tl-lamp-core-svg,
+.dwf-status-dot.is-failed .dwf-tl-lamp-core-svg {
+  fill: var(--dwf-danger);
+  stroke: none;
+}
+
+.dwf-tl-lamp.is-done .dwf-tl-lamp-ring-svg,
+.dwf-status-dot.is-done .dwf-tl-lamp-ring-svg {
+  fill: var(--dwf-success);
+  fill-opacity: 0.16;
+}
+
+.dwf-tl-lamp.is-failed .dwf-tl-lamp-ring-svg,
+.dwf-status-dot.is-failed .dwf-tl-lamp-ring-svg {
+  fill: var(--dwf-danger);
+  fill-opacity: 0.2;
+}
+
+.dwf-tl-lamp-halo-svg {
+  fill: var(--dwf-warning);
+  transform-box: fill-box;
+  transform-origin: center;
   animation: dwf-pulse-halo 1.6s ease-in-out infinite;
 }
 
-.dwf-tl-lamp-hole-ring {
-  position: absolute;
-  inset: -3px;
-  border-radius: 9999px;
-  border: 1.5px dashed var(--dwf-warning);
+.dwf-tl-lamp-hole-svg {
+  fill: none;
+  stroke: var(--dwf-warning);
+  stroke-width: 1.35;
 }
 
 .dwf-tl-head-name {
@@ -655,27 +687,9 @@ button.dwf-tl-head-btn {
 }
 
 .dwf-tl-ledge-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 9999px;
-  background: var(--dwf-text-subtlest);
-}
-
-.dwf-tl-ledge-dot.is-done {
-  background: var(--dwf-success);
-}
-
-.dwf-tl-ledge-dot.is-running {
-  background: var(--dwf-warning);
-}
-
-.dwf-tl-ledge-dot.is-failed {
-  background: var(--dwf-danger);
-}
-
-.dwf-tl-ledge-dot.is-pending {
-  background: transparent;
-  border: 1.25px solid var(--dwf-text-subtlest);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .dwf-tl-scrollbar {
@@ -957,23 +971,10 @@ button.dwf-tl-head-btn {
 }
 
 .dwf-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--dwf-text-subtlest);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-}
-
-.dwf-status-dot.is-done {
-  background: var(--dwf-success);
-}
-
-.dwf-status-dot.is-running {
-  background: var(--dwf-warning);
-}
-
-.dwf-status-dot.is-failed {
-  background: var(--dwf-danger);
 }
 
 .dwf-status-word {
@@ -1094,15 +1095,520 @@ button.dwf-tl-head-btn {
 }
 
 .dwf-input {
-  height: 28px;
-  min-width: 140px;
-  flex: 1 1 160px;
+  height: 30px;
+  min-width: 0;
+  width: 100%;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--dwf-border);
   background: var(--dwf-bg);
   color: var(--dwf-text);
   font-size: 12.5px;
+}
+
+/* ============================================================
+   Model Selector (ZCode-style grouped dropdown + effort picker)
+   ============================================================ */
+
+.dwf-model-select-wrap {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+}
+
+.dwf-model-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.dwf-model-select-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dwf-model-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--dwf-border);
+  border-radius: var(--dsw-radius-md, 7px);
+  background: var(--dwf-bg);
+  color: var(--dwf-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.dwf-model-trigger:hover:not(:disabled) {
+  background: var(--dwf-surface-hover);
+}
+
+.dwf-model-trigger[aria-expanded='true'] {
+  border-color: var(--dwf-accent);
+}
+
+.dwf-model-trigger-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dwf-model-trigger-ic {
+  flex: none;
+  color: var(--dwf-text-subtle);
+}
+
+.dwf-model-trigger-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.dwf-model-trigger-sub {
+  flex: none;
+  font-size: 11px;
+  color: var(--dwf-text-subtlest);
+}
+
+.dwf-model-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 220px;
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 40;
+  padding: 4px;
+  border: 1px solid var(--dwf-border);
+  border-radius: var(--dsw-radius-lg, 10px);
+  background: var(--dsw-alias-bg-layer-2, var(--dwf-card-bg));
+  box-shadow: var(--dsw-elevation-prominent, 0 10px 28px rgba(0, 0, 0, 0.28));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dwf-model-popover[hidden] {
+  display: none;
+}
+
+.dwf-model-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dwf-border-subtle);
+  margin-top: 2px;
+}
+
+.dwf-model-group-label {
+  padding: 4px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--dwf-text-subtlest);
+  letter-spacing: 0.02em;
+}
+
+.dwf-model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dwf-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dwf-model-option:hover:not(:disabled) {
+  background: var(--dwf-surface-hover);
+}
+
+.dwf-model-option.is-active {
+  background: color-mix(in srgb, var(--dwf-accent) 12%, transparent);
+}
+
+.dwf-model-option-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dwf-model-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.dwf-model-option-id {
+  font-size: 10.5px;
+  color: var(--dwf-text-subtlest);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dwf-model-option-check {
+  flex: none;
+  color: var(--dwf-accent);
+}
+
+.dwf-model-effort {
+  flex: none;
+  height: 32px;
+  max-width: 104px;
+  padding: 0 7px;
+  border: 1px solid var(--dwf-border);
+  border-radius: var(--dsw-radius-md, 7px);
+  background: var(--dwf-bg);
+  color: var(--dwf-text);
+  font-size: 12px;
+}
+
+/* ============================================================
+   Run Config Card (p4 fix: compact ZCode settings layout)
+   ============================================================ */
+
+.dwf-run-config-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--dwf-border);
+  background: var(--dwf-panel);
+}
+
+.dwf-run-config-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+.dwf-run-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dwf-run-config-field-wide {
+  grid-column: 1 / -1;
+}
+
+.dwf-run-config-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--dwf-text-subtle);
+}
+
+.dwf-run-config-control {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--dsw-radius-md, 7px);
+  font-size: 12.5px;
+}
+
+.dwf-run-config-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+}
+
+.dwf-run-config-num {
+  width: 56px;
+  height: 32px;
+  text-align: center;
+  padding: 0 6px;
+}
+
+.dwf-run-config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dwf-border-subtle);
+}
+
+.dwf-run-config-apply {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+/* ============================================================
+   In-Sidebar Actor Conversation View (p2 fix)
+   ============================================================ */
+
+.dwf-actor-chat-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dwf-actor-chat-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dwf-border-subtle);
+  background: var(--dwf-bg);
+}
+
+.dwf-actor-chat-identity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dwf-actor-chat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--dwf-text);
+}
+
+.dwf-actor-chat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dwf-actor-chat-body {
+  padding: 8px 12px 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ============================================================
+   Composer Input Dock (Todo-style compact workflow card, Item 6)
+   ============================================================ */
+
+.dwf-input-dock {
+  box-sizing: border-box;
+  width: calc(100% - var(--dsh-composer-side-clearance, 16px) * 2 - var(--dsh-composer-dock-inset, 8px) * 4);
+  max-width: calc(var(--dsh-composer-card-max-width, 768px) - var(--dsh-composer-dock-inset, 8px) * 4);
+  border-radius: var(--dsw-radius-lg, 12px);
+  background: var(--dsw-specific-menu, var(--dwf-card-bg));
+  backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+  box-shadow: var(--dsw-elevation-panel, 0 2px 10px rgba(0, 0, 0, 0.08));
+  border: 0.5px solid var(--dsw-alias-border-l1, var(--dwf-border));
+  flex: none;
+  margin: 0 auto 6px;
+  overflow: hidden;
+  color: var(--dwf-text);
+  font-family: inherit;
+}
+
+.dwf-input-dock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px;
+}
+
+.dwf-input-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dwf-input-dock-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dwf-input-dock-lead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dwf-text-subtle);
+}
+
+.dwf-input-dock-lead.is-running {
+  color: var(--dwf-warning);
+}
+
+.dwf-input-dock-lead.is-done {
+  color: var(--dwf-success);
+}
+
+.dwf-input-dock-lead.is-failed {
+  color: var(--dwf-danger);
+}
+
+.dwf-input-dock-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dwf-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dwf-input-dock-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  color: var(--dwf-text-subtlest);
+  white-space: nowrap;
+}
+
+.dwf-input-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.dwf-input-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dwf-text-subtle);
+  cursor: pointer;
+}
+
+.dwf-input-dock-btn:hover:not(:disabled) {
+  background: var(--dwf-surface-hover);
+  color: var(--dwf-text);
+}
+
+.dwf-input-dock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-top: 6px;
+  border-top: 1px solid var(--dwf-border-subtle);
+}
+
+.dwf-input-dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.dwf-input-dock-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--dwf-border-subtle);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--dwf-text-subtle);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  flex: none;
+}
+
+.dwf-input-dock-tab.is-active {
+  border-color: var(--dwf-border);
+  background: var(--dwf-surface);
+  color: var(--dwf-text);
+}
+
+.dwf-input-dock-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dwf-input-dock-timeline {
+  --dwf-card-bg: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #19191d));
+  padding: 2px 0;
+  min-width: 0;
+}
+
+.dwf-input-dock-fallback {
+  min-width: 0;
+}
+
+.dwf-input-dock-loading {
+  padding: 6px 2px;
+  font-size: 12px;
+  color: var(--dwf-text-subtlest);
+}
+
+.dwf-input-dock-actors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+
+.dwf-actor-model-select {
+  flex: 1 1 180px;
+  min-width: 160px;
 }
 
 .dwf-save-check {
@@ -1230,15 +1736,19 @@ button.dwf-tl-head-btn {
 
 .dwf-spine-rail-svg {
   position: absolute;
-  top: 0;
+  top: -0.5px;
   left: 0;
-  bottom: 0;
+  bottom: -0.5px;
+  height: calc(100% + 1px);
+  overflow: visible;
   pointer-events: none;
+  z-index: 2;
 }
 
 .dwf-spine-line {
   stroke: var(--dwf-border);
-  stroke-width: 1.5;
+  stroke-width: 1.25;
+  shape-rendering: geometricPrecision;
 }
 
 .dwf-spine-line.is-done {
@@ -1261,46 +1771,61 @@ button.dwf-tl-head-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
 }
 
-.dwf-spine-lamp-core {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--dwf-bg);
-  border: 1.5px solid var(--dwf-text-subtlest);
+.dwf-spine-lamp-svg {
+  display: block;
+  overflow: visible;
 }
 
-.dwf-spine-lamp.is-done .dwf-spine-lamp-core {
-  background: var(--dwf-success);
-  border-color: var(--dwf-success);
+.dwf-spine-lamp-cutout {
+  fill: var(--dwf-bg);
 }
 
-.dwf-spine-lamp.is-running .dwf-spine-lamp-core {
-  background: var(--dwf-warning);
-  border-color: var(--dwf-warning);
+.dwf-spine-lamp-core-svg {
+  fill: var(--dwf-bg);
+  stroke: var(--dwf-text-subtlest);
+  stroke-width: 1.5;
 }
 
-.dwf-spine-lamp.is-failed .dwf-spine-lamp-core {
-  background: var(--dwf-danger);
-  border-color: var(--dwf-danger);
+.dwf-spine-lamp.is-done .dwf-spine-lamp-core-svg {
+  fill: var(--dwf-success);
+  stroke: none;
 }
 
-.dwf-spine-lamp-halo {
-  position: absolute;
-  inset: -1px;
-  border-radius: 9999px;
-  background: var(--dwf-warning);
+.dwf-spine-lamp.is-running .dwf-spine-lamp-core-svg {
+  fill: var(--dwf-warning);
+  stroke: none;
+}
+
+.dwf-spine-lamp.is-failed .dwf-spine-lamp-core-svg {
+  fill: var(--dwf-danger);
+  stroke: none;
+}
+
+.dwf-spine-lamp.is-done .dwf-spine-lamp-ring-svg {
+  fill: var(--dwf-success);
+  fill-opacity: 0.16;
+}
+
+.dwf-spine-lamp.is-failed .dwf-spine-lamp-ring-svg {
+  fill: var(--dwf-danger);
+  fill-opacity: 0.2;
+}
+
+.dwf-spine-lamp-halo-svg {
+  fill: var(--dwf-warning);
+  transform-box: fill-box;
+  transform-origin: center;
   animation: dwf-pulse-halo 1.6s ease-in-out infinite;
 }
 
-.dwf-spine-lamp-hole-ring {
-  position: absolute;
-  inset: -2px;
-  border-radius: 9999px;
-  border: 1.5px dashed var(--dwf-warning);
+.dwf-spine-lamp-hole-svg {
+  fill: none;
+  stroke: var(--dwf-warning);
+  stroke-width: 1.35;
 }
 
 .dwf-spine-row-btn {
@@ -1309,6 +1834,7 @@ button.dwf-tl-head-btn {
   gap: 8px;
   width: 100%;
   min-height: 36px;
+  box-sizing: border-box;
   padding: 5px 14px 5px 40px;
   border: none;
   background: transparent;
@@ -1330,10 +1856,12 @@ button.dwf-tl-head-btn {
 .dwf-spine-title {
   flex: 1 1 auto;
   min-width: 0;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13.5px;
+  line-height: 20px;
   color: var(--dwf-text);
 }
 
@@ -1349,12 +1877,28 @@ button.dwf-tl-head-btn {
   flex-shrink: 0;
 }
 
+.dwf-spine-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .dwf-spine-cluster {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
   --dwf-avatar-ring: var(--dwf-bg);
+}
+
+.dwf-spine-faces-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 52px;
+  flex-shrink: 0;
 }
 
 .dwf-spine-ws-icon {
@@ -1374,9 +1918,19 @@ button.dwf-tl-head-btn {
   margin-left: -4px;
 }
 
-.dwf-spine-cluster-more,
-.dwf-spine-frac,
-.dwf-spine-rounds {
+.dwf-spine-cluster-more {
+  display: inline-block;
+  width: 24px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--dwf-text-subtlest);
+  flex-shrink: 0;
+}
+
+.dwf-spine-frac {
+  display: inline-block;
+  min-width: 36px;
+  text-align: right;
   font-size: 12px;
   color: var(--dwf-text-subtlest);
   flex-shrink: 0;
@@ -1385,7 +1939,12 @@ button.dwf-tl-head-btn {
 .dwf-spine-rounds {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
+  min-width: 32px;
+  font-size: 12px;
+  color: var(--dwf-text-subtlest);
+  flex-shrink: 0;
 }
 
 .dwf-spine-chev {
@@ -2113,8 +2672,8 @@ button.dwf-tl-head-btn {
   .dwf-arrive,
   .dwf-spin,
   .dwf-whale-running,
-  .dwf-tl-lamp-halo,
-  .dwf-spine-lamp-halo {
+  .dwf-tl-lamp-halo-svg,
+  .dwf-spine-lamp-halo-svg {
     animation: none !important;
   }
 }

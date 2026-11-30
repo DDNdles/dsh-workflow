@@ -2,7 +2,7 @@ export const WORKFLOW_COMMAND_NAME = 'workflow';
 
 /** 空参数时的用法文本：不发起创作、不调用 followup，只告诉用户怎么用。 */
 export const WORKFLOW_COMMAND_USAGE =
-  'Usage: /workflow <what the workflow should do>. Example: /workflow review the uncommitted changes and report only confirmed defects. Open Workflows from the sidebar to inspect runs and saved definitions.';
+  'Usage: /workflow <what the workflow should do>. Example: /workflow review the uncommitted changes and report only confirmed defects.';
 
 /**
  * `/workflow` 展开后交给主代理的用户消息正文。与上游内置命令同形：required-skill 前言在
@@ -29,8 +29,7 @@ export function WORKFLOW_COMMAND_BODY(rawInput: string): string {
     '`CreateWorkflow` tool. (`CreateWorkflow` is the dynamic-workflow tool. Do not use the',
     'legacy `Workflow` tool. Do not substitute the Agent tool.)',
     '',
-    'Saved definitions live under .dsh/workflows in this project; drafts live under',
-    '.dsh/workflow-drafts. Wait for the user confirmation and handle run notifications.',
+    'Draft scripts live under .dsh/workflow-drafts. Wait for the user confirmation and handle run notifications.',
     '',
   ].join('\n');
 }

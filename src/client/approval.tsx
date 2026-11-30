@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleHelp, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { buildWorkflowTimeline } from '../../vendor/zcode/presentation/ui/components/workflow-timeline/timeline-model.js';
+import { WorkflowModelSelect, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import { rpc as callRpc } from './rpc.js';
 import { WorkflowTimeline } from './timeline.js';
 
@@ -9,6 +10,7 @@ type Rpc = (endpoint: string, payload?: Record<string, unknown>, signal?: AbortS
 
 export interface ApprovalCardProps {
   approval: any;
+  ctx?: any;
   t: Translator;
   rpc: Rpc;
   onChanged?: () => void | Promise<void>;
@@ -17,7 +19,7 @@ export interface ApprovalCardProps {
   defaultPermission?: string;
   /**
    * `detail` = 嵌在 dsh 原生审批卡（或原生预览）里的富详情：只暂存模型/并发调整，
-   * 允许/拒绝仍由 dsh 的卡裁决。默认 `decision` 是工作流中心自己的完整审批卡。
+   * 允许/拒绝仍由 dsh 的卡裁决。默认 `decision` 是完整审批卡。
    */
   variant?: 'decision' | 'detail';
 }
@@ -69,7 +71,7 @@ export function approvalAdjustment(approval: any, draft: ApprovalDraft): Record<
  * scripts show the script instead), and the four decisions. Errors stay inline —
  * the host message is the detail, never a browser alert.
  */
-export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = false, defaultPermission, variant }: ApprovalCardProps) {
+export function ApprovalCard({ approval, ctx, t, rpc, onChanged, onError, disabled = false, defaultPermission, variant }: ApprovalCardProps) {
   const detail = variant === 'detail' || approval?.native === true;
   const holes: any[] = approval.holes ?? [];
   const graph = approval.graph;
@@ -82,11 +84,6 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const baselinePermission = typeof approval.subagentPermission === 'string'
     ? approval.subagentPermission
     : (typeof defaultPermission === 'string' && defaultPermission ? defaultPermission : 'inherit');
-  // 官方 SaveWorkflow 的 `shadowing` 是枚举，不是对象；未知值一律不渲染（fail closed）。
-  const shadowing: 'hides_global' | 'hidden_by_project' | undefined =
-    approval.shadowing === 'hides_global' || approval.shadowing === 'hidden_by_project'
-      ? approval.shadowing
-      : undefined;
 
   const hasStations = useMemo(() => {
     if (!graph || !Array.isArray(graph.steps) || graph.steps.length === 0) return false;
@@ -107,6 +104,7 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
   const [concurrency, setConcurrency] = useState(initialConcurrency);
   const [model, setModel] = useState(initialModel);
   const [permission, setPermission] = useState(baselinePermission);
+  const [modelGroups, setModelGroups] = useState<ModelProviderGroup[]>([]);
 
   useEffect(() => { setSourceOpen(!hasStations); }, [hasStations, approval.id]);
   useEffect(() => {
@@ -118,6 +116,16 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
     setError('');
     setAdjusted(false);
   }, [approval.id, baselinePermission]);
+  useEffect(() => {
+    if (!canAdjustModel) return;
+    const controller = new AbortController();
+    void loadModelCatalog((signal) => rpc('models', {}, signal), ctx, controller.signal)
+      .then((groups) => {
+        if (!controller.signal.aborted) setModelGroups(groups);
+      })
+      .catch(() => { /* optional model catalog */ });
+    return () => controller.abort();
+  }, [canAdjustModel, ctx, rpc]);
 
   const holeLabels = useMemo(() => new Map(holes.map((hole: any) => [hole.siteId, { name: hole.name, type: hole.type }])), [holes]);
   const timelineSnapshot = useMemo(() => ({ nodes: [], actors: [], events: [], pendingQuestions: [], holes }), [holes]);
@@ -195,7 +203,15 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
       <SlidersHorizontal size={14} />
       <span>{t('approval.adjust.model')}:</span>
       {canAdjustModel
-        ? <input className="dwf-input dwf-approval-model-input" aria-label={t('approval.adjust.model')} value={model} placeholder={t('approval.defaultModel')} onChange={event => setModel(event.target.value)} disabled={busy} />
+        ? <WorkflowModelSelect
+            ariaLabel={t('approval.adjust.model')}
+            className="dwf-approval-model-input"
+            disabled={busy}
+            groups={modelGroups}
+            inheritLabel={t('approval.defaultModel')}
+            onChange={setModel}
+            value={model}
+          />
         : <code>{approval.subagentModel || t('approval.defaultModel')}</code>}
     </div>
     {canAdjustModel && <div className="dwf-approval-model" data-testid="approval-permission-control">
@@ -229,15 +245,6 @@ export function ApprovalCard({ approval, t, rpc, onChanged, onError, disabled = 
       : <div className="dwf-approval-concurrency" data-testid="approval-concurrency-readonly">
         <span>{t('approval.adjust.concurrency')}: <code>{initialConcurrency}</code></span>
       </div>}
-
-    {approval.path && <div className="dwf-approval-save" data-testid="approval-save-target">
-      <div className="dwf-approval-save-path">
-        <span>{t('approval.save.path')}</span>
-        <code>{approval.path}</code>
-      </div>
-      {approval.overwrite === true && <div className="dwf-message" data-kind="warning" data-testid="approval-save-overwrite">{t('approval.save.overwrite')}</div>}
-      {shadowing && <div className="dwf-message" data-kind="warning" data-testid="approval-save-shadowing" data-shadowing={shadowing}>{t(shadowing === 'hides_global' ? 'approval.save.hidesGlobal' : 'approval.save.hiddenByProject')}</div>}
-    </div>}
 
     {detail
       ? (phaseNames.length > 0 || stepNames.length > 0
@@ -337,6 +344,7 @@ export function ApprovalDetail(props: any) {
   }
   return <ApprovalCard
     approval={state.approval}
+    ctx={ctx}
     t={t}
     rpc={(endpoint, payload, signal) => callRpc(ctx, sessionId, endpoint, payload, signal)}
     variant="detail"
