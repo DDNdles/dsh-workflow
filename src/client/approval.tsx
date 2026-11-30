@@ -207,6 +207,7 @@ export function ApprovalCard({ approval, ctx, t, rpc, onChanged, onError, disabl
             ariaLabel={t('approval.adjust.model')}
             className="dwf-approval-model-input"
             disabled={busy}
+            effortLabel={t('run.reasoningEffort')}
             groups={modelGroups}
             inheritLabel={t('approval.defaultModel')}
             onChange={setModel}

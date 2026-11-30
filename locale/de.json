@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Workflows",
-    "description": "Typisierte, langlebige Multi-Agenten-Workflows mit Zeitachsen und Artefakten.",
+    "title": "Dynamische Workflows",
+    "description": "Orchestrieren Sie Multi-Agenten-Workflows im Chat mit /workflow, Vorab-Prüfung, Live-Phasen-Zeitachse, Parallelitäts- und Modellsteuerung sowie Subagenten-Inspektion.",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Workflows",
@@ -123,7 +123,7 @@
     "possiblyInterrupted": "Möglicherweise unterbrochen",
     "viewHorizontal": "Graphansicht",
     "viewSpine": "Listenansicht",
-    "resumedFrom": "Geändert aus Lauf",
+    "resumedFrom": "Angepasst aus Lauf",
     "supersededBy": "Ersetzt durch",
     "summary": {
       "subagentModel": "Subagent {model}",
@@ -146,7 +146,8 @@
       "provider": "Vom Anbieter gestoppt",
       "interrupted": "Unterbrochen beim Beenden des Hosts",
       "superseded": "Durch einen neueren Lauf ersetzt"
-    }
+    },
+    "reasoningEffort": "Denktiefe"
   },
   "timeline": {
     "workflow": "Workflow",
@@ -189,7 +190,9 @@
     "retry": "Erneut versuchen",
     "cancel": "Abbrechen",
     "close": "Schließen",
-    "back": "Zurück"
+    "back": "Zurück",
+    "expand": "Aufklappen",
+    "collapse": "Zuklappen"
   },
   "source": {
     "title": "Workflow-Quellcode",
@@ -342,7 +345,7 @@
     "noContent": "(kein Text)"
   },
   "settings": {
-    "nav": "Workflows",
+    "nav": "Dynamische Workflows",
     "title": "Workflow-Einstellungen",
     "subtitle": "Auslösung, Bestätigung und Sandbox-/Modellvererbung der Hauptsitzung festlegen.",
     "saved": "Gespeichert",

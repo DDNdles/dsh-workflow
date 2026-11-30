@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Workflows",
-    "description": "Workflows multi-agents typés et durables avec chronologies et artefacts.",
+    "title": "Workflows dynamiques",
+    "description": "Orchestrez des workflows multi-agents depuis le chat avec /workflow, revue préalable, chronologie en direct, réglage de la concurrence et des modèles, et inspection des sous-agents.",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Workflows",
@@ -123,7 +123,7 @@
     "possiblyInterrupted": "Possiblement interrompue",
     "viewHorizontal": "Vue graphe",
     "viewSpine": "Vue liste",
-    "resumedFrom": "Ajustée depuis l'exécution",
+    "resumedFrom": "Ajusté depuis l’exécution",
     "supersededBy": "Remplacée par",
     "summary": {
       "subagentModel": "Sous-agent {model}",
@@ -146,7 +146,8 @@
       "provider": "Arrêté par le fournisseur",
       "interrupted": "Interrompu à l'arrêt de l'hôte",
       "superseded": "Remplacé par une exécution plus récente"
-    }
+    },
+    "reasoningEffort": "Intensité de raisonnement"
   },
   "timeline": {
     "workflow": "Workflow",
@@ -189,7 +190,9 @@
     "retry": "Réessayer",
     "cancel": "Annuler",
     "close": "Fermer",
-    "back": "Retour"
+    "back": "Retour",
+    "expand": "Développer",
+    "collapse": "Réduire"
   },
   "source": {
     "title": "Source du workflow",
@@ -342,7 +345,7 @@
     "noContent": "(aucun texte)"
   },
   "settings": {
-    "nav": "Workflows",
+    "nav": "Workflows dynamiques",
     "title": "Paramètres des workflows",
     "subtitle": "Contrôle le déclenchement, la confirmation et l'héritage sandbox/modèle de la session principale.",
     "saved": "Enregistré",

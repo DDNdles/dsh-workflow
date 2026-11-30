@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Flujos de trabajo",
-    "description": "Flujos de trabajo multiagente tipados y duraderos con líneas de tiempo y artefactos.",
+    "title": "Flujos dinámicos",
+    "description": "Orquesta flujos de trabajo multiagente desde el chat con /workflow, revisión previa, línea de tiempo en vivo, control de concurrencia y modelos, e inspección de subagentes.",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Flujos de trabajo",
@@ -123,7 +123,7 @@
     "possiblyInterrupted": "Posiblemente interrumpida",
     "viewHorizontal": "Vista de grafo",
     "viewSpine": "Vista de lista",
-    "resumedFrom": "Ajustada desde la ejecución",
+    "resumedFrom": "Ajustado desde ejecución",
     "supersededBy": "Reemplazada por",
     "summary": {
       "subagentModel": "Subagente {model}",
@@ -146,7 +146,8 @@
       "provider": "Detenido por el proveedor",
       "interrupted": "Interrumpido al detenerse el host",
       "superseded": "Reemplazado por una ejecución más reciente"
-    }
+    },
+    "reasoningEffort": "Nivel de razonamiento"
   },
   "timeline": {
     "workflow": "Flujo",
@@ -189,7 +190,9 @@
     "retry": "Reintentar",
     "cancel": "Cancelar",
     "close": "Cerrar",
-    "back": "Atrás"
+    "back": "Atrás",
+    "expand": "Expandir",
+    "collapse": "Contraer"
   },
   "source": {
     "title": "Código fuente del flujo",
@@ -342,7 +345,7 @@
     "noContent": "(sin texto)"
   },
   "settings": {
-    "nav": "Flujos",
+    "nav": "Flujos dinámicos",
     "title": "Configuración de flujos",
     "subtitle": "Controla el disparo, la confirmación y la herencia de sandbox y modelo de la sesión principal.",
     "saved": "Guardado",

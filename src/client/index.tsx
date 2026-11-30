@@ -824,9 +824,10 @@ export function WorkflowInputDock(props: any) {
               <Maximize2 size={13} />
             </button>
             <button
-              aria-label={collapsed ? t('chat.openRun') : t('common.close')}
+              aria-label={collapsed ? t('common.expand') : t('common.collapse')}
               className="dwf-input-dock-btn"
               onClick={() => setCollapsed((prev) => !prev)}
+              title={collapsed ? t('common.expand') : t('common.collapse')}
               type="button"
             >
               {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}

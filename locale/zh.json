@@ -123,7 +123,7 @@
     "possiblyInterrupted": "可能已中断",
     "viewHorizontal": "横向时间线",
     "viewSpine": "阶段清单",
-    "resumedFrom": "调整自 run",
+    "resumedFrom": "调整自运行",
     "supersededBy": "已被替代",
     "summary": {
       "subagentModel": "子代理 {model}",
@@ -146,7 +146,8 @@
       "provider": "提供商停止",
       "interrupted": "宿主停止时被中断",
       "superseded": "已被更新的运行替代"
-    }
+    },
+    "reasoningEffort": "思考强度"
   },
   "timeline": {
     "workflow": "工作流",
@@ -189,7 +190,9 @@
     "retry": "重试",
     "cancel": "取消",
     "close": "关闭",
-    "back": "返回"
+    "back": "返回",
+    "expand": "展开",
+    "collapse": "收起"
   },
   "source": {
     "title": "工作流源码",
@@ -342,7 +345,7 @@
     "noContent": "（无文本）"
   },
   "settings": {
-    "nav": "工作流",
+    "nav": "动态工作流",
     "title": "工作流设置",
     "subtitle": "控制工作流触发方式、确认审批流，以及与主会话一致的沙箱与模型策略。",
     "saved": "已保存",

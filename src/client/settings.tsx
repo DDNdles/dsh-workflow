@@ -362,6 +362,7 @@ export function WorkflowSettingsView({
               ariaLabel={t('settings.model.title')}
               className="dwf-select-rich"
               disabled={saving}
+              effortLabel={t('run.reasoningEffort')}
               groups={modelGroups}
               inheritLabel={t('settings.model.inherit')}
               onChange={(nextModel) => void applyPatch({ defaultSubagentModel: nextModel })}

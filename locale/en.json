@@ -146,7 +146,8 @@
       "provider": "Stopped by the provider",
       "interrupted": "Interrupted when the host stopped",
       "superseded": "Superseded by a newer run"
-    }
+    },
+    "reasoningEffort": "Reasoning effort"
   },
   "timeline": {
     "workflow": "Workflow",
@@ -189,7 +190,9 @@
     "retry": "Retry",
     "cancel": "Cancel",
     "close": "Close",
-    "back": "Back"
+    "back": "Back",
+    "expand": "Expand",
+    "collapse": "Collapse"
   },
   "source": {
     "title": "Workflow source",
@@ -342,7 +345,7 @@
     "noContent": "(no text)"
   },
   "settings": {
-    "nav": "Workflows",
+    "nav": "Dynamic workflows",
     "title": "Workflow Settings",
     "subtitle": "Control how workflows trigger, request confirmation, and inherit main session sandbox & models.",
     "saved": "Saved",

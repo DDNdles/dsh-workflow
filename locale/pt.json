@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Fluxos de trabalho",
-    "description": "Fluxos multiagente tipados e duráveis com linhas do tempo e artefatos.",
+    "title": "Fluxos dinâmicos",
+    "description": "Orquestre fluxos multiagente no chat com /workflow, revisão prévia, linha do tempo ao vivo, controle de concorrência e modelos e inspeção de subagentes.",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Fluxos",
@@ -146,7 +146,8 @@
       "provider": "Interrompido pelo provedor",
       "interrupted": "Interrompido quando o host parou",
       "superseded": "Substituído por uma execução mais recente"
-    }
+    },
+    "reasoningEffort": "Nível de raciocínio"
   },
   "timeline": {
     "workflow": "Fluxo",
@@ -189,7 +190,9 @@
     "retry": "Tentar novamente",
     "cancel": "Cancelar",
     "close": "Fechar",
-    "back": "Voltar"
+    "back": "Voltar",
+    "expand": "Expandir",
+    "collapse": "Recolher"
   },
   "source": {
     "title": "Código-fonte do fluxo",
@@ -342,7 +345,7 @@
     "noContent": "(sem texto)"
   },
   "settings": {
-    "nav": "Fluxos",
+    "nav": "Fluxos dinâmicos",
     "title": "Configurações de fluxo",
     "subtitle": "Controle o acionamento, a confirmação e a herança de sandbox e modelo da sessão principal.",
     "saved": "Salvo",

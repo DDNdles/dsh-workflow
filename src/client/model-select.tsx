@@ -108,6 +108,7 @@ function joinModelValue(base: string, effort: string): string {
 
 export interface WorkflowModelSelectProps {
   ariaLabel: string;
+  effortLabel?: string;
   value: string;
   groups: readonly ModelProviderGroup[];
   inheritLabel: string;
@@ -118,12 +119,13 @@ export interface WorkflowModelSelectProps {
 }
 
 /**
- * ZCode-style grouped model selector: "Follow session model" leading option + provider-grouped
+ * Grouped model selector: "Follow session model" leading option + provider-grouped
  * selectable models + optional inline reasoning effort selector when the chosen model exposes
  * reasoning efforts.
  */
 export function WorkflowModelSelect({
   ariaLabel,
+  effortLabel,
   value,
   groups,
   inheritLabel,
@@ -274,7 +276,7 @@ export function WorkflowModelSelect({
 
         {matched && efforts.length > 0 ? (
           <select
-            aria-label={`${ariaLabel} reasoning effort`}
+            aria-label={effortLabel ? `${ariaLabel} · ${effortLabel}` : ariaLabel}
             className="dwf-model-effort"
             disabled={disabled}
             onChange={(event) => onChange(joinModelValue(matched.canonical, event.target.value))}

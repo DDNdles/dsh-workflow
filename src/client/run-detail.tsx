@@ -641,6 +641,7 @@ export function RunDetail({
                 <WorkflowModelSelect
                   ariaLabel={t('approval.adjust.model')}
                   disabled={busyAction === 'configureRun'}
+                  effortLabel={t('run.reasoningEffort')}
                   groups={modelGroups}
                   inheritLabel={t('approval.defaultModel')}
                   onChange={setRunModelDraft}
@@ -1073,6 +1074,7 @@ export function RunDetail({
                             ariaLabel={`${label} ${t('approval.adjust.model')}`}
                             className="dwf-actor-model-select"
                             disabled={busyAction === `actor:${aid}`}
+                            effortLabel={t('run.reasoningEffort')}
                             groups={modelGroups}
                             inheritLabel={t('approval.defaultModel')}
                             onChange={(nextModel) => setActorDrafts((prev) => ({
