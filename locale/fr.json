@@ -401,8 +401,10 @@
     },
     "model": {
       "title": "Modèle de sous-agent par défaut",
-      "description": "Laisser vide pour suivre dynamiquement le modèle de la session principale.",
-      "inherit": "Suivre le modèle de la conversation principale"
+      "description": "Suivre le modèle de la session principale, laisser le modèle principal choisir ou fixer un modèle.",
+      "inherit": "Suivre le modèle de la conversation principale",
+      "auto": "Choix libre par le modèle principal",
+      "autoDesc": "Laisser le modèle principal choisir les modèles selon la tâche"
     }
   },
   "errors": {

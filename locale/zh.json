@@ -387,22 +387,24 @@
         "desc": "始终与当前主会话的沙箱和权限模式一致。"
       },
       "read-only": {
-        "label": "只读（read-only）",
+        "label": "只读",
         "desc": "限制子代理仅可在项目工作区内只读访问。"
       },
       "workspace-write": {
-        "label": "工作区读写（workspace-write）",
+        "label": "工作区读写",
         "desc": "允许子代理在当前项目目录内读写文件。"
       },
       "danger-full-access": {
-        "label": "完全权限（danger-full-access）",
+        "label": "完全权限",
         "desc": "允许子代理使用完全访问沙箱权限。"
       }
     },
     "model": {
       "title": "默认子代理模型",
-      "description": "留空则默认跟随当前主会话所选模型。",
-      "inherit": "跟随主会话模型"
+      "description": "默认跟随主会话模型，也可交由主会话模型自选，或指定固定模型。",
+      "inherit": "跟随主会话模型",
+      "auto": "主会话模型自选",
+      "autoDesc": "允许主会话模型按子任务自主挑选可用模型"
     }
   },
   "errors": {

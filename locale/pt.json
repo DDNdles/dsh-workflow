@@ -401,8 +401,10 @@
     },
     "model": {
       "title": "Modelo padrão do subagente",
-      "description": "Deixe vazio para acompanhar o modelo da conversa principal.",
-      "inherit": "Seguir modelo da conversa principal"
+      "description": "Acompanhe o modelo da conversa principal, deixe o modelo principal escolher ou fixe um modelo.",
+      "inherit": "Seguir modelo da conversa principal",
+      "auto": "Escolha automática pelo modelo principal",
+      "autoDesc": "Permite que o modelo principal escolha modelos por tarefa"
     }
   },
   "errors": {

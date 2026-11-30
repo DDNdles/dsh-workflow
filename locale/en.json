@@ -401,8 +401,10 @@
     },
     "model": {
       "title": "Default subagent model",
-      "description": "Leave empty to follow the main conversation model dynamically.",
-      "inherit": "Follow main conversation model"
+      "description": "Follow the main conversation model, let the main session model choose, or pin a specific model.",
+      "inherit": "Follow main conversation model",
+      "auto": "Main session model auto-select",
+      "autoDesc": "Let the main session model choose models per task"
     }
   },
   "errors": {

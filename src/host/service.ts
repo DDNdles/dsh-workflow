@@ -43,6 +43,7 @@ import {
 } from './tool-contracts.js';
 import {
   WorkflowSettingsStore,
+  isAutoSubagentModel,
   isSessionApprovalPolicyNever,
   normalizeSubagentPermissionMode,
   resolveEffectiveSandboxMode,
@@ -242,6 +243,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   private approvalPort?: ApprovalPort;
   private readonly fillQueues = new Map<string, Promise<unknown>>();
   private readonly rejectedFills = new Map<string, string>();
+  private cachedModelCatalogSummary = '';
 
   constructor(readonly ctx: Host, readonly home: string) {
     this.backend = new NativeActorBackend(ctx);
@@ -284,6 +286,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const next = this.settingsStore.update(patch);
     if (previous.triggerMode !== next.triggerMode) {
       this.syncAllSessionToolGates();
+    }
+    if (isAutoSubagentModel(next.defaultSubagentModel)) {
+      void this.refreshModelCatalogSummary().catch(() => {});
     }
     this.publish();
     return next;
@@ -521,7 +526,58 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
       }));
       result.push({ id, name: provider.name ?? id, models });
     }
+    this.cachedModelCatalogSummary = this.formatModelCatalogSummary(result);
     return result;
+  }
+
+  private formatModelCatalogSummary(groups: readonly { id: string; name: string; models: unknown[] }[]): string {
+    const lines: string[] = [];
+    for (const group of groups) {
+      for (const raw of group.models as any[]) {
+        const modelId = typeof raw?.id === 'string' ? raw.id.trim() : '';
+        if (!modelId) continue;
+        const canonical = `${group.id}/${modelId}`;
+        const label = typeof raw?.name === 'string' && raw.name.trim() && raw.name.trim() !== modelId
+          ? raw.name.trim()
+          : '';
+        const efforts = Array.isArray(raw?.reasoning?.efforts)
+          ? raw.reasoning.efforts.map((e: any) => (typeof e?.id === 'string' ? e.id.trim() : '')).filter(Boolean)
+          : [];
+        const details: string[] = [];
+        if (label) details.push(label);
+        if (efforts.length > 0) details.push(`efforts: ${efforts.join(', ')}`);
+        lines.push(details.length > 0 ? `- ${canonical} (${details.join('; ')})` : `- ${canonical}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  private formatAutoModelGuidance(catalogSummary: string): string {
+    const header = [
+      'Workflow subagent model policy: Main session auto-select (`defaultSubagentModel: auto`) is enabled in Workflow Settings.',
+      'When authoring a workflow with `CreateWorkflow` or `AmendWorkflow`, you may autonomously pick the most suitable model for the whole run (`subagent_model`) or per subagent (`agent("name", { model: "providerId/modelId" })` or `model("providerId/modelId")`) based on task difficulty, speed, and cost, without asking the user for permission first.',
+      'Use exact `providerId/modelId` identifiers from the available DSH models (append `$effort` when selecting a reasoning effort); omit `model` to inherit the main session model.',
+    ];
+    if (catalogSummary) {
+      header.push('Available DSH models:', catalogSummary);
+    }
+    return header.join('\n');
+  }
+
+  async refreshModelCatalogSummary(): Promise<string> {
+    await this.models();
+    return this.cachedModelCatalogSummary;
+  }
+
+  getAutoModelGuidanceSync(): string {
+    if (!isAutoSubagentModel(this.settingsStore.get().defaultSubagentModel)) return '';
+    return this.formatAutoModelGuidance(this.cachedModelCatalogSummary);
+  }
+
+  async buildAutoModelGuidance(): Promise<string> {
+    if (!isAutoSubagentModel(this.settingsStore.get().defaultSubagentModel)) return '';
+    const summary = await this.refreshModelCatalogSummary();
+    return this.formatAutoModelGuidance(summary);
   }
 
   private liveAgent(parent: Host | string | undefined): Host | undefined {
@@ -530,9 +586,9 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   async resolveRoute(value: string | undefined, parent: Host | string): Promise<WorkflowRoute> {
     const parentRoute = resolveSessionModelRoute(this.liveAgent(parent));
-    if (!value) {
+    if (!value || isAutoSubagentModel(value)) {
       const configuredDefault = this.settingsStore.get().defaultSubagentModel?.trim();
-      if (configuredDefault) {
+      if (configuredDefault && !isAutoSubagentModel(configuredDefault)) {
         try {
           return await this.resolveExplicitRoute(configuredDefault, parentRoute);
         } catch (error) {

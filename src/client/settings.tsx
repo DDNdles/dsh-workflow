@@ -21,6 +21,8 @@ import type {
   WorkflowTriggerMode,
 } from '../host/settings.js';
 
+const AUTO_SUBAGENT_MODEL = 'auto';
+
 type Translator = (key: string, params?: Record<string, unknown>) => string;
 
 const DEFAULT_SETTINGS: WorkflowPluginSettings = {
@@ -360,6 +362,11 @@ export function WorkflowSettingsView({
           control={
             <WorkflowModelSelect
               ariaLabel={t('settings.model.title')}
+              autoOption={{
+                value: AUTO_SUBAGENT_MODEL,
+                label: t('settings.model.auto'),
+                description: t('settings.model.autoDesc'),
+              }}
               className="dwf-select-rich"
               disabled={saving}
               effortLabel={t('run.reasoningEffort')}

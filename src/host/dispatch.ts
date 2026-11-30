@@ -52,6 +52,9 @@ export interface WorkflowHostService extends WorkflowServiceApi, WorkflowApprova
   activateSession(sessionId: string): void;
   syncSessionToolGate(agent: any): void;
   assertToolExecutionAllowed(agent: any, toolName: string): void;
+  refreshModelCatalogSummary?(): Promise<string>;
+  getAutoModelGuidanceSync?(): string;
+  buildAutoModelGuidance?(): Promise<string>;
 }
 
 /** 带稳定错误码的业务失败；dispatch 原样透出 code，不再靠文本猜。 */

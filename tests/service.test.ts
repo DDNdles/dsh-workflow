@@ -802,6 +802,30 @@ describe('read and control surfaces', () => {
       provider: 'provider-a',
       model: 'only-a',
     });
+    expect(await service.buildAutoModelGuidance()).toBe('');
+
+    // Supports 'auto' (main session model auto-select): falls back to parent when omitted,
+    // allows explicit picks, and builds live available-model guidance for the main session.
+    await service.updateSettings({ defaultSubagentModel: 'auto' });
+    await expect(service.resolveRoute(undefined, switchedParent)).resolves.toEqual({
+      provider: 'provider-b',
+      model: 'shared-model',
+      reasoningEffort: 'high',
+    });
+    await expect(service.resolveRoute('auto', switchedParent)).resolves.toEqual({
+      provider: 'provider-b',
+      model: 'shared-model',
+      reasoningEffort: 'high',
+    });
+    await expect(service.resolveRoute('provider-a/only-a', switchedParent)).resolves.toEqual({
+      provider: 'provider-a',
+      model: 'only-a',
+    });
+    const guidance = await service.buildAutoModelGuidance();
+    expect(guidance).toContain('defaultSubagentModel: auto');
+    expect(guidance).toContain('provider-a/only-a');
+    expect(guidance).toContain('provider-b/only-b');
+    expect(service.getAutoModelGuidanceSync()).toContain('provider-a/only-a');
   });
 
   it('allows the main session to configure run & actor permissions and models', async () => {

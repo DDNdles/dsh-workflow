@@ -401,8 +401,10 @@
     },
     "model": {
       "title": "Standard-Subagent-Modell",
-      "description": "Leer lassen, um dynamisch dem Modell der Hauptsitzung zu folgen.",
-      "inherit": "Modell der Hauptsitzung folgen"
+      "description": "Dem Modell der Hauptsitzung folgen, die Hauptsitzung frei wählen lassen oder ein festes Modell festlegen.",
+      "inherit": "Modell der Hauptsitzung folgen",
+      "auto": "Hauptsitzungsmodell wählt selbst",
+      "autoDesc": "Das Hauptsitzungsmodell wählt passende Modelle je Aufgabe"
     }
   },
   "errors": {

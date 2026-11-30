@@ -5,6 +5,19 @@ export type WorkflowTriggerMode = 'alwaysOn' | 'onDemand' | 'disabled';
 export type WorkflowApprovalMode = 'ask' | 'alwaysAllow';
 export type SubagentPermissionMode = 'inherit' | 'read-only' | 'workspace-write' | 'danger-full-access';
 
+/** Sentinel value for `defaultSubagentModel` letting the main session LLM pick models autonomously. */
+export const AUTO_SUBAGENT_MODEL = 'auto';
+
+export function isAutoSubagentModel(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === AUTO_SUBAGENT_MODEL;
+}
+
+export function normalizeDefaultSubagentModel(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return isAutoSubagentModel(trimmed) ? AUTO_SUBAGENT_MODEL : trimmed;
+}
+
 export interface WorkflowPluginSettings {
   triggerMode: WorkflowTriggerMode;
   approvalMode: WorkflowApprovalMode;
@@ -57,7 +70,7 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowPluginSettings 
       ?? DEFAULT_WORKFLOW_SETTINGS.defaultSubagentPermission,
     defaultSubagentModel:
       typeof input.defaultSubagentModel === 'string'
-        ? input.defaultSubagentModel.trim()
+        ? normalizeDefaultSubagentModel(input.defaultSubagentModel)
         : DEFAULT_WORKFLOW_SETTINGS.defaultSubagentModel,
   };
 }
@@ -142,7 +155,7 @@ export class WorkflowSettingsStore {
       if (typeof patch.defaultSubagentModel !== 'string') {
         throw new Error('defaultSubagentModel must be a string');
       }
-      next.defaultSubagentModel = patch.defaultSubagentModel.trim();
+      next.defaultSubagentModel = normalizeDefaultSubagentModel(patch.defaultSubagentModel);
     }
     this.cache = next;
     this.persist();

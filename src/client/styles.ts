@@ -1272,6 +1272,14 @@ button.dwf-tl-head-btn {
   white-space: nowrap;
 }
 
+.dwf-model-option-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--dwf-text-subtlest);
+  margin-top: 2px;
+  white-space: normal;
+}
+
 .dwf-model-option-check {
   flex: none;
   color: var(--dwf-accent);

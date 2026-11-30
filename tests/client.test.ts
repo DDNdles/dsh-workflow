@@ -955,6 +955,20 @@ describe('tab title, model select, and dock UX fixes', () => {
     expect(html).toContain('DeepSeek Reasoner');
     expect(html).toContain('class="dwf-model-effort"');
     expect(html).toContain('High');
+
+    const autoHtml = renderToStaticMarkup(React.createElement(WorkflowModelSelect, {
+      ariaLabel: 'Subagent model',
+      value: 'auto',
+      groups,
+      inheritLabel: 'Follow session',
+      autoOption: { value: 'auto', label: 'Main session auto-select', description: 'Pick models per task' },
+      onChange: () => {},
+      testId: 'test-model-select',
+    }));
+    expect(autoHtml).toContain('Main session auto-select');
+    expect(autoHtml).toContain('Pick models per task');
+    expect(autoHtml).toContain('data-testid="test-model-select-auto"');
+    expect(autoHtml).not.toContain('dwf-mono">auto<');
   });
 
   it('selects live runs first and latest recent terminal run for the composer dock', () => {

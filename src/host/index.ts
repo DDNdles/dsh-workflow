@@ -10,6 +10,7 @@ import { parseSkill } from './skill.js';
 import { transformSkillBody } from './skill-body.js';
 import { WORKFLOW_COMMAND_BODY, WORKFLOW_COMMAND_USAGE } from './command.js';
 import { dispatch, type WorkflowHostService } from './dispatch.js';
+import { isAutoSubagentModel } from './settings.js';
 import type { ApprovalPort, HostApprovalOutcome, ServiceCallOptions } from './service-api.js';
 import { validateEvalInput } from './service-helpers.js';
 import { CompileError } from '../core/compile.js';
@@ -262,6 +263,28 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
     service.syncSessionToolGate(existingAgent);
   }
 
+  if (isAutoSubagentModel(service.getSettings().defaultSubagentModel)) {
+    void service.refreshModelCatalogSummary?.().catch(() => {});
+  }
+  if (typeof ctx?.inject === 'function') {
+    ctx.inject(['systemPrompt'], (inner: any) => {
+      if (typeof inner?.systemPrompt?.section !== 'function') return;
+      inner.systemPrompt.section({
+        name: 'dsh-workflow:subagent-model',
+        order: inner.systemPrompt.getSectionOrder?.('TOOL_SUBAGENT') ?? 90,
+        interpolate: false,
+        text: (context: any) => {
+          const agentId = typeof context?.agent?.id === 'string' ? context.agent.id : '';
+          if (agentId.startsWith('dwfa-')) return '';
+          const currentSettings = service.getSettings();
+          if (currentSettings.triggerMode === 'disabled') return '';
+          if (!isAutoSubagentModel(currentSettings.defaultSubagentModel)) return '';
+          return service.getAutoModelGuidanceSync?.() ?? '';
+        },
+      });
+    });
+  }
+
   const existing = ctx.commands.find?.(undefined, 'workflow');
   if (existing) {
     ctx.logger.warn('dsh-workflow: a /workflow command is already registered in this profile; skipping the workflow command to avoid replacing it');
@@ -283,8 +306,12 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
         if (typeof agent?.id === 'string') {
           service.activateSession(agent.id);
         }
+        const baseBody = WORKFLOW_COMMAND_BODY(String(rawInput));
+        const autoGuidance = isAutoSubagentModel(service.getSettings().defaultSubagentModel)
+          ? (await service.buildAutoModelGuidance?.().catch(() => '')) ?? ''
+          : '';
         await agent.followup(createUserMessage({
-          content: [{ type: 'text', text: WORKFLOW_COMMAND_BODY(String(rawInput)) }],
+          content: [{ type: 'text', text: autoGuidance ? `${baseBody}\n${autoGuidance}\n` : baseBody }],
           source: { kind: 'user' },
         }));
         return { kind: 'success' };

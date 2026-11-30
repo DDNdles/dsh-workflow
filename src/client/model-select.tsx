@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Cpu } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Sparkles } from 'lucide-react';
 
 export interface ModelEffortOption {
   id: string;
@@ -106,12 +106,19 @@ function joinModelValue(base: string, effort: string): string {
   return effort ? `${base}$${effort}` : base;
 }
 
+export interface WorkflowModelSpecialOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
 export interface WorkflowModelSelectProps {
   ariaLabel: string;
   effortLabel?: string;
   value: string;
   groups: readonly ModelProviderGroup[];
   inheritLabel: string;
+  autoOption?: WorkflowModelSpecialOption;
   disabled?: boolean;
   className?: string;
   testId?: string;
@@ -119,9 +126,9 @@ export interface WorkflowModelSelectProps {
 }
 
 /**
- * Grouped model selector: "Follow session model" leading option + provider-grouped
- * selectable models + optional inline reasoning effort selector when the chosen model exposes
- * reasoning efforts.
+ * Grouped model selector: "Follow session model" leading option + optional "auto" mode +
+ * provider-grouped selectable models + optional inline reasoning effort selector when the
+ * chosen model exposes reasoning efforts.
  */
 export function WorkflowModelSelect({
   ariaLabel,
@@ -129,6 +136,7 @@ export function WorkflowModelSelect({
   value,
   groups,
   inheritLabel,
+  autoOption,
   disabled = false,
   className = '',
   testId,
@@ -137,6 +145,7 @@ export function WorkflowModelSelect({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { base, effort } = splitModelValue(value);
+  const isAuto = Boolean(autoOption && base.toLowerCase() === autoOption.value.toLowerCase());
 
   useEffect(() => {
     if (!open) return;
@@ -155,7 +164,7 @@ export function WorkflowModelSelect({
   }, [open]);
 
   const matched = useMemo(() => {
-    if (!base) return undefined;
+    if (!base || isAuto) return undefined;
     for (const group of groups) {
       for (const model of group.models) {
         const canonical = `${group.id}/${model.id}`;
@@ -165,16 +174,23 @@ export function WorkflowModelSelect({
       }
     }
     return undefined;
-  }, [base, groups]);
+  }, [base, groups, isAuto]);
 
   const efforts = matched?.model.reasoning?.efforts ?? [];
   const activeEffort = effort || matched?.model.reasoning?.defaultEffort || '';
   const triggerText = !base
     ? inheritLabel
-    : matched
-      ? matched.model.name
-      : base;
+    : isAuto
+      ? autoOption!.label
+      : matched
+        ? matched.model.name
+        : base;
   const triggerSub = matched ? matched.group.name : undefined;
+  const triggerTitle = !base
+    ? inheritLabel
+    : isAuto
+      ? (autoOption!.description || autoOption!.label)
+      : value;
 
   return (
     <div className={`dwf-model-select-wrap ${className}`.trim()} data-testid={testId} ref={rootRef}>
@@ -187,11 +203,13 @@ export function WorkflowModelSelect({
             className="dwf-model-trigger"
             disabled={disabled}
             onClick={() => setOpen((current) => !current)}
-            title={value || inheritLabel}
+            title={triggerTitle}
             type="button"
           >
             <span className="dwf-model-trigger-copy">
-              <Cpu aria-hidden="true" className="dwf-model-trigger-ic" size={13} />
+              {isAuto
+                ? <Sparkles aria-hidden="true" className="dwf-model-trigger-ic" size={13} />
+                : <Cpu aria-hidden="true" className="dwf-model-trigger-ic" size={13} />}
               <span className="dwf-model-trigger-name">{triggerText}</span>
               {triggerSub ? <span className="dwf-model-trigger-sub">{triggerSub}</span> : null}
             </span>
@@ -220,6 +238,29 @@ export function WorkflowModelSelect({
               </span>
               {!base ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
             </button>
+
+            {autoOption ? (
+              <button
+                aria-selected={isAuto}
+                className={`dwf-model-option ${isAuto ? 'is-active' : ''}`.trim()}
+                data-testid={testId ? `${testId}-auto` : undefined}
+                disabled={disabled}
+                onClick={() => {
+                  setOpen(false);
+                  if (!isAuto) onChange(autoOption.value);
+                }}
+                role="option"
+                type="button"
+              >
+                <span className="dwf-model-option-copy">
+                  <span className="dwf-model-option-name">{autoOption.label}</span>
+                  {autoOption.description ? (
+                    <span className="dwf-model-option-desc">{autoOption.description}</span>
+                  ) : null}
+                </span>
+                {isAuto ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
+              </button>
+            ) : null}
 
             {groups.map((group) => (
               <div className="dwf-model-group" key={group.id}>
@@ -254,7 +295,7 @@ export function WorkflowModelSelect({
               </div>
             ))}
 
-            {base && !matched ? (
+            {base && !isAuto && !matched ? (
               <div className="dwf-model-group">
                 <button
                   aria-selected

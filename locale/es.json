@@ -401,8 +401,10 @@
     },
     "model": {
       "title": "Modelo predeterminado de subagente",
-      "description": "Déjelo vacío para seguir el modelo de la conversación principal.",
-      "inherit": "Seguir modelo de la conversación principal"
+      "description": "Sigue el modelo de la conversación principal, deja que el modelo principal elija o fija un modelo concreto.",
+      "inherit": "Seguir modelo de la conversación principal",
+      "auto": "Selección automática del modelo principal",
+      "autoDesc": "Permite al modelo principal elegir modelos según la tarea"
     }
   },
   "errors": {
