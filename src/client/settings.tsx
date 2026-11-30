@@ -377,7 +377,6 @@ export function WorkflowSettingsView({
         <SettingsRow
           testId="workflow-setting-trigger"
           label={t('settings.trigger.title')}
-          description={t('settings.trigger.description')}
           control={
             <RichSettingsSelect
               ariaLabel={t('settings.trigger.title')}
@@ -392,7 +391,6 @@ export function WorkflowSettingsView({
         <SettingsRow
           testId="workflow-setting-approval"
           label={t('settings.approval.title')}
-          description={t('settings.approval.description')}
           control={
             <RichSettingsSelect
               ariaLabel={t('settings.approval.title')}
@@ -407,7 +405,6 @@ export function WorkflowSettingsView({
         <SettingsRow
           testId="workflow-setting-permission"
           label={t('settings.permission.title')}
-          description={t('settings.permission.description')}
           control={
             <RichSettingsSelect
               ariaLabel={t('settings.permission.title')}
@@ -422,7 +419,6 @@ export function WorkflowSettingsView({
         <SettingsRow
           testId="workflow-setting-model"
           label={t('settings.model.title')}
-          description={t('settings.model.description')}
           control={
             <WorkflowModelSelect
               ariaLabel={t('settings.model.title')}
@@ -447,13 +443,11 @@ export function WorkflowSettingsView({
       <section className="dwf-settings-card" aria-label={t('settings.modelPrefs.title')} data-testid="workflow-setting-model-prefs">
         <div className="dwf-settings-section-head">
           <h3>{t('settings.modelPrefs.title')}</h3>
-          <p>{t('settings.modelPrefs.subtitle')}</p>
         </div>
 
         <div className="dwf-settings-block" data-testid="workflow-setting-model-guide">
           <div className="dwf-settings-row-copy">
             <div className="dwf-settings-row-label">{t('settings.modelPrefs.guideTitle')}</div>
-            <p className="dwf-settings-row-desc">{t('settings.modelPrefs.guideDesc')}</p>
           </div>
           <textarea
             aria-label={t('settings.modelPrefs.guideTitle')}
@@ -503,7 +497,6 @@ export function WorkflowSettingsView({
           <div className="dwf-settings-block-head">
             <div className="dwf-settings-row-copy">
               <div className="dwf-settings-row-label">{t('settings.modelPrefs.notesTitle')}</div>
-              <p className="dwf-settings-row-desc">{t('settings.modelPrefs.notesDesc')}</p>
             </div>
             {savedNoteEntries.length > 0 && (
               <span className="dwf-settings-default-tag">
@@ -543,9 +536,6 @@ export function WorkflowSettingsView({
                         <X size={13} />
                       </button>
                     </div>
-                    {info?.description ? (
-                      <p className="dwf-settings-note-provider-desc">{info.description}</p>
-                    ) : null}
                     <div className="dwf-settings-note-input-row">
                       <input
                         aria-label={canonical}
@@ -578,8 +568,6 @@ export function WorkflowSettingsView({
                 );
               })}
             </div>
-          ) : !browseOpen ? (
-            <p className="dwf-settings-empty-hint">{t('settings.modelPrefs.emptyNotes')}</p>
           ) : null}
 
           {totalCatalogModels > 0 ? (
@@ -616,9 +604,6 @@ export function WorkflowSettingsView({
                                 <span className="dwf-settings-note-id dwf-mono">{canonical}</span>
                               </div>
                             </div>
-                            {model.description ? (
-                              <p className="dwf-settings-note-provider-desc">{model.description}</p>
-                            ) : null}
                             <div className="dwf-settings-note-input-row">
                               <input
                                 aria-label={canonical}
@@ -655,8 +640,6 @@ export function WorkflowSettingsView({
                 </div>
               ) : null}
             </>
-          ) : savedNoteEntries.length === 0 ? (
-            <p className="dwf-settings-empty-hint">{t('settings.modelPrefs.noModels')}</p>
           ) : null}
         </div>
       </section>
