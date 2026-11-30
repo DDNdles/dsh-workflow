@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Dynamic workflows",
-    "description": "Orchestrate multi-agent workflows from chat with /workflow, pre-run review, live phase timelines, concurrency and model controls, and subagent inspection.",
+    "description": "Orchestrate multi-agent workflows from chat with /workflow, pre-run review, live phase timelines, concurrency and model controls, and subagent inspection",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Workflows",
@@ -347,73 +347,73 @@
   "settings": {
     "nav": "Dynamic workflows",
     "title": "Workflow Settings",
-    "subtitle": "Control how workflows trigger, request confirmation, and inherit main session sandbox & models.",
+    "subtitle": "Control how workflows trigger, request confirmation, and inherit main session sandbox & models",
     "saved": "Saved",
     "apply": "Apply",
     "resetInherit": "Inherit main session",
     "trigger": {
       "title": "Trigger mode",
-      "description": "Control when workflow tools are active in conversations.",
+      "description": "Control when workflow tools are active in conversations",
       "alwaysOn": {
         "label": "Auto & command",
-        "desc": "Both the model and /workflow can trigger workflows."
+        "desc": "Both the model and /workflow can trigger workflows"
       },
       "onDemand": {
         "label": "Command only (/workflow)",
-        "desc": "Workflow tools remain inactive until you run /workflow in the conversation."
+        "desc": "Workflow tools remain inactive until you run /workflow in the conversation"
       },
       "disabled": {
         "label": "Never trigger",
-        "desc": "Disable /workflow and all workflow tools."
+        "desc": "Disable /workflow and all workflow tools"
       }
     },
     "approval": {
       "title": "Confirmation workflow",
-      "description": "Require review before running or modifying a workflow.",
+      "description": "Require review before running or modifying a workflow",
       "ask": {
         "label": "Ask before launch",
-        "desc": "Show the workflow confirmation card before executing."
+        "desc": "Show the workflow confirmation card before executing"
       },
       "alwaysAllow": {
         "label": "Always allow (no prompt)",
-        "desc": "Skip confirmation prompts and launch workflows directly."
+        "desc": "Skip confirmation prompts and launch workflows directly"
       }
     },
     "permission": {
       "title": "Default subagent sandbox permission",
-      "description": "By default, subagents share the main session sandbox and project directory.",
+      "description": "By default, subagents share the main session sandbox and project directory",
       "inherit": {
         "label": "Follow main session",
-        "desc": "Always mirror the active conversation sandbox mode."
+        "desc": "Always mirror the active conversation sandbox mode"
       },
       "read-only": {
         "label": "Read-only",
-        "desc": "Restrict subagents to read-only workspace access."
+        "desc": "Restrict subagents to read-only workspace access"
       },
       "workspace-write": {
         "label": "Workspace write",
-        "desc": "Allow subagents to edit files inside the project directory."
+        "desc": "Allow subagents to edit files inside the project directory"
       },
       "danger-full-access": {
         "label": "Full access",
-        "desc": "Allow full sandbox access when permitted by the host."
+        "desc": "Allow full sandbox access when permitted by the host"
       }
     },
     "model": {
       "title": "Default subagent model",
-      "description": "Follow the main conversation model, let the main session model choose, or pin a specific model.",
+      "description": "Follow the main conversation model, let the main session model choose, or pin a specific model",
       "inherit": "Follow main conversation model",
       "auto": "Main session model auto-select",
       "autoDesc": "Let the main session model choose models per task"
     },
     "modelPrefs": {
       "title": "Model preferences & notes",
-      "subtitle": "Guide how the main session model picks subagent models; you can also ask the main session to update these directly in chat.",
+      "subtitle": "Guide how the main session model picks subagent models; you can also ask the main session to update these directly in chat",
       "guideTitle": "Routing preferences",
-      "guideDesc": "Followed automatically when main session auto-select is enabled.",
+      "guideDesc": "Followed automatically when main session auto-select is enabled",
       "guidePlaceholder": "e.g. Research: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
       "notesTitle": "Per-model descriptions",
-      "notesDesc": "Add custom strengths, speed, or cost notes to individual models for main session selection.",
+      "notesDesc": "Add custom strengths, speed, or cost notes to individual models for main session selection",
       "notePlaceholder": "Add usage note or strengths…",
       "save": "Save",
       "clear": "Clear",
@@ -421,8 +421,8 @@
       "browseModels": "Browse all available models ({count})",
       "hideModels": "Hide all models",
       "annotatedCount": "{count} noted",
-      "noModels": "No configured models available yet.",
-      "emptyNotes": "No per-model notes yet. Expand the model list below or ask the main session model to save them."
+      "noModels": "No configured models available yet",
+      "emptyNotes": "No per-model notes yet. Expand the model list below or ask the main session model to save them"
     }
   },
   "errors": {

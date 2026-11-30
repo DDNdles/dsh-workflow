@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Fluxos dinâmicos",
-    "description": "Orquestre fluxos multiagente no chat com /workflow, revisão prévia, linha do tempo ao vivo, controle de concorrência e modelos e inspeção de subagentes.",
+    "description": "Orquestre fluxos multiagente no chat com /workflow, revisão prévia, linha do tempo ao vivo, controle de concorrência e modelos e inspeção de subagentes",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Fluxos",
@@ -347,73 +347,73 @@
   "settings": {
     "nav": "Fluxos dinâmicos",
     "title": "Configurações de fluxo",
-    "subtitle": "Controle o acionamento, a confirmação e a herança de sandbox e modelo da sessão principal.",
+    "subtitle": "Controle o acionamento, a confirmação e a herança de sandbox e modelo da sessão principal",
     "saved": "Salvo",
     "apply": "Aplicar",
     "resetInherit": "Seguir sessão principal",
     "trigger": {
       "title": "Modo de acionamento",
-      "description": "Define quando as ferramentas de fluxo ficam ativas nas conversas.",
+      "description": "Define quando as ferramentas de fluxo ficam ativas nas conversas",
       "alwaysOn": {
         "label": "Modelo e comando",
-        "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos."
+        "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos"
       },
       "onDemand": {
         "label": "Somente comando (/workflow)",
-        "desc": "As ferramentas ficam inativas até executar /workflow."
+        "desc": "As ferramentas ficam inativas até executar /workflow"
       },
       "disabled": {
         "label": "Nunca acionar",
-        "desc": "Desativa /workflow e todas as ferramentas de fluxo."
+        "desc": "Desativa /workflow e todas as ferramentas de fluxo"
       }
     },
     "approval": {
       "title": "Fluxo de confirmação",
-      "description": "Exigir revisão antes de iniciar ou alterar um fluxo.",
+      "description": "Exigir revisão antes de iniciar ou alterar um fluxo",
       "ask": {
         "label": "Perguntar antes de iniciar",
-        "desc": "Mostrar o cartão de confirmação do fluxo antes de executar."
+        "desc": "Mostrar o cartão de confirmação do fluxo antes de executar"
       },
       "alwaysAllow": {
         "label": "Sempre permitir (sem perguntar)",
-        "desc": "Pular confirmações e iniciar fluxos diretamente."
+        "desc": "Pular confirmações e iniciar fluxos diretamente"
       }
     },
     "permission": {
       "title": "Permissão sandbox padrão do subagente",
-      "description": "Por padrão, subagentes compartilham o sandbox e o diretório da sessão principal.",
+      "description": "Por padrão, subagentes compartilham o sandbox e o diretório da sessão principal",
       "inherit": {
         "label": "Seguir sessão principal",
-        "desc": "Espelha sempre o modo sandbox ativo da conversa."
+        "desc": "Espelha sempre o modo sandbox ativo da conversa"
       },
       "read-only": {
         "label": "Somente leitura",
-        "desc": "Restringir subagentes ao acesso somente leitura."
+        "desc": "Restringir subagentes ao acesso somente leitura"
       },
       "workspace-write": {
         "label": "Escrita no workspace",
-        "desc": "Permitir edição de arquivos no diretório do projeto."
+        "desc": "Permitir edição de arquivos no diretório do projeto"
       },
       "danger-full-access": {
         "label": "Acesso total",
-        "desc": "Permitir acesso completo ao sandbox."
+        "desc": "Permitir acesso completo ao sandbox"
       }
     },
     "model": {
       "title": "Modelo padrão do subagente",
-      "description": "Acompanhe o modelo da conversa principal, deixe o modelo principal escolher ou fixe um modelo.",
+      "description": "Acompanhe o modelo da conversa principal, deixe o modelo principal escolher ou fixe um modelo",
       "inherit": "Seguir modelo da conversa principal",
       "auto": "Escolha automática pelo modelo principal",
       "autoDesc": "Permite que o modelo principal escolha modelos por tarefa"
     },
     "modelPrefs": {
       "title": "Preferências e notas de modelos",
-      "subtitle": "Oriente como o modelo principal escolhe subagentes; você também pode pedir para ele atualizar isso no chat.",
+      "subtitle": "Oriente como o modelo principal escolhe subagentes; você também pode pedir para ele atualizar isso no chat",
       "guideTitle": "Guia geral de escolha",
-      "guideDesc": "Aplicado automaticamente quando a escolha automática pelo modelo principal está ativa.",
+      "guideDesc": "Aplicado automaticamente quando a escolha automática pelo modelo principal está ativa",
       "guidePlaceholder": "Ex.: Pesquisa: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
       "notesTitle": "Descrições por modelo",
-      "notesDesc": "Adicione notas de pontos fortes, velocidade ou custo para cada modelo.",
+      "notesDesc": "Adicione notas de pontos fortes, velocidade ou custo para cada modelo",
       "notePlaceholder": "Adicione uma nota de uso ou ponto forte…",
       "save": "Salvar",
       "clear": "Limpar",
@@ -421,8 +421,8 @@
       "browseModels": "Ver todos os modelos disponíveis ({count})",
       "hideModels": "Ocultar modelos",
       "annotatedCount": "{count} com nota",
-      "noModels": "Nenhum modelo configurado disponível.",
-      "emptyNotes": "Nenhuma nota por modelo ainda. Expanda a lista abaixo ou peça ao modelo principal para registrar."
+      "noModels": "Nenhum modelo configurado disponível",
+      "emptyNotes": "Nenhuma nota por modelo ainda. Expanda a lista abaixo ou peça ao modelo principal para registrar"
     }
   },
   "errors": {

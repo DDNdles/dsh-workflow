@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Dynamische Workflows",
-    "description": "Orchestrieren Sie Multi-Agenten-Workflows im Chat mit /workflow, Vorab-Prüfung, Live-Phasen-Zeitachse, Parallelitäts- und Modellsteuerung sowie Subagenten-Inspektion.",
+    "description": "Orchestrieren Sie Multi-Agenten-Workflows im Chat mit /workflow, Vorab-Prüfung, Live-Phasen-Zeitachse, Parallelitäts- und Modellsteuerung sowie Subagenten-Inspektion",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Workflows",
@@ -347,73 +347,73 @@
   "settings": {
     "nav": "Dynamische Workflows",
     "title": "Workflow-Einstellungen",
-    "subtitle": "Auslösung, Bestätigung und Sandbox-/Modellvererbung der Hauptsitzung festlegen.",
+    "subtitle": "Auslösung, Bestätigung und Sandbox-/Modellvererbung der Hauptsitzung festlegen",
     "saved": "Gespeichert",
     "apply": "Anwenden",
     "resetInherit": "Hauptsitzung folgen",
     "trigger": {
       "title": "Auslösemodus",
-      "description": "Festlegen, wann Workflow-Tools in Konversationen aktiv sind.",
+      "description": "Festlegen, wann Workflow-Tools in Konversationen aktiv sind",
       "alwaysOn": {
         "label": "Modell & Befehl",
-        "desc": "Sowohl das Modell als auch /workflow können Workflows starten."
+        "desc": "Sowohl das Modell als auch /workflow können Workflows starten"
       },
       "onDemand": {
         "label": "Nur per Befehl (/workflow)",
-        "desc": "Tools bleiben inaktiv, bis /workflow in der Konversation ausgeführt wird."
+        "desc": "Tools bleiben inaktiv, bis /workflow in der Konversation ausgeführt wird"
       },
       "disabled": {
         "label": "Nie auslösen",
-        "desc": "/workflow und alle Workflow-Tools deaktivieren."
+        "desc": "/workflow und alle Workflow-Tools deaktivieren"
       }
     },
     "approval": {
       "title": "Bestätigungsworkflow",
-      "description": "Prüfung vor dem Starten oder Ändern eines Workflows verlangen.",
+      "description": "Prüfung vor dem Starten oder Ändern eines Workflows verlangen",
       "ask": {
         "label": "Vor dem Start fragen",
-        "desc": "Bestätigungskarte für den Workflow vor der Ausführung anzeigen."
+        "desc": "Bestätigungskarte für den Workflow vor der Ausführung anzeigen"
       },
       "alwaysAllow": {
         "label": "Immer erlauben (ohne Rückfrage)",
-        "desc": "Bestätigungsabfragen überspringen und direkt starten."
+        "desc": "Bestätigungsabfragen überspringen und direkt starten"
       }
     },
     "permission": {
       "title": "Standard-Sandbox-Berechtigung für Subagenten",
-      "description": "Standardmäßig teilen Subagenten Sandbox und Projektverzeichnis der Hauptsitzung.",
+      "description": "Standardmäßig teilen Subagenten Sandbox und Projektverzeichnis der Hauptsitzung",
       "inherit": {
         "label": "Hauptsitzung folgen",
-        "desc": "Aktiven Sandbox-Modus der Hauptsitzung übernehmen."
+        "desc": "Aktiven Sandbox-Modus der Hauptsitzung übernehmen"
       },
       "read-only": {
         "label": "Schreibgeschützt",
-        "desc": "Subagenten auf Lesezugriff beschränken."
+        "desc": "Subagenten auf Lesezugriff beschränken"
       },
       "workspace-write": {
         "label": "Arbeitsbereich schreiben",
-        "desc": "Dateibearbeitung im Projektverzeichnis erlauben."
+        "desc": "Dateibearbeitung im Projektverzeichnis erlauben"
       },
       "danger-full-access": {
         "label": "Vollzugriff",
-        "desc": "Vollen Sandbox-Zugriff gewähren, falls zulässig."
+        "desc": "Vollen Sandbox-Zugriff gewähren, falls zulässig"
       }
     },
     "model": {
       "title": "Standard-Subagent-Modell",
-      "description": "Dem Modell der Hauptsitzung folgen, die Hauptsitzung frei wählen lassen oder ein festes Modell festlegen.",
+      "description": "Dem Modell der Hauptsitzung folgen, die Hauptsitzung frei wählen lassen oder ein festes Modell festlegen",
       "inherit": "Modell der Hauptsitzung folgen",
       "auto": "Hauptsitzungsmodell wählt selbst",
       "autoDesc": "Das Hauptsitzungsmodell wählt passende Modelle je Aufgabe"
     },
     "modelPrefs": {
       "title": "Modellpräferenzen & Notizen",
-      "subtitle": "Steuern Sie, welche Modelle das Hauptsitzungsmodell wählt; es kann diese Hinweise auch direkt im Chat aktualisieren.",
+      "subtitle": "Steuern Sie, welche Modelle das Hauptsitzungsmodell wählt; es kann diese Hinweise auch direkt im Chat aktualisieren",
       "guideTitle": "Allgemeine Auswahlregeln",
-      "guideDesc": "Wird automatisch genutzt, wenn die freie Modellwahl der Hauptsitzung aktiv ist.",
+      "guideDesc": "Wird automatisch genutzt, wenn die freie Modellwahl der Hauptsitzung aktiv ist",
       "guidePlaceholder": "z. B. Recherche: magpie/deepseek-v4.1-flash; Frontend: claude-opus-5.5",
       "notesTitle": "Modellbeschreibungen",
-      "notesDesc": "Eigene Hinweise zu Stärken, Geschwindigkeit oder Kosten einzelner Modelle hinzufügen.",
+      "notesDesc": "Eigene Hinweise zu Stärken, Geschwindigkeit oder Kosten einzelner Modelle hinzufügen",
       "notePlaceholder": "Einsatzbereich oder Stärken eingeben…",
       "save": "Speichern",
       "clear": "Leeren",
@@ -421,8 +421,8 @@
       "browseModels": "Alle verfügbaren Modelle anzeigen ({count})",
       "hideModels": "Alle Modelle ausblenden",
       "annotatedCount": "{count} kommentiert",
-      "noModels": "Noch keine konfigurierten Modelle verfügbar.",
-      "emptyNotes": "Noch keine Modellnotizen. Erweitern Sie die Liste unten oder bitten Sie das Hauptsitzungsmodell darum."
+      "noModels": "Noch keine konfigurierten Modelle verfügbar",
+      "emptyNotes": "Noch keine Modellnotizen. Erweitern Sie die Liste unten oder bitten Sie das Hauptsitzungsmodell darum"
     }
   },
   "errors": {

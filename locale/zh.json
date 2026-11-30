@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "动态工作流",
-    "description": "在对话中用 /workflow 编排多智能体协作流程，支持启动前确认、实时阶段时间线、并发与模型调节，以及子智能体会话查看。",
+    "description": "在对话中用 /workflow 编排多智能体协作流程，支持启动前确认、实时阶段时间线、并发与模型调节，以及子智能体会话查看",
     "detail": "docs/DETAIL.zh.md"
   },
   "panel": "工作流",
@@ -347,73 +347,73 @@
   "settings": {
     "nav": "动态工作流",
     "title": "工作流设置",
-    "subtitle": "控制工作流触发方式、确认审批流，以及与主会话一致的沙箱与模型策略。",
+    "subtitle": "控制工作流触发方式、确认审批流，以及与主会话一致的沙箱与模型策略",
     "saved": "已保存",
     "apply": "应用",
     "resetInherit": "跟随主会话",
     "trigger": {
       "title": "触发方式",
-      "description": "控制在会话中何时启用工作流工具。",
+      "description": "控制在会话中何时启用工作流工具",
       "alwaysOn": {
         "label": "模型可自动触发",
-        "desc": "模型本身与 /workflow 命令均可触发工作流。"
+        "desc": "模型本身与 /workflow 命令均可触发工作流"
       },
       "onDemand": {
         "label": "必须命令触发（/workflow）",
-        "desc": "在会话中先输入 /workflow 命令后才激活工作流工具。"
+        "desc": "在会话中先输入 /workflow 命令后才激活工作流工具"
       },
       "disabled": {
         "label": "永不触发",
-        "desc": "禁用 /workflow 命令及全部工作流工具。"
+        "desc": "禁用 /workflow 命令及全部工作流工具"
       }
     },
     "approval": {
       "title": "确认工作流",
-      "description": "控制启动或修订工作流前的同意流程。",
+      "description": "控制启动或修订工作流前的同意流程",
       "ask": {
         "label": "启动前询问确认",
-        "desc": "每次执行前在聊天中展示工作流确认卡片。"
+        "desc": "每次执行前在聊天中展示工作流确认卡片"
       },
       "alwaysAllow": {
         "label": "不询问（始终同意）",
-        "desc": "跳过确认提示，直接同意并启动工作流。"
+        "desc": "跳过确认提示，直接同意并启动工作流"
       }
     },
     "permission": {
       "title": "默认子代理沙箱权限",
-      "description": "默认情况下工作流与子代理与主会话保持同一项目目录和沙箱权限。",
+      "description": "默认情况下工作流与子代理与主会话保持同一项目目录和沙箱权限",
       "inherit": {
         "label": "跟随主会话",
-        "desc": "始终与当前主会话的沙箱和权限模式一致。"
+        "desc": "始终与当前主会话的沙箱和权限模式一致"
       },
       "read-only": {
         "label": "只读",
-        "desc": "限制子代理仅可在项目工作区内只读访问。"
+        "desc": "限制子代理仅可在项目工作区内只读访问"
       },
       "workspace-write": {
         "label": "工作区读写",
-        "desc": "允许子代理在当前项目目录内读写文件。"
+        "desc": "允许子代理在当前项目目录内读写文件"
       },
       "danger-full-access": {
         "label": "完全权限",
-        "desc": "允许子代理使用完全访问沙箱权限。"
+        "desc": "允许子代理使用完全访问沙箱权限"
       }
     },
     "model": {
       "title": "默认子代理模型",
-      "description": "默认跟随主会话模型，也可交由主会话模型自选，或指定固定模型。",
+      "description": "默认跟随主会话模型，也可交由主会话模型自选，或指定固定模型",
       "inherit": "跟随主会话模型",
       "auto": "主会话模型自选",
       "autoDesc": "允许主会话模型按子任务自主挑选可用模型"
     },
     "modelPrefs": {
       "title": "模型偏好与描述",
-      "subtitle": "告诉主会话模型各类任务优先选什么模型；也可以直接在对话里让主会话模型帮你记录或修改。",
+      "subtitle": "告诉主会话模型各类任务优先选什么模型；也可以直接在对话里让主会话模型帮你记录或修改",
       "guideTitle": "全局选型偏好",
-      "guideDesc": "开启「主会话模型自选」后，主会话模型编排工作流时会优先遵循这里的规则。",
+      "guideDesc": "开启「主会话模型自选」后，主会话模型编排工作流时会优先遵循这里的规则",
       "guidePlaceholder": "例如：调研一般用 magpie/deepseek-v4.1-flash；前端一般用 claude-opus-5.5",
       "notesTitle": "单模型描述",
-      "notesDesc": "为单个模型补充擅长场景、速度或成本说明，主会话模型会结合这些备注自主选型。",
+      "notesDesc": "为单个模型补充擅长场景、速度或成本说明，主会话模型会结合这些备注自主选型",
       "notePlaceholder": "输入适用场景或特长备注…",
       "save": "保存",
       "clear": "清空",
@@ -421,8 +421,8 @@
       "browseModels": "浏览全部可用模型（{count}）",
       "hideModels": "收起全部模型",
       "annotatedCount": "已备注 {count} 个",
-      "noModels": "暂无可用的模型列表。",
-      "emptyNotes": "还没有单模型备注，可展开下方列表添加，或在对话中直接让主会话模型记录。"
+      "noModels": "暂无可用的模型列表",
+      "emptyNotes": "还没有单模型备注，可展开下方列表添加，或在对话中直接让主会话模型记录"
     }
   },
   "errors": {

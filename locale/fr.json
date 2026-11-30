@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workflows dynamiques",
-    "description": "Orchestrez des workflows multi-agents depuis le chat avec /workflow, revue préalable, chronologie en direct, réglage de la concurrence et des modèles, et inspection des sous-agents.",
+    "description": "Orchestrez des workflows multi-agents depuis le chat avec /workflow, revue préalable, chronologie en direct, réglage de la concurrence et des modèles, et inspection des sous-agents",
     "detail": "docs/DETAIL.md"
   },
   "panel": "Workflows",
@@ -347,73 +347,73 @@
   "settings": {
     "nav": "Workflows dynamiques",
     "title": "Paramètres des workflows",
-    "subtitle": "Contrôle le déclenchement, la confirmation et l'héritage sandbox/modèle de la session principale.",
+    "subtitle": "Contrôle le déclenchement, la confirmation et l'héritage sandbox/modèle de la session principale",
     "saved": "Enregistré",
     "apply": "Appliquer",
     "resetInherit": "Suivre la session principale",
     "trigger": {
       "title": "Mode de déclenchement",
-      "description": "Détermine quand les outils de workflow sont actifs dans les conversations.",
+      "description": "Détermine quand les outils de workflow sont actifs dans les conversations",
       "alwaysOn": {
         "label": "Modèle et commande",
-        "desc": "Le modèle et /workflow peuvent déclencher des workflows."
+        "desc": "Le modèle et /workflow peuvent déclencher des workflows"
       },
       "onDemand": {
         "label": "Commande uniquement (/workflow)",
-        "desc": "Les outils restent inactifs jusqu'à l'exécution de /workflow."
+        "desc": "Les outils restent inactifs jusqu'à l'exécution de /workflow"
       },
       "disabled": {
         "label": "Jamais déclencher",
-        "desc": "Désactive /workflow et tous les outils de workflow."
+        "desc": "Désactive /workflow et tous les outils de workflow"
       }
     },
     "approval": {
       "title": "Workflow de confirmation",
-      "description": "Exiger une validation avant de lancer ou modifier un workflow.",
+      "description": "Exiger une validation avant de lancer ou modifier un workflow",
       "ask": {
         "label": "Demander avant lancement",
-        "desc": "Afficher la carte de confirmation du workflow avant l'exécution."
+        "desc": "Afficher la carte de confirmation du workflow avant l'exécution"
       },
       "alwaysAllow": {
         "label": "Toujours autoriser (sans demander)",
-        "desc": "Ignorer les demandes de confirmation et lancer directement."
+        "desc": "Ignorer les demandes de confirmation et lancer directement"
       }
     },
     "permission": {
       "title": "Permission sandbox par défaut",
-      "description": "Par défaut, les sous-agents partagent le sandbox et le répertoire du projet principal.",
+      "description": "Par défaut, les sous-agents partagent le sandbox et le répertoire du projet principal",
       "inherit": {
         "label": "Suivre la session principale",
-        "desc": "Toujours refléter le mode sandbox actif de la session."
+        "desc": "Toujours refléter le mode sandbox actif de la session"
       },
       "read-only": {
         "label": "Lecture seule",
-        "desc": "Limiter les sous-agents à la lecture dans l'espace de travail."
+        "desc": "Limiter les sous-agents à la lecture dans l'espace de travail"
       },
       "workspace-write": {
         "label": "Écriture dans l'espace de travail",
-        "desc": "Autoriser la modification des fichiers du projet."
+        "desc": "Autoriser la modification des fichiers du projet"
       },
       "danger-full-access": {
         "label": "Accès complet",
-        "desc": "Autoriser un accès sandbox complet lorsque permis."
+        "desc": "Autoriser un accès sandbox complet lorsque permis"
       }
     },
     "model": {
       "title": "Modèle de sous-agent par défaut",
-      "description": "Suivre le modèle de la session principale, laisser le modèle principal choisir ou fixer un modèle.",
+      "description": "Suivre le modèle de la session principale, laisser le modèle principal choisir ou fixer un modèle",
       "inherit": "Suivre le modèle de la conversation principale",
       "auto": "Choix libre par le modèle principal",
       "autoDesc": "Laisser le modèle principal choisir les modèles selon la tâche"
     },
     "modelPrefs": {
       "title": "Préférences et notes des modèles",
-      "subtitle": "Indiquez au modèle principal quels modèles privilégier selon la tâche ; il peut aussi les mettre à jour depuis le chat.",
+      "subtitle": "Indiquez au modèle principal quels modèles privilégier selon la tâche ; il peut aussi les mettre à jour depuis le chat",
       "guideTitle": "Règles globales de choix",
-      "guideDesc": "Appliquées automatiquement lorsque le choix libre par le modèle principal est activé.",
+      "guideDesc": "Appliquées automatiquement lorsque le choix libre par le modèle principal est activé",
       "guidePlaceholder": "Ex. : Recherche : magpie/deepseek-v4.1-flash ; Frontend : claude-opus-5.5",
       "notesTitle": "Descriptions par modèle",
-      "notesDesc": "Ajoutez des notes sur les points forts, la vitesse ou le coût de chaque modèle.",
+      "notesDesc": "Ajoutez des notes sur les points forts, la vitesse ou le coût de chaque modèle",
       "notePlaceholder": "Ajouter une note d’usage ou de point fort…",
       "save": "Enregistrer",
       "clear": "Effacer",
@@ -421,8 +421,8 @@
       "browseModels": "Parcourir tous les modèles ({count})",
       "hideModels": "Masquer les modèles",
       "annotatedCount": "{count} annoté(s)",
-      "noModels": "Aucun modèle configuré disponible.",
-      "emptyNotes": "Aucune note par modèle. Dépliez la liste ci-dessous ou demandez au modèle principal d’en enregistrer."
+      "noModels": "Aucun modèle configuré disponible",
+      "emptyNotes": "Aucune note par modèle. Dépliez la liste ci-dessous ou demandez au modèle principal d’en enregistrer"
     }
   },
   "errors": {
