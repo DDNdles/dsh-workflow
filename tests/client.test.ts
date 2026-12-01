@@ -1,9 +1,9 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Context } from '@deepseek-ai/cordis';
+import { Context, Service } from '@deepseek-ai/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as client from '../src/client/index.js';
-import { RemoteCallError, buildTurnCardView, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores, __resetLastRunTabs } from '../src/client/index.js';
+import { RemoteCallError, WorkflowCommandIcon, buildTurnCardView, matchesCommandLabel, rpc, selectActiveRuns, sessionStoreFor, useAccess, __resetWorkflowStores, __resetLastRunTabs } from '../src/client/index.js';
 import { ApprovalCard, ApprovalDetail, approvalAdjustment } from '../src/client/approval.js';
 import { WorkflowTimeline, timelineRun, statusLabel } from '../src/client/timeline.js';
 import { computeLedges } from '../src/client/timeline-geometry.js';
@@ -1333,5 +1333,116 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     }));
     expect(crossSessionHtml).toContain('data-testid="workflow-run-config-toggle"');
     expect(crossSessionHtml).toContain('data-testid="actor-config-a#1@1"');
+  });
+
+  it('decorates the /workflow slash menu item to match DSH built-in command formatting and restores on dispose', async () => {
+    class MockCommandUi extends Service {
+      directory = {
+        resolve: (sessionId: string, name: string) =>
+          sessionId === 'sess-1' && name === 'workflow'
+            ? { name: 'workflow', description: 'Design and launch a typed workflow', input: { hint: '<instructions>' } }
+            : undefined,
+      };
+      invoker: (session: any, req: any) => Promise<any[]>;
+
+      constructor(ctx: Context) {
+        super(ctx, 'commandUi');
+        this.invoker = (session, req) => this.candidates(session, req);
+      }
+
+      async candidates(session: any, req: any): Promise<any[]> {
+        if (session.sessionId !== 'sess-1') return [];
+        if (req.query === '') {
+          return [
+            { name: 'export', label: '下载日志', description: '将当前会话内容导出为 ZIP', section: '指令' },
+            { name: 'workflow', description: 'Design and launch a typed workflow', hint: '<instructions>', section: '指令' },
+          ];
+        }
+        if ('workflow'.includes(req.query.toLowerCase())) {
+          return [{ name: 'workflow', description: 'Design and launch a typed workflow', hint: '<instructions>' }];
+        }
+        return [];
+      }
+    }
+
+    const ctx = new Context();
+    contexts.push(ctx);
+    vi.stubGlobal('document', {
+      createElement: () => ({ dataset: {}, textContent: '', remove: vi.fn() }),
+      head: { append: vi.fn() },
+    });
+    const slots = {
+      inject: (_name: string, register: () => () => void) => register(),
+      register: () => () => {},
+    };
+    const zhMap: Record<string, string> = {
+      'command.label': '工作流',
+      'command.description': '设计并启动动态工作流',
+    };
+    const services = {
+      connection: { rpc: { call: vi.fn(async () => ({ ok: true, value: null })) } },
+      locale: { bind: () => (key: string) => zhMap[key] ?? key, register: vi.fn(() => () => {}) },
+      slots,
+      sidebarRight: {},
+      sidebarRightTabs: { register: vi.fn(() => () => {}) },
+      uiWorkspace: {},
+    };
+    ctx.plugin({ apply(provider) {
+      for (const [name, value] of Object.entries(services)) provider.reflect.provide(name, value);
+    } });
+    ctx.plugin(MockCommandUi);
+    const fiber = ctx.plugin(client);
+    await vi.waitFor(() => expect(fiber.state).toBe(2));
+
+    const commandUi = ctx.get('commandUi') as MockCommandUi;
+    const emptyQueryRows = await commandUi.invoker({ sessionId: 'sess-1' }, { query: '', position: 'leading' });
+    expect(emptyQueryRows).toHaveLength(2);
+    expect(emptyQueryRows[0]).toEqual({
+      name: 'export',
+      label: '下载日志',
+      description: '将当前会话内容导出为 ZIP',
+      section: '指令',
+    });
+    expect(emptyQueryRows[1]).toMatchObject({
+      name: 'workflow',
+      label: '工作流',
+      description: '设计并启动动态工作流',
+      hint: '<instructions>',
+      section: '指令',
+      icon: WorkflowCommandIcon,
+    });
+    const iconHtml = renderToStaticMarkup(React.createElement(emptyQueryRows[1].icon, { size: 14 }));
+    expect(iconHtml).toContain('<svg');
+    expect(iconHtml).toContain('width="14"');
+
+    // Localized label query matches /workflow at leading position, but not inline or in sessions without /workflow.
+    const zhQueryRows = await commandUi.invoker({ sessionId: 'sess-1' }, { query: '工作', position: 'leading' });
+    expect(zhQueryRows).toHaveLength(1);
+    expect(zhQueryRows[0]).toMatchObject({
+      name: 'workflow',
+      label: '工作流',
+      description: '设计并启动动态工作流',
+      hint: '<instructions>',
+      icon: WorkflowCommandIcon,
+    });
+    const inlineRows = await commandUi.invoker({ sessionId: 'sess-1' }, { query: '工作', position: 'inline' });
+    expect(inlineRows).toEqual([]);
+    const missingRows = await commandUi.invoker({ sessionId: 'sess-other' }, { query: '工作', position: 'leading' });
+    expect(missingRows).toEqual([]);
+
+    expect(matchesCommandLabel('工作流', '工流')).toBe(true);
+    expect(matchesCommandLabel('Workflow', 'wf')).toBe(true);
+    expect(matchesCommandLabel('工作流', '模型')).toBe(false);
+
+    // Disposing the plugin cleanly restores commandUi.candidates.
+    await fiber.dispose();
+    const afterDispose = await commandUi.invoker({ sessionId: 'sess-1' }, { query: '', position: 'leading' });
+    expect(afterDispose[1]).toEqual({
+      name: 'workflow',
+      description: 'Design and launch a typed workflow',
+      hint: '<instructions>',
+      section: '指令',
+    });
+    expect(Object.getOwnPropertyDescriptor(commandUi, 'candidates')).toBeUndefined();
   });
 });

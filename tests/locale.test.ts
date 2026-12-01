@@ -61,6 +61,7 @@ describe('workflow locale', () => {
       'approval.adjust.apply', 'approval.adjust.applied', 'approval.nativeHint',
       'approval.allowSession', 'approval.allowSessionHint',
       'saved.argRequired', 'saved.argInvalidNumber', 'saved.argInvalidJson', 'saved.invalidCount',
+      'command.label', 'command.description',
     ];
     for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
       for (const key of required) expect(dict[key], `${lang}:${key}`).toBeTruthy();

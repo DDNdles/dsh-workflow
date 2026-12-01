@@ -4,6 +4,10 @@
     "description": "Orquesta flujos de trabajo multiagente desde el chat con /workflow, revisión previa, línea de tiempo en vivo, control de concurrencia y modelos, e inspección de subagentes",
     "detail": "docs/DETAIL.md"
   },
+  "command": {
+    "label": "Flujo",
+    "description": "Diseñar e iniciar un flujo dinámico"
+  },
   "panel": "Flujos de trabajo",
   "title": "Centro de flujos de trabajo",
   "subtitle": "Ejecuciones, definiciones guardadas y revisión",

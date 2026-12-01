@@ -4,6 +4,10 @@
     "description": "Orchestrate multi-agent workflows from chat with /workflow, pre-run review, live phase timelines, concurrency and model controls, and subagent inspection",
     "detail": "docs/DETAIL.md"
   },
+  "command": {
+    "label": "Workflow",
+    "description": "Design and launch a typed workflow"
+  },
   "panel": "Workflows",
   "title": "Workflow center",
   "subtitle": "Runs, saved definitions and review",

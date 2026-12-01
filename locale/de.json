@@ -4,6 +4,10 @@
     "description": "Orchestrieren Sie Multi-Agenten-Workflows im Chat mit /workflow, Vorab-Prüfung, Live-Phasen-Zeitachse, Parallelitäts- und Modellsteuerung sowie Subagenten-Inspektion",
     "detail": "docs/DETAIL.md"
   },
+  "command": {
+    "label": "Workflow",
+    "description": "Dynamischen Workflow entwerfen und starten"
+  },
   "panel": "Workflows",
   "title": "Workflow-Zentrale",
   "subtitle": "Läufe, gespeicherte Definitionen und Prüfung",

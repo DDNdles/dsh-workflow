@@ -4,6 +4,10 @@
     "description": "Orquestre fluxos multiagente no chat com /workflow, revisão prévia, linha do tempo ao vivo, controle de concorrência e modelos e inspeção de subagentes",
     "detail": "docs/DETAIL.md"
   },
+  "command": {
+    "label": "Fluxo",
+    "description": "Criar e iniciar um fluxo dinâmico"
+  },
   "panel": "Fluxos",
   "title": "Central de fluxos",
   "subtitle": "Execuções, definições salvas e revisão",

@@ -25,6 +25,96 @@ const NS = 'dsh-workflow';
 const PANEL_ID = 'dsh-workflow';
 const TAB_ID = 'dsh-workflow-run';
 const TAB_KIND = 'dshWorkflowRun';
+const WORKFLOW_COMMAND_NAME = 'workflow';
+
+export function WorkflowCommandIcon({ size }: { size?: number }) {
+  return <Workflow size={size ?? 14} strokeWidth={1.75} />;
+}
+
+/** Case-insensitive substring or subsequence match against a localized command label. */
+export function matchesCommandLabel(label: string, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return false;
+  const haystack = label.toLowerCase();
+  if (haystack.includes(needle)) return true;
+  let at = 0;
+  for (const ch of needle) {
+    const found = haystack.indexOf(ch, at);
+    if (found < 0) return false;
+    at = found + 1;
+  }
+  return true;
+}
+
+/**
+ * Give the host-registered `/workflow` slash command the same localized face
+ * (icon + label + alias + description) as DSH's built-in commands in the `/` menu.
+ * DSH's `dsh-client-ui-commands` only applies `builtinRowFace` to its 6 hardcoded
+ * first-party commands and throws on host/contribution name collisions, so we
+ * wrap `commandUi.candidates` within a Cordis effect and restore it on dispose.
+ */
+function registerWorkflowCommandFace(ctx: any, t: Translator): void {
+  if (typeof ctx?.inject !== 'function') return;
+  ctx.inject(['commandUi'], (scope: any) => {
+    const commandUi = scope?.commandUi ?? scope?.get?.('commandUi');
+    if (!commandUi || typeof commandUi.candidates !== 'function') return;
+    const ownDesc = Object.getOwnPropertyDescriptor(commandUi, 'candidates');
+    const proto = Object.getPrototypeOf(commandUi);
+    const original = ownDesc ? ownDesc.value : proto?.candidates ?? commandUi.candidates;
+    if (typeof original !== 'function') return;
+
+    let disposed = false;
+    const decorate = (row: any) => ({
+      ...row,
+      label: t('command.label'),
+      description: t('command.description'),
+      icon: WorkflowCommandIcon,
+    });
+
+    const wrapped = async function (this: any, session: any, req: any) {
+      const rows = await original.call(this, session, req);
+      if (disposed || !Array.isArray(rows)) return rows;
+
+      let matched = false;
+      const next = rows.map((row: any) => {
+        if (row?.name !== WORKFLOW_COMMAND_NAME) return row;
+        matched = true;
+        return decorate(row);
+      });
+      if (matched) return next;
+
+      const query = typeof req?.query === 'string' ? req.query : '';
+      const label = t('command.label');
+      if (!query || !matchesCommandLabel(label, query)) return next;
+
+      const sessionId = typeof session?.sessionId === 'string' ? session.sessionId : '';
+      const descriptor = sessionId ? this?.directory?.resolve?.(sessionId, WORKFLOW_COMMAND_NAME) : undefined;
+      if (!descriptor) return next;
+      if (req?.position !== 'leading' && descriptor.input !== undefined) return next;
+
+      return [
+        ...next,
+        decorate({
+          name: descriptor.name,
+          description: descriptor.description,
+          ...(descriptor.input !== undefined ? { hint: descriptor.input.hint } : {}),
+        }),
+      ];
+    };
+
+    scope.effect(() => {
+      commandUi.candidates = wrapped;
+      return () => {
+        disposed = true;
+        const currentDesc = Object.getOwnPropertyDescriptor(commandUi, 'candidates');
+        if (currentDesc?.value === wrapped) {
+          if (ownDesc) Object.defineProperty(commandUi, 'candidates', ownDesc);
+          else delete commandUi.candidates;
+        }
+      };
+    });
+  });
+}
 
 // Package-level dsh.client.inject loads modules; Cordis inject grants service access.
 export const inject = ['connection', 'locale', 'slots', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace'];
@@ -1100,4 +1190,5 @@ export function apply(ctx: any) {
   ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
     name: 'settings.section.icon', id: 'dsh-workflow', locale: NS,
   }, ({ size }: any) => <Workflow size={size ?? 16} />)));
+  registerWorkflowCommandFace(ctx, t);
 }

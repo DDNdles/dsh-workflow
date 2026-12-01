@@ -4,6 +4,10 @@
     "description": "在对话中用 /workflow 编排多智能体协作流程，支持启动前确认、实时阶段时间线、并发与模型调节，以及子智能体会话查看",
     "detail": "docs/DETAIL.zh.md"
   },
+  "command": {
+    "label": "工作流",
+    "description": "设计并启动动态工作流"
+  },
   "panel": "工作流",
   "title": "工作流中心",
   "subtitle": "运行、已保存定义与审阅",

@@ -4,6 +4,10 @@
     "description": "Orchestrez des workflows multi-agents depuis le chat avec /workflow, revue préalable, chronologie en direct, réglage de la concurrence et des modèles, et inspection des sous-agents",
     "detail": "docs/DETAIL.md"
   },
+  "command": {
+    "label": "Workflow",
+    "description": "Concevoir et lancer un workflow dynamique"
+  },
   "panel": "Workflows",
   "title": "Centre de workflows",
   "subtitle": "Exécutions, définitions enregistrées et validation",
