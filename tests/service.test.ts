@@ -770,6 +770,17 @@ describe('read and control surfaces', () => {
         listModels: async (pid: string) => pid === 'provider-a'
           ? [{ id: 'shared-model', name: 'Shared' }, { id: 'only-a', name: 'Only A' }]
           : [{ id: 'shared-model', name: 'Shared' }, { id: 'only-b', name: 'Only B' }],
+        resolveModelInfo: async (pid: string, mid: string) => (
+          pid === 'provider-b' && mid === 'shared-model'
+            ? {
+                provider: pid,
+                id: mid,
+                name: 'Shared',
+                context: { contextWindow: 256_000 },
+                reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' },
+              }
+            : { provider: pid, id: mid, name: mid }
+        ),
       },
       logger: { warn: () => {} },
     };
@@ -805,7 +816,7 @@ describe('read and control surfaces', () => {
     expect(await service.buildAutoModelGuidance()).toBe('');
 
     // Supports 'auto' (main session model auto-select): falls back to parent when omitted,
-    // allows explicit picks, and builds live available-model guidance for the main session.
+    // allows explicit picks, and gives concise policy guidance WITHOUT injecting available models upfront.
     await service.updateSettings({ defaultSubagentModel: 'auto' });
     await expect(service.resolveRoute(undefined, switchedParent)).resolves.toEqual({
       provider: 'provider-b',
@@ -824,11 +835,14 @@ describe('read and control surfaces', () => {
     const guidance = await service.buildAutoModelGuidance();
     expect(guidance).toContain('defaultSubagentModel: auto');
     expect(guidance).toContain('explicitly overrides');
-    expect(guidance).toContain('provider-a/only-a');
-    expect(guidance).toContain('provider-b/only-b');
-    expect(service.getAutoModelGuidanceSync()).toContain('provider-a/only-a');
+    expect(guidance).toContain('ListModels');
+    expect(guidance).not.toContain('Available DSH models:');
+    expect(guidance).not.toContain('provider-a/only-a');
+    expect(guidance).not.toContain('provider-b/only-b');
+    expect(service.getAutoModelGuidanceSync()).toBe(guidance);
 
-    // Supports WorkflowModels list & update (routing guide + per-model custom descriptions).
+    // Supports WorkflowModels update (routing guide + per-model custom descriptions)
+    // and exposes live models + current marker + notes on demand through ZCode-style ListModels.
     const updated = await service.manageWorkflowModels({
       action: 'update',
       routing_guide: '调研一般用 provider-a/only-a；前端一般用 provider-b/only-b',
@@ -842,8 +856,33 @@ describe('read and control surfaces', () => {
       { model: 'provider-a/only-a', note: '速度快，适合调研与信息整理' },
       { model: 'provider-b/only-b', note: '适合前端与复杂重构' },
     ]);
-    expect(service.getAutoModelGuidanceSync()).toContain('调研一般用 provider-a/only-a');
-    expect(service.getAutoModelGuidanceSync()).toContain('[User note: 速度快，适合调研与信息整理]');
+    // System prompt guidance still does NOT dump models or notes upfront.
+    expect(service.getAutoModelGuidanceSync()).not.toContain('provider-a/only-a');
+
+    // On-demand ListModels returns live models, current session model, reasoning levels, contextWindow, and saved notes.
+    const listed = await service.listModels(switchedParent) as any;
+    expect(listed.current).toBe('provider-b/shared-model');
+    expect(listed.defaultSubagentModel).toBe('auto');
+    expect(listed.routingGuide).toBe('调研一般用 provider-a/only-a；前端一般用 provider-b/only-b');
+    expect(listed.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: 'provider-a/only-a',
+        providerId: 'provider-a',
+        modelId: 'only-a',
+        providerLabel: 'Provider A',
+        reasoningLevels: [],
+        note: '速度快，适合调研与信息整理',
+      }),
+      expect.objectContaining({
+        id: 'provider-b/shared-model',
+        providerId: 'provider-b',
+        modelId: 'shared-model',
+        providerLabel: 'Provider B',
+        reasoningLevels: ['low', 'high'],
+        defaultReasoningLevel: 'high',
+        contextWindow: 256_000,
+      }),
+    ]));
 
     // Clearing a model note removes it cleanly.
     const cleared = await service.manageWorkflowModels({
@@ -853,6 +892,11 @@ describe('read and control surfaces', () => {
     expect(cleared.modelNotes).toEqual([
       { model: 'provider-b/only-b', note: '适合前端与复杂重构' },
     ]);
+
+    // Missing llm service reports model_catalog_unavailable rather than an empty list.
+    const noLlmService = new WorkflowService({ agents: { get: () => undefined }, workingDirectory: { get: () => cwd } }, home);
+    services.push(noLlmService);
+    await expect(noLlmService.listModels(switchedParent)).rejects.toThrow(/model_catalog_unavailable/);
   });
 
   it('allows the main session to configure run & actor permissions and models', async () => {

@@ -752,11 +752,155 @@ type CreateOutputKeepsGraphRetunedFill = AssertTrue<TypeEquals<
   'causalityGraph' | 'retuned' | 'fill'
 >>;
 
-/** DSH 扩展工具：实时查询可用模型、provider 描述、推理强度及用户备注，并允许主会话更新模型备注与选型偏好。 */
+/** ZCode 对齐的只读模型目录工具：按需查询本宿主实时配置的可用模型，而不是预先注入上下文。 */
+export const LIST_MODELS_TOOL_NAME = 'ListModels';
+
+export const LIST_MODELS_TOOL_DESCRIPTION = [
+  'Lists the models this host has configured, so a dynamic workflow\'s subagents can be pointed at one.',
+  '',
+  '- Each row\'s `id` (`providerId/modelId`) pastes verbatim into `subagent_model` on CreateWorkflow or AmendWorkflow, or into `model("...")` / `agent("name", { model: "..." })` inside a workflow script. Append `$<level>` to pick a reasoning level from that row\'s `reasoningLevels`.',
+  '- This tool does NOT change the model you are running on. The session model is the user\'s choice and only the user changes it; `subagent_model` only moves the workflow\'s subagents.',
+  '- The model the session is on right now is marked `[current]` — setting the subagents to that one is the same as omitting the field.',
+  '- A row marked `[disabled: ...]` cannot be used (no API key, disabled by policy). Resolve that with the user rather than picking around it silently.',
+  '- Any user-saved routing guide or per-model usage notes from Workflow Settings are included in the result.',
+].join('\n');
+
+export const LIST_MODELS_TOOL_PARAMETERS = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {},
+};
+
+export const LIST_MODELS_TOOL_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['models'],
+  properties: {
+    current: {
+      type: 'string',
+      description: 'Canonical `providerId/modelId` of the model this session is currently running on, when present in the catalog.',
+    },
+    defaultSubagentModel: {
+      type: 'string',
+      description: 'Configured Workflow Settings default subagent model mode (e.g. `auto` or a fixed `providerId/modelId`), when set.',
+    },
+    routingGuide: {
+      type: 'string',
+      description: 'User-saved workflow model routing guide, when configured.',
+    },
+    models: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'providerId', 'modelId', 'reasoningLevels'],
+        properties: {
+          id: { type: 'string', description: 'Canonical `providerId/modelId` to paste verbatim into `subagent_model` or `model()`.' },
+          providerId: { type: 'string' },
+          modelId: { type: 'string' },
+          providerLabel: { type: 'string' },
+          name: { type: 'string' },
+          description: { type: 'string' },
+          note: { type: 'string' },
+          reasoningLevels: { type: 'array', items: { type: 'string' } },
+          defaultReasoningLevel: { type: 'string' },
+          contextWindow: { type: 'integer' },
+          disabledReason: { type: 'string' },
+        },
+      },
+    },
+    truncated: { type: 'boolean' },
+  },
+};
+
+function formatCompactContextWindow(contextWindow: number): string {
+  if (contextWindow < 1_000) return String(contextWindow);
+  if (contextWindow < 1_000_000) return `${Math.round(contextWindow / 1_000)}K`;
+  const millions = contextWindow / 1_000_000;
+  return Number.isInteger(millions) ? `${millions}M` : `${millions.toFixed(1)}M`;
+}
+
+function renderListModelsText(value: unknown): string {
+  if (!isRecord(value) || !Array.isArray(value.models)) {
+    return 'ListModels returned an invalid result.';
+  }
+  const current = typeof value.current === 'string' && value.current.trim() ? value.current.trim() : undefined;
+  const defaultSubagentModel = typeof value.defaultSubagentModel === 'string' && value.defaultSubagentModel.trim()
+    ? value.defaultSubagentModel.trim()
+    : undefined;
+  const routingGuide = typeof value.routingGuide === 'string' && value.routingGuide.trim()
+    ? value.routingGuide.trim()
+    : undefined;
+  const models = value.models.filter((entry): entry is Record<string, unknown> => isRecord(entry) && typeof entry.id === 'string');
+
+  const openTag = defaultSubagentModel
+    ? `<models count="${models.length}" default="${defaultSubagentModel}">`
+    : `<models count="${models.length}">`;
+
+  const blocks: string[] = [];
+  if (models.length === 0) {
+    blocks.push([
+      openTag,
+      'No models are configured on this host. Omit `subagent_model`: the workflow\'s subagents run on the session model.',
+      '</models>',
+    ].join('\n'));
+  } else {
+    const lines = models.map((model) => {
+      const id = String(model.id);
+      const parts = [id];
+      const providerLabel = typeof model.providerLabel === 'string' && model.providerLabel.trim()
+        ? model.providerLabel.trim()
+        : undefined;
+      if (providerLabel !== undefined) parts.push(` — ${providerLabel}`);
+      const reasoningLevels = Array.isArray(model.reasoningLevels)
+        ? model.reasoningLevels.filter((level): level is string => typeof level === 'string' && level.trim().length > 0)
+        : [];
+      if (reasoningLevels.length > 0) {
+        const defaultLevel = typeof model.defaultReasoningLevel === 'string' && model.defaultReasoningLevel.trim()
+          ? ` (default ${model.defaultReasoningLevel.trim()})`
+          : '';
+        parts.push(`; levels: ${reasoningLevels.join(',')}${defaultLevel}`);
+      }
+      if (typeof model.contextWindow === 'number' && Number.isFinite(model.contextWindow) && model.contextWindow > 0) {
+        parts.push(`; context: ${formatCompactContextWindow(model.contextWindow)}`);
+      }
+      const description = typeof model.description === 'string' && model.description.trim()
+        ? model.description.trim().replace(/\s+/g, ' ').slice(0, 160)
+        : undefined;
+      if (description !== undefined) parts.push(`; ${description}`);
+      const note = typeof model.note === 'string' && model.note.trim() ? model.note.trim() : undefined;
+      if (note !== undefined) parts.push(` [note: ${note}]`);
+      if (id === current) parts.push(' [current]');
+      const disabledReason = typeof model.disabledReason === 'string' && model.disabledReason.trim()
+        ? model.disabledReason.trim()
+        : undefined;
+      if (disabledReason !== undefined) parts.push(` [disabled: ${disabledReason}]`);
+      return parts.join('');
+    });
+    blocks.push([openTag, ...lines, '</models>'].join('\n'));
+  }
+
+  if (routingGuide !== undefined) {
+    blocks.push(`<routing-guide>\n${routingGuide}\n</routing-guide>`);
+  }
+  return blocks.join('\n');
+}
+
+export function formatListModelsOutput(value: unknown): string {
+  return truncateToBudget(renderListModelsText(value), WORKFLOW_MODEL_BUDGET_BYTES);
+}
+
+export function applyListModelsBudget(value: unknown): unknown {
+  if (!isRecord(value) || value.truncated === true) return value;
+  const text = renderListModelsText(value);
+  return Buffer.byteLength(text, 'utf8') > WORKFLOW_MODEL_BUDGET_BYTES ? { ...value, truncated: true } : value;
+}
+
+/** DSH 扩展工具：保存/更新用户自定义模型选型偏好（routing_guide）与单模型备注（model_notes）；只读查询优先用 ListModels。 */
 export const WORKFLOW_MODELS_TOOL_NAME = 'WorkflowModels';
 
 export const WORKFLOW_MODELS_TOOL_DESCRIPTION =
-  'Inspect live configured DSH models (including provider descriptions, reasoning efforts, and saved user notes/routing preferences), or update workflow model routing preferences and per-model usage descriptions when the user states which models to use for which tasks (e.g. research vs frontend).';
+  'Save or update workflow model routing preferences (`routing_guide`) and per-model usage notes (`model_notes`) when the user states which models to use for which tasks (e.g. research vs frontend), or list them with an optional provider filter. For fast read-only discovery of all configured DSH models, prefer `ListModels`.';
 
 export const WORKFLOW_MODELS_TOOL_PARAMETERS = {
   type: 'object',

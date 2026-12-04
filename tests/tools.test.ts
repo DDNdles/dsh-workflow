@@ -6,6 +6,10 @@ import { parseSkill } from '../src/host/skill.js';
 import { transformSkillBody } from '../src/host/skill-body.js';
 import {
   GET_WORKFLOW_RUN_BUDGET_BYTES,
+  LIST_MODELS_TOOL_DESCRIPTION,
+  LIST_MODELS_TOOL_NAME,
+  LIST_MODELS_TOOL_OUTPUT_SCHEMA,
+  LIST_MODELS_TOOL_PARAMETERS,
   WORKFLOW_MODEL_BUDGET_BYTES,
   WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA,
   WORKFLOW_MODELS_TOOL_PARAMETERS,
@@ -14,7 +18,9 @@ import {
   WORKFLOW_TOOL_NAMES,
   WORKFLOW_TOOL_OUTPUT_SCHEMAS,
   WORKFLOW_TOOL_PARAMETERS,
+  applyListModelsBudget,
   applyToolBudget,
+  formatListModelsOutput,
   formatToolOutput,
   truncateToBudget,
   type WorkflowToolName,
@@ -155,6 +161,62 @@ describe('model-facing tool contracts', () => {
     expect(() => assertSupportedJsonSchema(parameters)).not.toThrow();
     expect(parameters).toMatchObject({ type: 'object', additionalProperties: false });
     expect(() => assertSupportedJsonSchema(WORKFLOW_TOOL_OUTPUT_SCHEMAS[toolName])).not.toThrow();
+  });
+
+  it('accepts the dsh schema subset for ListModels and formats ZCode-style output', () => {
+    expect(LIST_MODELS_TOOL_NAME).toBe('ListModels');
+    expect(LIST_MODELS_TOOL_DESCRIPTION).toContain('subagent_model');
+    expect(LIST_MODELS_TOOL_DESCRIPTION).toContain('[current]');
+    expect(() => assertSupportedJsonSchema(LIST_MODELS_TOOL_PARAMETERS)).not.toThrow();
+    expect(LIST_MODELS_TOOL_PARAMETERS).toEqual({ type: 'object', additionalProperties: false, properties: {} });
+    expect(() => assertSupportedJsonSchema(LIST_MODELS_TOOL_OUTPUT_SCHEMA)).not.toThrow();
+
+    const emptyText = formatListModelsOutput({ models: [] });
+    expect(emptyText).toContain('<models count="0">');
+    expect(emptyText).toContain('No models are configured on this host.');
+
+    const text = formatListModelsOutput({
+      current: 'provider-a/model-1',
+      defaultSubagentModel: 'auto',
+      routingGuide: '调研优先用 provider-a/model-1',
+      models: [
+        {
+          id: 'provider-a/model-1',
+          providerId: 'provider-a',
+          modelId: 'model-1',
+          providerLabel: 'Provider A',
+          reasoningLevels: ['low', 'high'],
+          defaultReasoningLevel: 'low',
+          contextWindow: 128_000,
+          note: '快且便宜',
+        },
+        {
+          id: 'provider-b/model-2',
+          providerId: 'provider-b',
+          modelId: 'model-2',
+          providerLabel: 'Provider B',
+          reasoningLevels: [],
+          disabledReason: 'no api key',
+        },
+      ],
+    });
+    expect(text).toContain('<models count="2" default="auto">');
+    expect(text).toContain('provider-a/model-1 — Provider A; levels: low,high (default low); context: 128K [note: 快且便宜] [current]');
+    expect(text).toContain('provider-b/model-2 — Provider B [disabled: no api key]');
+    expect(text).toContain('<routing-guide>\n调研优先用 provider-a/model-1\n</routing-guide>');
+
+    const huge = {
+      models: Array.from({ length: 400 }, (_, i) => ({
+        id: `provider-${i}/model-${'x'.repeat(80)}-${i}`,
+        providerId: `provider-${i}`,
+        modelId: `model-${'x'.repeat(80)}-${i}`,
+        reasoningLevels: [],
+      })),
+    };
+    const truncatedText = formatListModelsOutput(huge);
+    expect(Buffer.byteLength(truncatedText, 'utf8')).toBeLessThanOrEqual(WORKFLOW_MODEL_BUDGET_BYTES);
+    expect(truncatedText).toContain('truncated');
+    expect(applyListModelsBudget(huge)).toMatchObject({ truncated: true });
   });
 
   it('accepts the dsh schema subset for WorkflowModels', () => {

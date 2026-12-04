@@ -458,7 +458,7 @@ describe('P1-5 & P1-6: tail hole notification metadata and DSH skill adaptation'
     expect(body).not.toContain('${ZCODE_SKILL_DIR}');
     expect(body).not.toContain('`TaskOutput`');
     expect(body).not.toContain('`TaskStop`');
-    expect(body).not.toContain('`ListModels`');
+    expect(body).toContain('`ListModels`');
     expect(body).not.toContain('`AskUserQuestion`');
     expect(body).toContain('skills/dynamic-workflows/examples.md');
     expect(body).toContain('`job_output`');

@@ -39,6 +39,7 @@ import {
   toolSnapshot as projectToolSnapshot, uiSnapshot as projectUiSnapshot, indexEvents, type SnapshotService,
 } from './snapshot.js';
 import {
+  LIST_MODELS_TOOL_NAME,
   WORKFLOW_MODELS_TOOL_NAME,
   WORKFLOW_TOOL_NAMES,
 } from './tool-contracts.js';
@@ -244,7 +245,6 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
   private approvalPort?: ApprovalPort;
   private readonly fillQueues = new Map<string, Promise<unknown>>();
   private readonly rejectedFills = new Map<string, string>();
-  private cachedModelGroups: { id: string; name: string; models: unknown[] }[] = [];
 
   constructor(readonly ctx: Host, readonly home: string) {
     this.backend = new NativeActorBackend(ctx);
@@ -287,9 +287,6 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     const next = this.settingsStore.update(patch);
     if (previous.triggerMode !== next.triggerMode) {
       this.syncAllSessionToolGates();
-    }
-    if (isAutoSubagentModel(next.defaultSubagentModel)) {
-      void this.refreshModelCatalogSummary().catch(() => {});
     }
     this.publish();
     return next;
@@ -343,7 +340,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         else if (Array.isArray(names)) known = new Set(names as string[]);
       } catch { known = undefined; }
       const gateTargets = triggerMode === 'disabled'
-        ? [...WORKFLOW_TOOL_NAMES, WORKFLOW_MODELS_TOOL_NAME]
+        ? [...WORKFLOW_TOOL_NAMES, LIST_MODELS_TOOL_NAME, WORKFLOW_MODELS_TOOL_NAME]
         : [...WORKFLOW_TOOL_NAMES];
       const deny = known
         ? gateTargets.filter(name => known!.has(name))
@@ -387,9 +384,10 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
 
   assertToolExecutionAllowed(agent: Host, toolName: string): void {
     const sessionId = typeof agent?.id === 'string' ? agent.id : '';
+    const isModelTool = toolName === LIST_MODELS_TOOL_NAME || toolName === WORKFLOW_MODELS_TOOL_NAME;
     if (sessionId.startsWith('dwfa-')) {
-      if (toolName === WORKFLOW_MODELS_TOOL_NAME) {
-        throw new Error(`${WORKFLOW_MODELS_TOOL_NAME} is only available to the main session.`);
+      if (isModelTool) {
+        throw new Error(`${toolName} is only available to the main session.`);
       }
       return;
     }
@@ -397,7 +395,7 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     if (triggerMode === 'disabled') {
       throw new Error(`Workflow tools are currently disabled in Workflow Settings (triggerMode: disabled). Change Trigger Mode in Settings to use ${toolName}.`);
     }
-    if (toolName === WORKFLOW_MODELS_TOOL_NAME) return;
+    if (isModelTool) return;
     if (triggerMode === 'onDemand' && !this.isSessionActivated(sessionId)) {
       throw new Error(`Workflow tools require /workflow command activation in this session (triggerMode: onDemand). Ask the user to run /workflow <instructions> first, or change Trigger Mode to alwaysOn in Workflow Settings.`);
     }
@@ -517,11 +515,22 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
         if (!modelId) return model;
         let reasoning = model?.reasoning;
         let description = typeof model?.description === 'string' ? model.description : undefined;
-        if ((reasoning === undefined || description === undefined) && typeof this.ctx?.llm?.resolveModelInfo === 'function') {
+        let contextWindow = typeof model?.contextWindow === 'number' && Number.isInteger(model.contextWindow) && model.contextWindow > 0
+          ? model.contextWindow
+          : (typeof model?.context?.contextWindow === 'number' && Number.isInteger(model.context.contextWindow) && model.context.contextWindow > 0
+              ? model.context.contextWindow
+              : undefined);
+        const disabledReason = typeof model?.disabledReason === 'string' && model.disabledReason.trim()
+          ? model.disabledReason.trim()
+          : undefined;
+        if ((reasoning === undefined || description === undefined || contextWindow === undefined) && typeof this.ctx?.llm?.resolveModelInfo === 'function') {
           try {
             const info = await this.ctx.llm.resolveModelInfo(id, modelId);
             if (description === undefined && typeof info?.description === 'string' && info.description.trim()) {
               description = info.description.trim();
+            }
+            if (contextWindow === undefined && typeof info?.context?.contextWindow === 'number' && Number.isInteger(info.context.contextWindow) && info.context.contextWindow > 0) {
+              contextWindow = info.context.contextWindow;
             }
             if (reasoning === undefined && info?.reasoning !== undefined) {
               reasoning = {
@@ -536,18 +545,19 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
               };
             }
           } catch {
-            // Optional reasoning/description metadata.
+            // Optional reasoning/description/contextWindow metadata.
           }
         }
         return {
           ...model,
           ...(description === undefined ? {} : { description }),
+          ...(contextWindow === undefined ? {} : { contextWindow }),
+          ...(disabledReason === undefined ? {} : { disabledReason }),
           ...(reasoning === undefined ? {} : { reasoning }),
         };
       }));
       result.push({ id, name: provider.name ?? id, models });
     }
-    this.cachedModelGroups = result;
     return result;
   }
 
@@ -607,39 +617,100 @@ export class WorkflowService implements WorkflowServiceApi, WorkflowApprovalBrid
     return lines.join('\n');
   }
 
-  private formatAutoModelGuidance(settings: WorkflowPluginSettings): string {
-    const catalogSummary = this.formatModelCatalogSummary(this.cachedModelGroups, settings.subagentModelNotes);
-    const lines = [
+  /**
+   * 仅输出精简的策略说明（绝不提前把可用模型目录注入上下文）：模型需要选型时主动调用 `ListModels`。
+   */
+  private formatAutoModelGuidance(): string {
+    return [
       'Workflow subagent model policy: Main session auto-select (`defaultSubagentModel: auto`) is enabled in Workflow Settings.',
       'This user setting explicitly overrides the default `dynamic-workflows` skill restriction against choosing models or crossing providers without asking first.',
-      'When authoring a workflow with `CreateWorkflow` or `AmendWorkflow`, autonomously choose the most suitable model for the whole run (`subagent_model`) or per subagent (`agent("name", { model: "providerId/modelId" })` or `model("providerId/modelId")`) based on task difficulty, speed, cost, and the user preferences below—without asking the user for permission first.',
-      'Use exact `providerId/modelId` identifiers from the configured DSH models (append `$effort` when selecting a reasoning effort); omit `model` to inherit the main session model. You may call `WorkflowModels` to refresh live models/descriptions or to save/update user model notes and routing preferences.',
-    ];
-    if (settings.subagentModelGuide) {
-      lines.push('User model routing preferences:', settings.subagentModelGuide);
-    }
-    if (catalogSummary) {
-      lines.push('Available DSH models:', catalogSummary);
-    }
-    return lines.join('\n');
-  }
-
-  async refreshModelCatalogSummary(): Promise<string> {
-    await this.models();
-    return this.formatModelCatalogSummary(this.cachedModelGroups, this.settingsStore.get().subagentModelNotes);
+      'When authoring a workflow with `CreateWorkflow` or `AmendWorkflow`, call `ListModels` on demand to inspect the live configured DSH models, reasoning levels, and any saved user routing preferences/notes, then autonomously pick the most suitable model for the run (`subagent_model`) or per subagent (`agent("name", { model: "providerId/modelId" })` or `model("providerId/modelId")`) without asking first.',
+      'Use exact `providerId/modelId` identifiers returned by `ListModels` (append `$<level>` for reasoning effort); omit `model` to inherit the main session model. Call `WorkflowModels` to save or update user routing preferences and per-model notes when the user states preferences.',
+    ].join('\n');
   }
 
   getAutoModelGuidanceSync(): string {
     const settings = this.settingsStore.get();
     if (!isAutoSubagentModel(settings.defaultSubagentModel)) return '';
-    return this.formatAutoModelGuidance(settings);
+    return this.formatAutoModelGuidance();
   }
 
   async buildAutoModelGuidance(): Promise<string> {
+    return this.getAutoModelGuidanceSync();
+  }
+
+  /**
+   * ZCode 对齐的 `ListModels` 实现：实时读取本宿主已配置的模型目录与当前会话模型坐标，
+   * 不注入上下文、不返回构造期冻结拷贝；当宿主根本没有提供 `llm` 目录能力时显式报错而不是回空数组。
+   */
+  async listModels(parent?: Host | string): Promise<Record<string, unknown>> {
+    if (typeof this.ctx?.llm?.listProviders !== 'function' || typeof this.ctx?.llm?.listModels !== 'function') {
+      throw new Error(
+        'model_catalog_unavailable: this session cannot list models — the host did not provide a model catalog. This is a capability gap, not an empty configuration. Omit `subagent_model` on CreateWorkflow and AmendWorkflow; the workflow\'s subagents will run on the session model.',
+      );
+    }
+    const groups = await this.models();
     const settings = this.settingsStore.get();
-    if (!isAutoSubagentModel(settings.defaultSubagentModel)) return '';
-    await this.models();
-    return this.formatAutoModelGuidance(this.settingsStore.get());
+    const parentRoute = resolveSessionModelRoute(this.liveAgent(parent));
+    const currentCanonical = parentRoute.provider && parentRoute.model
+      ? `${parentRoute.provider}/${parentRoute.model}`
+      : undefined;
+
+    const entries: Record<string, unknown>[] = [];
+    let matchedCurrent: string | undefined;
+    for (const group of groups) {
+      const providerLabel = typeof group.name === 'string' && group.name.trim() ? group.name.trim() : undefined;
+      for (const raw of group.models as any[]) {
+        const modelId = typeof raw?.id === 'string' ? raw.id.trim() : '';
+        if (!modelId) continue;
+        const id = `${group.id}/${modelId}`;
+        if (currentCanonical !== undefined && id === currentCanonical) {
+          matchedCurrent = id;
+        }
+        const name = typeof raw?.name === 'string' && raw.name.trim() && raw.name.trim() !== modelId
+          ? raw.name.trim()
+          : undefined;
+        const description = typeof raw?.description === 'string' && raw.description.trim()
+          ? raw.description.trim()
+          : undefined;
+        const reasoningLevels = Array.isArray(raw?.reasoning?.efforts)
+          ? raw.reasoning.efforts
+              .map((effort: any) => (typeof effort?.id === 'string' ? effort.id.trim() : ''))
+              .filter(Boolean)
+          : [];
+        const defaultReasoningLevel = reasoningLevels.length > 0 && typeof raw?.reasoning?.defaultEffort === 'string' && raw.reasoning.defaultEffort.trim()
+          ? raw.reasoning.defaultEffort.trim()
+          : undefined;
+        const contextWindow = typeof raw?.contextWindow === 'number' && Number.isInteger(raw.contextWindow) && raw.contextWindow > 0
+          ? raw.contextWindow
+          : undefined;
+        const disabledReason = typeof raw?.disabledReason === 'string' && raw.disabledReason.trim()
+          ? raw.disabledReason.trim()
+          : undefined;
+        const noteMatch = this.lookupModelNote(settings.subagentModelNotes, id, modelId);
+
+        entries.push({
+          id,
+          providerId: group.id,
+          modelId,
+          ...(providerLabel === undefined ? {} : { providerLabel }),
+          ...(name === undefined ? {} : { name }),
+          ...(description === undefined ? {} : { description }),
+          ...(noteMatch ? { note: noteMatch.note } : {}),
+          reasoningLevels,
+          ...(defaultReasoningLevel === undefined ? {} : { defaultReasoningLevel }),
+          ...(contextWindow === undefined ? {} : { contextWindow }),
+          ...(disabledReason === undefined ? {} : { disabledReason }),
+        });
+      }
+    }
+
+    return {
+      ...(matchedCurrent === undefined ? {} : { current: matchedCurrent }),
+      ...(settings.defaultSubagentModel ? { defaultSubagentModel: settings.defaultSubagentModel } : {}),
+      ...(settings.subagentModelGuide ? { routingGuide: settings.subagentModelGuide } : {}),
+      models: entries,
+    };
   }
 
   async manageWorkflowModels(input: Record<string, unknown>): Promise<Record<string, unknown>> {

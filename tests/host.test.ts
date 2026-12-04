@@ -41,6 +41,19 @@ vi.mock('../src/host/service.js', () => ({
     getSettings = vi.fn(() => ({ triggerMode: 'alwaysOn', approvalMode: 'ask', defaultSubagentPermission: 'inherit', defaultSubagentModel: '', subagentModelGuide: '', subagentModelNotes: {} }));
     settings = vi.fn(async () => this.getSettings());
     updateSettings = vi.fn(async (patch: any) => ({ ...this.getSettings(), ...patch }));
+    listModels = vi.fn(async (_parent?: any) => ({
+      current: 'provider-a/model-1',
+      models: [
+        {
+          id: 'provider-a/model-1',
+          providerId: 'provider-a',
+          modelId: 'model-1',
+          providerLabel: 'Provider A',
+          reasoningLevels: ['low', 'high'],
+          defaultReasoningLevel: 'low',
+        },
+      ],
+    }));
     manageWorkflowModels = vi.fn(async (input: any) => ({
       defaultSubagentModel: 'auto',
       routingGuide: typeof input?.routing_guide === 'string' ? input.routing_guide : '',
@@ -60,7 +73,7 @@ vi.mock('../src/host/service.js', () => ({
 import * as host from '../src/host/index.js';
 import { CompileError } from '../src/core/compile.js';
 import { WORKFLOW_COMMAND_USAGE } from '../src/host/command.js';
-import { WORKFLOW_MODELS_TOOL_NAME, WORKFLOW_TOOL_NAMES } from '../src/host/tool-contracts.js';
+import { LIST_MODELS_TOOL_NAME, WORKFLOW_MODELS_TOOL_NAME, WORKFLOW_TOOL_NAMES } from '../src/host/tool-contracts.js';
 
 let root: Context | undefined;
 afterEach(async () => {
@@ -119,12 +132,21 @@ function exec(agentId = 'agent-1') {
 }
 
 describe('Host entry activation', () => {
-  it('registers the eight workflow tools, WorkflowModels, and the adapted skill', async () => {
+  it('registers the eight workflow tools, ListModels, WorkflowModels, and the adapted skill', async () => {
     const harness = await activate();
     const names = harness.registerTool.mock.calls.map(call => call[0].name).sort();
-    expect(names).toEqual([...WORKFLOW_TOOL_NAMES, WORKFLOW_MODELS_TOOL_NAME].sort());
+    expect(names).toEqual([...WORKFLOW_TOOL_NAMES, LIST_MODELS_TOOL_NAME, WORKFLOW_MODELS_TOOL_NAME].sort());
     expect(names).not.toContain('StopWorkflowRun');
     expect(names).not.toContain('GetWorkflowRunRoster');
+
+    const listModelsTool = registeredTool(harness, LIST_MODELS_TOOL_NAME);
+    const listed = await listModelsTool.execute({}, exec());
+    expect(mocks.lastService.listModels).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-1' }));
+    expect(listed).toMatchObject({ current: 'provider-a/model-1' });
+    const rendered = listModelsTool.output.render({}, listed);
+    expect(rendered[0].text).toContain('<models count="1">');
+    expect(rendered[0].text).toContain('provider-a/model-1 — Provider A; levels: low,high (default low) [current]');
+    await expect(listModelsTool.execute({ extra: true }, exec())).rejects.toThrow(/no arguments/i);
 
     const modelsTool = registeredTool(harness, WORKFLOW_MODELS_TOOL_NAME);
     const updated = await modelsTool.execute({ action: 'update', routing_guide: '调研用 flash' }, exec());

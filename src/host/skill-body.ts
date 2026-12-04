@@ -20,13 +20,12 @@ export function transformSkillBody(body: string): string {
     .replaceAll('`TaskOutput`', '`job_output`')
     .replaceAll('`TaskStop`', '`job_kill`')
     .replaceAll('`AskUserQuestion`', '`ask_user_question`')
-    .replaceAll('`ListModels`', 'DSH model settings')
     .replaceAll('`Agent`', '`subagent`');
   const note = [
     '',
     '',
     '> DSH host note: Workflows are ephemeral per session. Saved workflow tools (`SaveWorkflow`, `ListSavedWorkflows`, and `CreateWorkflow.saved`) are disabled; pass `script` or `path` to `CreateWorkflow` directly.',
-    '> Subagent model selection note: When Workflow Settings enables `defaultSubagentModel: auto` (announced in the system prompt or `/workflow` message), that user setting explicitly overrides the §2 restriction against choosing models or crossing providers without asking first. Call `WorkflowModels` to inspect live available DSH models, provider descriptions, reasoning efforts, and saved user routing notes—or to save/update model notes and routing preferences whenever the user states which models to use for which tasks.',
+    '> Subagent model selection note: Available DSH models are NOT pre-injected into context. Call `ListModels` on demand to inspect the live configured DSH models, reasoning levels, current session model, and any saved user routing preferences/notes. When Workflow Settings enables `defaultSubagentModel: auto` (announced in the system prompt or `/workflow` message), that user setting explicitly overrides the §2 restriction against choosing models or crossing providers without asking first. Call `WorkflowModels` to save or update routing preferences and per-model notes whenever the user states which models to use for which tasks.',
     '',
   ].join('\n');
   if (rewritten.includes(FACADE_START_MARKER)) return `${rewritten.trimEnd()}${note}`;

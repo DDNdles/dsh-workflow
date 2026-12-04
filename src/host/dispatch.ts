@@ -52,9 +52,9 @@ export interface WorkflowHostService extends WorkflowServiceApi, WorkflowApprova
   activateSession(sessionId: string): void;
   syncSessionToolGate(agent: any): void;
   assertToolExecutionAllowed(agent: any, toolName: string): void;
-  refreshModelCatalogSummary?(): Promise<string>;
   getAutoModelGuidanceSync?(): string;
   buildAutoModelGuidance?(): Promise<string>;
+  listModels?(parent?: any): Promise<Record<string, unknown>>;
   manageWorkflowModels?(input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 

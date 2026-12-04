@@ -15,6 +15,10 @@ import type { ApprovalPort, HostApprovalOutcome, ServiceCallOptions } from './se
 import { validateEvalInput } from './service-helpers.js';
 import { CompileError } from '../core/compile.js';
 import {
+  LIST_MODELS_TOOL_DESCRIPTION,
+  LIST_MODELS_TOOL_NAME,
+  LIST_MODELS_TOOL_OUTPUT_SCHEMA,
+  LIST_MODELS_TOOL_PARAMETERS,
   WORKFLOW_MODELS_TOOL_DESCRIPTION,
   WORKFLOW_MODELS_TOOL_NAME,
   WORKFLOW_MODELS_TOOL_OUTPUT_SCHEMA,
@@ -24,8 +28,10 @@ import {
   WORKFLOW_TOOL_OUTPUT_SCHEMAS,
   WORKFLOW_TOOL_DESCRIPTIONS,
   amendWorkflowNeedsSkill,
+  applyListModelsBudget,
   applyToolBudget,
   createWorkflowNeedsSkill,
+  formatListModelsOutput,
   formatToolOutput,
   type WorkflowToolName,
 } from './tool-contracts.js';
@@ -103,18 +109,20 @@ function toolCallOptions(toolName: WorkflowToolName, exec: any): ServiceCallOpti
   return { origin: 'tool', toolName, ...(exec?.callId ? { toolCallId: String(exec.callId) } : {}) };
 }
 
+function resolveLiveParent(service: WorkflowHostService, exec: any): any {
+  const agent = exec?.agent;
+  const id = typeof agent?.id === 'string' ? agent.id : '';
+  if (id === '') return agent;
+  try { return service.parent(id); } catch { return agent; }
+}
+
 async function runTool(service: WorkflowHostService, toolName: WorkflowToolName, args: any, exec: any): Promise<unknown> {
   const options = toolCallOptions(toolName, exec);
   // `exec.agent` is the tool-scope agent handed to `execute`; in the Desktop it can be a
   // facade without the durable `session.header` that `ctx.subagents.startActivation`
   // reads (`childSessionMeta` → `parent.session.header.id`). Resolve the exact live agent
   // from `ctx.agents` by id, falling back to the facade only when the session is gone.
-  const parent = (() => {
-    const agent = exec?.agent;
-    const id = typeof agent?.id === 'string' ? agent.id : '';
-    if (id === '') return agent;
-    try { return service.parent(id); } catch { return agent; }
-  })();
+  const parent = resolveLiveParent(service, exec);
   switch (toolName) {
     case 'CreateWorkflow':
       return service.create(parent, args, exec.signal, options);
@@ -264,6 +272,35 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
   }
 
   ctx.effect(() => ctx.tools.register({
+    name: LIST_MODELS_TOOL_NAME,
+    description: LIST_MODELS_TOOL_DESCRIPTION,
+    parameters: LIST_MODELS_TOOL_PARAMETERS,
+    output: {
+      schema: LIST_MODELS_TOOL_OUTPUT_SCHEMA,
+      render: (_args: unknown, value: unknown) => [
+        { type: 'text', text: formatListModelsOutput(value) },
+      ],
+    },
+    async execute(args: unknown, exec: any) {
+      if (!exec.agent) throw new Error('Workflow tools require a live DSH session');
+      service.assertToolExecutionAllowed(exec.agent, LIST_MODELS_TOOL_NAME);
+      if (args !== undefined) {
+        if (!isRecord(args) || Object.keys(args).length > 0) {
+          throw new Error('ListModels takes no arguments.');
+        }
+      }
+      if (typeof service.listModels !== 'function') {
+        throw new Error(
+          'model_catalog_unavailable: this session cannot list models — the host did not provide a model catalog. This is a capability gap, not an empty configuration. Omit `subagent_model` on CreateWorkflow and AmendWorkflow; the workflow\'s subagents will run on the session model.',
+        );
+      }
+      const parent = resolveLiveParent(service, exec);
+      const value = await service.listModels(parent);
+      return applyListModelsBudget(value);
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
     name: WORKFLOW_MODELS_TOOL_NAME,
     description: WORKFLOW_MODELS_TOOL_DESCRIPTION,
     parameters: WORKFLOW_MODELS_TOOL_PARAMETERS,
@@ -287,9 +324,6 @@ export async function apply(ctx: any, config: { dataDir?: string } = {}) {
     service.syncSessionToolGate(existingAgent);
   }
 
-  if (isAutoSubagentModel(service.getSettings().defaultSubagentModel)) {
-    void service.refreshModelCatalogSummary?.().catch(() => {});
-  }
   if (typeof ctx?.inject === 'function') {
     ctx.inject(['systemPrompt'], (inner: any) => {
       if (typeof inner?.systemPrompt?.section !== 'function') return;

@@ -164,9 +164,9 @@ describe('packed dsh-workflow in a minimal dsh context', () => {
     expect(claims('dshWorkflow/not-an-endpoint')).toBe(false);
   });
 
-  test('the model-facing tool set includes the eight contract tools and WorkflowModels', () => {
+  test('the model-facing tool set includes the eight contract tools, ListModels, and WorkflowModels', () => {
     const hint = 'The packed dist may predate src/host/tool-contracts.ts; run npm run build before packing.';
-    expect(registeredTools.map((tool) => tool.name).sort(), hint).toEqual([...parity.tools, 'WorkflowModels'].sort());
+    expect(registeredTools.map((tool) => tool.name).sort(), hint).toEqual([...parity.tools, 'ListModels', 'WorkflowModels'].sort());
     for (const tool of registeredTools) {
       expect(tool.parameters?.type, `${tool.name} parameters are a JSON object schema`).toBe('object');
       expect(tool.output?.render, `${tool.name} renders through its output`).toBeTypeOf('function');
