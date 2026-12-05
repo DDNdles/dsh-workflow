@@ -363,7 +363,7 @@
         "desc": "Le modèle et /workflow peuvent déclencher des workflows"
       },
       "onDemand": {
-        "label": "Commande uniquement (/workflow)",
+        "label": "Commande uniquement",
         "desc": "Les outils restent inactifs jusqu'à l'exécution de /workflow"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "Afficher la carte de confirmation du workflow avant l'exécution"
       },
       "alwaysAllow": {
-        "label": "Toujours autoriser (sans demander)",
+        "label": "Toujours autoriser",
         "desc": "Ignorer les demandes de confirmation et lancer directement"
       }
     },
@@ -408,7 +408,10 @@
       "description": "Suivre le modèle de la session principale, laisser le modèle principal choisir ou fixer un modèle",
       "inherit": "Suivre le modèle de la conversation principale",
       "auto": "Choix libre par le modèle principal",
-      "autoDesc": "Laisser le modèle principal choisir les modèles selon la tâche"
+      "autoDesc": "Laisser le modèle principal choisir les modèles selon la tâche",
+      "searchPlaceholder": "Rechercher des modèles…",
+      "searchClear": "Effacer la recherche",
+      "searchEmpty": "Aucun modèle correspondant"
     },
     "modelPrefs": {
       "title": "Préférences et notes des modèles",
@@ -422,9 +425,9 @@
       "save": "Enregistrer",
       "clear": "Effacer",
       "remove": "Supprimer la note",
-      "browseModels": "Parcourir tous les modèles ({count})",
+      "browseModels": "Parcourir tous les modèles",
       "hideModels": "Masquer les modèles",
-      "annotatedCount": "{count} annoté(s)",
+      "annotatedCount": "{count} annotés",
       "noModels": "Aucun modèle configuré disponible",
       "emptyNotes": "Aucune note par modèle. Dépliez la liste ci-dessous ou demandez au modèle principal d’en enregistrer"
     }

@@ -363,7 +363,7 @@
         "desc": "Sowohl das Modell als auch /workflow können Workflows starten"
       },
       "onDemand": {
-        "label": "Nur per Befehl (/workflow)",
+        "label": "Nur per Befehl",
         "desc": "Tools bleiben inaktiv, bis /workflow in der Konversation ausgeführt wird"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "Bestätigungskarte für den Workflow vor der Ausführung anzeigen"
       },
       "alwaysAllow": {
-        "label": "Immer erlauben (ohne Rückfrage)",
+        "label": "Immer erlauben",
         "desc": "Bestätigungsabfragen überspringen und direkt starten"
       }
     },
@@ -408,7 +408,10 @@
       "description": "Dem Modell der Hauptsitzung folgen, die Hauptsitzung frei wählen lassen oder ein festes Modell festlegen",
       "inherit": "Modell der Hauptsitzung folgen",
       "auto": "Hauptsitzungsmodell wählt selbst",
-      "autoDesc": "Das Hauptsitzungsmodell wählt passende Modelle je Aufgabe"
+      "autoDesc": "Das Hauptsitzungsmodell wählt passende Modelle je Aufgabe",
+      "searchPlaceholder": "Modelle suchen…",
+      "searchClear": "Suche löschen",
+      "searchEmpty": "Keine passenden Modelle"
     },
     "modelPrefs": {
       "title": "Modellpräferenzen & Notizen",
@@ -422,7 +425,7 @@
       "save": "Speichern",
       "clear": "Leeren",
       "remove": "Notiz entfernen",
-      "browseModels": "Alle verfügbaren Modelle anzeigen ({count})",
+      "browseModels": "Alle verfügbaren Modelle anzeigen",
       "hideModels": "Alle Modelle ausblenden",
       "annotatedCount": "{count} kommentiert",
       "noModels": "Noch keine konfigurierten Modelle verfügbar",

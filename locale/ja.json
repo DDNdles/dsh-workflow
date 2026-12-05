@@ -363,7 +363,7 @@
         "desc": "モデル自身と /workflow の両方から実行できます"
       },
       "onDemand": {
-        "label": "コマンドのみ (/workflow)",
+        "label": "コマンドのみ",
         "desc": "会話で /workflow を実行するまでツールを無効にします"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "実行前にワークフロー確認カードを表示します"
       },
       "alwaysAllow": {
-        "label": "常に許可（確認しない）",
+        "label": "常に許可",
         "desc": "確認プロンプトを省略して直接実行します"
       }
     },
@@ -408,7 +408,10 @@
       "description": "メイン会話モデルに追従するか、メインセッションモデルに自動選択させるか、固定モデルを指定できます",
       "inherit": "メイン会話のモデルに従う",
       "auto": "メインセッションモデルが自動選択",
-      "autoDesc": "サブタスクに応じてメインセッションモデルが利用可能なモデルを選択"
+      "autoDesc": "サブタスクに応じてメインセッションモデルが利用可能なモデルを選択",
+      "searchPlaceholder": "モデルを検索…",
+      "searchClear": "検索をクリア",
+      "searchEmpty": "一致するモデルがありません"
     },
     "modelPrefs": {
       "title": "モデル設定・メモ",
@@ -422,7 +425,7 @@
       "save": "保存",
       "clear": "クリア",
       "remove": "メモを削除",
-      "browseModels": "利用可能な全モデルを表示（{count}）",
+      "browseModels": "利用可能な全モデルを表示",
       "hideModels": "全モデルを閉じる",
       "annotatedCount": "メモ済み {count} 件",
       "noModels": "設定済みのモデルがありません",

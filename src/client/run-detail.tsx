@@ -646,6 +646,9 @@ export function RunDetail({
                   groups={modelGroups}
                   inheritLabel={t('approval.defaultModel')}
                   onChange={setRunModelDraft}
+                  searchClearLabel={t('settings.model.searchClear')}
+                  searchEmptyLabel={t('settings.model.searchEmpty')}
+                  searchPlaceholder={t('settings.model.searchPlaceholder')}
                   testId="workflow-run-model-select"
                   value={runModelDraft}
                 />
@@ -1087,6 +1090,9 @@ export function RunDetail({
                               ...prev,
                               [aid]: { ...draft, model: nextModel },
                             }))}
+                            searchClearLabel={t('settings.model.searchClear')}
+                            searchEmptyLabel={t('settings.model.searchEmpty')}
+                            searchPlaceholder={t('settings.model.searchPlaceholder')}
                             value={draft.model}
                           />
                           <select

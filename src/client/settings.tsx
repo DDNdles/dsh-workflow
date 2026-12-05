@@ -4,6 +4,7 @@ import {
   ChevronDown,
   CircleOff,
   Lock,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -13,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { rpc } from './rpc.js';
-import { WorkflowModelSelect, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
+import { WorkflowModelSelect, filterModelGroups, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import type {
   SubagentPermissionMode,
   WorkflowApprovalMode,
@@ -216,10 +217,17 @@ export function WorkflowSettingsView({
   const [guideDraft, setGuideDraft] = useState(settings.subagentModelGuide);
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>(settings.subagentModelNotes);
   const [browseOpen, setBrowseOpen] = useState(false);
+  const [catalogQuery, setCatalogQuery] = useState('');
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!savedNotice) return;
+    const timer = setTimeout(() => setSavedNotice(false), 2500);
+    return () => clearTimeout(timer);
+  }, [savedNotice]);
 
   useEffect(() => {
     if (initialSettings) {
@@ -309,6 +317,20 @@ export function WorkflowSettingsView({
   }, [modelGroups]);
 
   const totalCatalogModels = catalogByCanonical.size;
+  const catalogNoteSearch = useMemo(() => {
+    const combined: Record<string, string> = {};
+    for (const [key, val] of Object.entries(settings.subagentModelNotes)) {
+      if (val) combined[key] = val;
+    }
+    for (const [key, val] of Object.entries(notesDraft)) {
+      if (val) combined[key] = combined[key] ? `${combined[key]} ${val}` : val;
+    }
+    return combined;
+  }, [notesDraft, settings.subagentModelNotes]);
+  const filteredCatalogGroups = useMemo(
+    () => filterModelGroups(modelGroups, catalogQuery, catalogNoteSearch),
+    [modelGroups, catalogQuery, catalogNoteSearch],
+  );
   const savedNoteEntries = useMemo(
     () => Object.entries(settings.subagentModelNotes).filter(([, note]) => note.trim() !== ''),
     [settings.subagentModelNotes],
@@ -357,18 +379,12 @@ export function WorkflowSettingsView({
 
   return (
     <div className="dwf-settings" data-testid="workflow-settings-view">
-      <div className="dwf-settings-head">
-        <div>
-          <h2>{t('settings.title')}</h2>
-          <p className="dwf-settings-subtitle">{t('settings.subtitle')}</p>
-        </div>
-        {savedNotice && (
-          <span className="dwf-status" data-state="completed" data-testid="workflow-settings-saved" role="status" aria-live="polite">
-            <Check size={13} />
-            {t('settings.saved')}
-          </span>
-        )}
-      </div>
+      {savedNotice && (
+        <span className="dwf-status dwf-settings-saved-toast" data-state="completed" data-testid="workflow-settings-saved" role="status" aria-live="polite">
+          <Check size={13} />
+          {t('settings.saved')}
+        </span>
+      )}
 
       {loading && <div className="dwf-message">{t('loading')}</div>}
       {error && <div className="dwf-message" data-kind="error" role="alert">{error}</div>}
@@ -433,6 +449,9 @@ export function WorkflowSettingsView({
               groups={modelGroups}
               inheritLabel={t('settings.model.inherit')}
               onChange={(nextModel) => void applyPatch({ defaultSubagentModel: nextModel })}
+              searchClearLabel={t('settings.model.searchClear')}
+              searchEmptyLabel={t('settings.model.searchEmpty')}
+              searchPlaceholder={t('settings.model.searchPlaceholder')}
               testId="workflow-setting-model-select"
               value={settings.defaultSubagentModel}
             />
@@ -576,20 +595,54 @@ export function WorkflowSettingsView({
                 aria-expanded={browseOpen}
                 className="dwf-outline-btn dwf-settings-browse-toggle"
                 data-testid="workflow-setting-browse-models"
-                onClick={() => setBrowseOpen((current) => !current)}
+                onClick={() => {
+                  setBrowseOpen((current) => {
+                    if (current) setCatalogQuery('');
+                    return !current;
+                  });
+                }}
                 type="button"
               >
                 <span>
                   {browseOpen
                     ? t('settings.modelPrefs.hideModels')
-                    : t('settings.modelPrefs.browseModels', { count: totalCatalogModels })}
+                    : t('settings.modelPrefs.browseModels')}
                 </span>
                 <ChevronDown aria-hidden="true" size={14} />
               </button>
 
               {browseOpen ? (
                 <div className="dwf-settings-catalog" data-testid="workflow-setting-model-catalog">
-                  {modelGroups.map((group) => (
+                  <div className="dwf-model-search dwf-settings-catalog-search" data-testid="workflow-setting-catalog-search">
+                    <Search aria-hidden="true" className="dwf-model-search-ic" size={14} />
+                    <input
+                      aria-label={t('settings.model.searchPlaceholder')}
+                      className="dwf-model-search-input"
+                      data-testid="workflow-setting-catalog-search-input"
+                      onChange={(event) => setCatalogQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape' && catalogQuery) {
+                          event.preventDefault();
+                          setCatalogQuery('');
+                        }
+                      }}
+                      placeholder={t('settings.model.searchPlaceholder')}
+                      type="text"
+                      value={catalogQuery}
+                    />
+                    {catalogQuery ? (
+                      <button
+                        aria-label={t('settings.model.searchClear')}
+                        className="dwf-model-search-clear"
+                        onClick={() => setCatalogQuery('')}
+                        type="button"
+                      >
+                        <X size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {filteredCatalogGroups.length > 0 ? filteredCatalogGroups.map((group) => (
                     <div className="dwf-settings-catalog-group" key={group.id}>
                       <div className="dwf-settings-catalog-group-title">{group.name}</div>
                       {group.models.map((model) => {
@@ -636,7 +689,11 @@ export function WorkflowSettingsView({
                         );
                       })}
                     </div>
-                  ))}
+                  )) : (
+                    <p className="dwf-settings-empty-hint" data-testid="workflow-setting-catalog-empty">
+                      {t('settings.model.searchEmpty')}
+                    </p>
+                  )}
                 </div>
               ) : null}
             </>

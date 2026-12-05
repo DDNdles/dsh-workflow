@@ -363,7 +363,7 @@
         "desc": "模型本身与 /workflow 命令均可触发工作流"
       },
       "onDemand": {
-        "label": "必须命令触发（/workflow）",
+        "label": "必须命令触发",
         "desc": "在会话中先输入 /workflow 命令后才激活工作流工具"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "每次执行前在聊天中展示工作流确认卡片"
       },
       "alwaysAllow": {
-        "label": "不询问（始终同意）",
+        "label": "不询问",
         "desc": "跳过确认提示，直接同意并启动工作流"
       }
     },
@@ -408,7 +408,10 @@
       "description": "默认跟随主会话模型，也可交由主会话模型自选，或指定固定模型",
       "inherit": "跟随主会话模型",
       "auto": "主会话模型自选",
-      "autoDesc": "允许主会话模型按子任务自主挑选可用模型"
+      "autoDesc": "允许主会话模型按子任务自主挑选可用模型",
+      "searchPlaceholder": "搜索模型…",
+      "searchClear": "清除搜索",
+      "searchEmpty": "没有匹配的模型"
     },
     "modelPrefs": {
       "title": "模型偏好与描述",
@@ -422,7 +425,7 @@
       "save": "保存",
       "clear": "清空",
       "remove": "清除备注",
-      "browseModels": "浏览全部可用模型（{count}）",
+      "browseModels": "浏览全部可用模型",
       "hideModels": "收起全部模型",
       "annotatedCount": "已备注 {count} 个",
       "noModels": "暂无可用的模型列表",

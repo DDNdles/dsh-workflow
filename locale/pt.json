@@ -363,7 +363,7 @@
         "desc": "Tanto o modelo quanto /workflow podem iniciar fluxos"
       },
       "onDemand": {
-        "label": "Somente comando (/workflow)",
+        "label": "Somente comando",
         "desc": "As ferramentas ficam inativas até executar /workflow"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "Mostrar o cartão de confirmação do fluxo antes de executar"
       },
       "alwaysAllow": {
-        "label": "Sempre permitir (sem perguntar)",
+        "label": "Sempre permitir",
         "desc": "Pular confirmações e iniciar fluxos diretamente"
       }
     },
@@ -408,7 +408,10 @@
       "description": "Acompanhe o modelo da conversa principal, deixe o modelo principal escolher ou fixe um modelo",
       "inherit": "Seguir modelo da conversa principal",
       "auto": "Escolha automática pelo modelo principal",
-      "autoDesc": "Permite que o modelo principal escolha modelos por tarefa"
+      "autoDesc": "Permite que o modelo principal escolha modelos por tarefa",
+      "searchPlaceholder": "Pesquisar modelos…",
+      "searchClear": "Limpar pesquisa",
+      "searchEmpty": "Não há modelos correspondentes"
     },
     "modelPrefs": {
       "title": "Preferências e notas de modelos",
@@ -422,7 +425,7 @@
       "save": "Salvar",
       "clear": "Limpar",
       "remove": "Remover nota",
-      "browseModels": "Ver todos os modelos disponíveis ({count})",
+      "browseModels": "Ver todos os modelos disponíveis",
       "hideModels": "Ocultar modelos",
       "annotatedCount": "{count} com nota",
       "noModels": "Nenhum modelo configurado disponível",

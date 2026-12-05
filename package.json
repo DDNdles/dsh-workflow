@@ -1,6 +1,6 @@
 {
   "name": "dsh-workflow",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Typed, durable multi-agent dynamic workflows for DeepSeek Harness",
   "icon": "./icon.svg",

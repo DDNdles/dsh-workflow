@@ -62,6 +62,7 @@ describe('workflow locale', () => {
       'approval.allowSession', 'approval.allowSessionHint',
       'saved.argRequired', 'saved.argInvalidNumber', 'saved.argInvalidJson', 'saved.invalidCount',
       'command.label', 'command.description',
+      'settings.model.searchPlaceholder', 'settings.model.searchClear', 'settings.model.searchEmpty',
     ];
     for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
       for (const key of required) expect(dict[key], `${lang}:${key}`).toBeTruthy();
@@ -76,6 +77,15 @@ describe('workflow locale', () => {
       const expected = placeholders(flatEn[key]);
       for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
         expect(placeholders(dict[key]), `${lang}:${key}`).toEqual(expected);
+      }
+    }
+  });
+
+  it('keeps settings copy free of parenthetical text across all eight languages', () => {
+    for (const [lang, dict] of Object.entries(ALL_LOCALES)) {
+      for (const [key, value] of Object.entries(dict)) {
+        if (!key.startsWith('settings.')) continue;
+        expect(value, `${lang}:${key}`).not.toMatch(/[()（）]/);
       }
     }
   });

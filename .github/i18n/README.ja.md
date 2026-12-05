@@ -67,7 +67,7 @@
 
 ### プラグインの導入
 
-[Releases](https://github.com/DDNdles/dsh-workflow/releases) から最新の `dsh-workflow-0.1.1.tgz` をダウンロードするか、ソースからビルドします：
+[Releases](https://github.com/DDNdles/dsh-workflow/releases) から最新の `dsh-workflow-0.1.2.tgz` をダウンロードするか、ソースからビルドします：
 
 ```bash
 git clone https://github.com/DDNdles/dsh-workflow.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方法 1：CLI / Web プロファイル**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.1.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.2.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 **設定 → プラグイン → ファイルからインストール** で `.tgz` を選択するか、同梱 CLI でインストールしてクライアントを再起動します：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.1.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.2.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 
@@ -136,7 +136,7 @@ dsh-workflow/
 ├── docs/                         # プラグイン詳細ページとプレビュー SVG
 ├── specs/parity.json             # ツール契約・予算・状態列挙のスナップショット
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 テストスイート（508 件の単体・結合テスト）
+└── tests/                        # 20 テストスイート（509 件の単体・結合テスト）
 ```
 
 <details>

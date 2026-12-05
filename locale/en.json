@@ -363,7 +363,7 @@
         "desc": "Both the model and /workflow can trigger workflows"
       },
       "onDemand": {
-        "label": "Command only (/workflow)",
+        "label": "Command only",
         "desc": "Workflow tools remain inactive until you run /workflow in the conversation"
       },
       "disabled": {
@@ -379,7 +379,7 @@
         "desc": "Show the workflow confirmation card before executing"
       },
       "alwaysAllow": {
-        "label": "Always allow (no prompt)",
+        "label": "Always allow",
         "desc": "Skip confirmation prompts and launch workflows directly"
       }
     },
@@ -408,7 +408,10 @@
       "description": "Follow the main conversation model, let the main session model choose, or pin a specific model",
       "inherit": "Follow main conversation model",
       "auto": "Main session model auto-select",
-      "autoDesc": "Let the main session model choose models per task"
+      "autoDesc": "Let the main session model choose models per task",
+      "searchPlaceholder": "Search models…",
+      "searchClear": "Clear search",
+      "searchEmpty": "No matching models"
     },
     "modelPrefs": {
       "title": "Model preferences & notes",
@@ -422,7 +425,7 @@
       "save": "Save",
       "clear": "Clear",
       "remove": "Remove note",
-      "browseModels": "Browse all available models ({count})",
+      "browseModels": "Browse all available models",
       "hideModels": "Hide all models",
       "annotatedCount": "{count} noted",
       "noModels": "No configured models available yet",

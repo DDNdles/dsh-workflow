@@ -1191,9 +1191,9 @@ button.dwf-tl-head-btn {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  min-width: 220px;
-  max-height: 260px;
-  overflow-y: auto;
+  min-width: 240px;
+  max-height: 300px;
+  overflow: hidden;
   z-index: 40;
   padding: 4px;
   border: 1px solid var(--dwf-border);
@@ -1202,11 +1202,88 @@ button.dwf-tl-head-btn {
   box-shadow: var(--dsw-elevation-prominent, 0 10px 28px rgba(0, 0, 0, 0.28));
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .dwf-model-popover[hidden] {
   display: none;
+}
+
+.dwf-model-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--dwf-border);
+  border-radius: var(--dsw-radius-md, 7px);
+  background: var(--dwf-bg);
+  flex: none;
+}
+
+.dwf-model-search:focus-within {
+  border-color: var(--dwf-accent);
+}
+
+.dwf-model-search-ic {
+  flex: none;
+  color: var(--dwf-text-subtlest);
+}
+
+.dwf-model-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dwf-text);
+  font-size: 12.5px;
+  line-height: 18px;
+  outline: none;
+  padding: 0;
+}
+
+.dwf-model-search-input:focus-visible {
+  outline: none;
+}
+
+.dwf-model-search-input::placeholder {
+  color: var(--dwf-text-subtlest);
+}
+
+.dwf-model-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dwf-text-subtlest);
+  cursor: pointer;
+}
+
+.dwf-model-search-clear:hover {
+  background: var(--dwf-surface-hover);
+  color: var(--dwf-text);
+}
+
+.dwf-model-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 244px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dwf-model-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dwf-text-subtlest);
 }
 
 .dwf-model-group {

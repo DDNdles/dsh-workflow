@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Cpu, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Search, Sparkles, X } from 'lucide-react';
 
 export interface ModelEffortOption {
   id: string;
@@ -106,6 +106,42 @@ function joinModelValue(base: string, effort: string): string {
   return effort ? `${base}$${effort}` : base;
 }
 
+export function matchesModelQuery(query: string, ...fields: Array<string | undefined>): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystack = fields.filter(Boolean).join(' ').toLowerCase();
+  return tokens.every((token) => haystack.includes(token));
+}
+
+export function filterModelGroups(
+  groups: readonly ModelProviderGroup[],
+  query: string,
+  extraTextByCanonical?: Readonly<Record<string, string | undefined>>,
+): ModelProviderGroup[] {
+  const trimmed = query.trim();
+  if (!trimmed) return [...groups];
+  const filtered: ModelProviderGroup[] = [];
+  for (const group of groups) {
+    const models = group.models.filter((model) => {
+      const canonical = `${group.id}/${model.id}`;
+      return matchesModelQuery(
+        trimmed,
+        group.id,
+        group.name,
+        model.id,
+        model.name,
+        canonical,
+        model.description,
+        extraTextByCanonical?.[canonical],
+      );
+    });
+    if (models.length > 0) {
+      filtered.push({ ...group, models });
+    }
+  }
+  return filtered;
+}
+
 export interface WorkflowModelSpecialOption {
   value: string;
   label: string;
@@ -119,6 +155,9 @@ export interface WorkflowModelSelectProps {
   groups: readonly ModelProviderGroup[];
   inheritLabel: string;
   autoOption?: WorkflowModelSpecialOption;
+  searchPlaceholder?: string;
+  searchClearLabel?: string;
+  searchEmptyLabel?: string;
   disabled?: boolean;
   className?: string;
   testId?: string;
@@ -126,9 +165,9 @@ export interface WorkflowModelSelectProps {
 }
 
 /**
- * Grouped model selector: "Follow session model" leading option + optional "auto" mode +
- * provider-grouped selectable models + optional inline reasoning effort selector when the
- * chosen model exposes reasoning efforts.
+ * Grouped model selector: searchable popover with "Follow session model" leading option +
+ * optional "auto" mode + provider-grouped selectable models + optional inline reasoning effort
+ * selector when the chosen model exposes reasoning efforts.
  */
 export function WorkflowModelSelect({
   ariaLabel,
@@ -137,18 +176,27 @@ export function WorkflowModelSelect({
   groups,
   inheritLabel,
   autoOption,
+  searchPlaceholder = 'Search models…',
+  searchClearLabel = 'Clear search',
+  searchEmptyLabel = 'No matching models',
   disabled = false,
   className = '',
   testId,
   onChange,
 }: WorkflowModelSelectProps) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const { base, effort } = splitModelValue(value);
   const isAuto = Boolean(autoOption && base.toLowerCase() === autoOption.value.toLowerCase());
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    const focusTimer = setTimeout(() => searchInputRef.current?.focus(), 0);
     const onPointerDown = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
@@ -158,10 +206,19 @@ export function WorkflowModelSelect({
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      clearTimeout(focusTimer);
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
+
+  const filteredGroups = useMemo(() => filterModelGroups(groups, query), [groups, query]);
+  const showInherit = matchesModelQuery(query, inheritLabel);
+  const showAuto = Boolean(
+    autoOption && matchesModelQuery(query, autoOption.label, autoOption.description, autoOption.value),
+  );
+  const showCustomBase = Boolean(base && !isAuto && !groups.some((g) => g.models.some((m) => `${g.id}/${m.id}` === base || m.id === base)) && matchesModelQuery(query, base));
+  const hasAnyOption = showInherit || showAuto || filteredGroups.length > 0 || showCustomBase;
 
   const matched = useMemo(() => {
     if (!base || isAuto) return undefined;
@@ -220,98 +277,145 @@ export function WorkflowModelSelect({
             aria-label={ariaLabel}
             className="dwf-model-popover"
             hidden={!open}
-            role="listbox"
           >
-            <button
-              aria-selected={!base}
-              className={`dwf-model-option ${!base ? 'is-active' : ''}`.trim()}
-              disabled={disabled}
-              onClick={() => {
-                setOpen(false);
-                if (value !== '') onChange('');
-              }}
-              role="option"
-              type="button"
-            >
-              <span className="dwf-model-option-copy">
-                <span className="dwf-model-option-name">{inheritLabel}</span>
-              </span>
-              {!base ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
-            </button>
-
-            {autoOption ? (
-              <button
-                aria-selected={isAuto}
-                className={`dwf-model-option ${isAuto ? 'is-active' : ''}`.trim()}
-                data-testid={testId ? `${testId}-auto` : undefined}
+            <div className="dwf-model-search" data-testid={testId ? `${testId}-search` : 'workflow-model-search'}>
+              <Search aria-hidden="true" className="dwf-model-search-ic" size={13} />
+              <input
+                aria-label={searchPlaceholder}
+                className="dwf-model-search-input"
+                data-testid={testId ? `${testId}-search-input` : 'workflow-model-search-input'}
                 disabled={disabled}
-                onClick={() => {
-                  setOpen(false);
-                  if (!isAuto) onChange(autoOption.value);
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    if (query) setQuery('');
+                    else setOpen(false);
+                  }
                 }}
-                role="option"
-                type="button"
-              >
-                <span className="dwf-model-option-copy">
-                  <span className="dwf-model-option-name">{autoOption.label}</span>
-                  {autoOption.description ? (
-                    <span className="dwf-model-option-desc">{autoOption.description}</span>
-                  ) : null}
-                </span>
-                {isAuto ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
-              </button>
-            ) : null}
-
-            {groups.map((group) => (
-              <div className="dwf-model-group" key={group.id}>
-                <div className="dwf-model-group-label">{group.name}</div>
-                {group.models.map((model) => {
-                  const canonical = `${group.id}/${model.id}`;
-                  const active = base === canonical || (matched?.canonical === canonical);
-                  return (
-                    <button
-                      aria-selected={active}
-                      className={`dwf-model-option ${active ? 'is-active' : ''}`.trim()}
-                      disabled={disabled}
-                      key={canonical}
-                      onClick={() => {
-                        setOpen(false);
-                        const nextEffort = model.reasoning?.defaultEffort ?? '';
-                        onChange(joinModelValue(canonical, nextEffort));
-                      }}
-                      role="option"
-                      type="button"
-                    >
-                      <span className="dwf-model-option-copy">
-                        <span className="dwf-model-option-name">{model.name}</span>
-                        {model.name !== model.id ? (
-                          <span className="dwf-model-option-id dwf-mono">{model.id}</span>
-                        ) : null}
-                      </span>
-                      {active ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            {base && !isAuto && !matched ? (
-              <div className="dwf-model-group">
+                placeholder={searchPlaceholder}
+                ref={searchInputRef}
+                type="text"
+                value={query}
+              />
+              {query ? (
                 <button
-                  aria-selected
-                  className="dwf-model-option is-active"
+                  aria-label={searchClearLabel}
+                  className="dwf-model-search-clear"
+                  onClick={() => {
+                    setQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <X size={12} />
+                </button>
+              ) : null}
+            </div>
+
+            <div className="dwf-model-list" role="listbox" aria-label={ariaLabel}>
+              {showInherit ? (
+                <button
+                  aria-selected={!base}
+                  className={`dwf-model-option ${!base ? 'is-active' : ''}`.trim()}
                   disabled={disabled}
-                  onClick={() => setOpen(false)}
+                  onClick={() => {
+                    setOpen(false);
+                    if (value !== '') onChange('');
+                  }}
                   role="option"
                   type="button"
                 >
                   <span className="dwf-model-option-copy">
-                    <span className="dwf-model-option-name dwf-mono">{base}</span>
+                    <span className="dwf-model-option-name">{inheritLabel}</span>
                   </span>
-                  <Check aria-hidden="true" className="dwf-model-option-check" size={13} />
+                  {!base ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+
+              {autoOption && showAuto ? (
+                <button
+                  aria-selected={isAuto}
+                  className={`dwf-model-option ${isAuto ? 'is-active' : ''}`.trim()}
+                  data-testid={testId ? `${testId}-auto` : undefined}
+                  disabled={disabled}
+                  onClick={() => {
+                    setOpen(false);
+                    if (!isAuto) onChange(autoOption.value);
+                  }}
+                  role="option"
+                  type="button"
+                >
+                  <span className="dwf-model-option-copy">
+                    <span className="dwf-model-option-name">{autoOption.label}</span>
+                    {autoOption.description ? (
+                      <span className="dwf-model-option-desc">{autoOption.description}</span>
+                    ) : null}
+                  </span>
+                  {isAuto ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
+                </button>
+              ) : null}
+
+              {filteredGroups.map((group) => (
+                <div className="dwf-model-group" key={group.id}>
+                  <div className="dwf-model-group-label">{group.name}</div>
+                  {group.models.map((model) => {
+                    const canonical = `${group.id}/${model.id}`;
+                    const active = base === canonical || (matched?.canonical === canonical);
+                    return (
+                      <button
+                        aria-selected={active}
+                        className={`dwf-model-option ${active ? 'is-active' : ''}`.trim()}
+                        disabled={disabled}
+                        key={canonical}
+                        onClick={() => {
+                          setOpen(false);
+                          const nextEffort = model.reasoning?.defaultEffort ?? '';
+                          onChange(joinModelValue(canonical, nextEffort));
+                        }}
+                        role="option"
+                        type="button"
+                      >
+                        <span className="dwf-model-option-copy">
+                          <span className="dwf-model-option-name">{model.name}</span>
+                          {model.name !== model.id ? (
+                            <span className="dwf-model-option-id dwf-mono">{model.id}</span>
+                          ) : null}
+                        </span>
+                        {active ? <Check aria-hidden="true" className="dwf-model-option-check" size={13} /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {base && !isAuto && !matched && showCustomBase ? (
+                <div className="dwf-model-group">
+                  <button
+                    aria-selected
+                    className="dwf-model-option is-active"
+                    disabled={disabled}
+                    onClick={() => setOpen(false)}
+                    role="option"
+                    type="button"
+                  >
+                    <span className="dwf-model-option-copy">
+                      <span className="dwf-model-option-name dwf-mono">{base}</span>
+                    </span>
+                    <Check aria-hidden="true" className="dwf-model-option-check" size={13} />
+                  </button>
+                </div>
+              ) : null}
+
+              {!hasAnyOption ? (
+                <div
+                  className="dwf-model-empty"
+                  data-testid={testId ? `${testId}-search-empty` : 'workflow-model-search-empty'}
+                >
+                  {searchEmptyLabel}
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
 

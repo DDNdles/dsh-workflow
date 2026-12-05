@@ -211,6 +211,9 @@ export function ApprovalCard({ approval, ctx, t, rpc, onChanged, onError, disabl
             groups={modelGroups}
             inheritLabel={t('approval.defaultModel')}
             onChange={setModel}
+            searchClearLabel={t('settings.model.searchClear')}
+            searchEmptyLabel={t('settings.model.searchEmpty')}
+            searchPlaceholder={t('settings.model.searchPlaceholder')}
             value={model}
           />
         : <code>{approval.subagentModel || t('approval.defaultModel')}</code>}

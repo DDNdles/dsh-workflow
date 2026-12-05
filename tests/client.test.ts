@@ -17,7 +17,7 @@ import { WorkflowSettingsSection, WorkflowSettingsView } from '../src/client/set
 import { HoleList } from '../src/client/holes.js';
 import { QuestionList } from '../src/client/questions.js';
 import { ActorTranscript } from '../src/client/transcript.js';
-import { WorkflowModelSelect, normalizeModelGroups } from '../src/client/model-select.js';
+import { WorkflowModelSelect, filterModelGroups, matchesModelQuery, normalizeModelGroups } from '../src/client/model-select.js';
 import { activateTabKey, tabListTarget } from '../src/client/a11y.js';
 
 const contexts: Context[] = [];
@@ -952,9 +952,37 @@ describe('tab title, model select, and dock UX fixes', () => {
       testId: 'test-model-select',
     }));
     expect(html).toContain('data-testid="test-model-select"');
+    expect(html).toContain('data-testid="test-model-select-search-input"');
     expect(html).toContain('DeepSeek Reasoner');
     expect(html).toContain('class="dwf-model-effort"');
     expect(html).toContain('High');
+
+    const multiGroups = normalizeModelGroups([
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        models: [
+          { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner', description: 'Reasoning specialist' },
+          { id: 'deepseek-chat', name: 'DeepSeek Chat', description: 'Fast general chat' },
+        ],
+      },
+      {
+        id: 'anthropic',
+        name: 'Anthropic',
+        models: [
+          { id: 'claude-sonnet-4', name: 'Claude Sonnet 4', description: 'Balanced coding model' },
+        ],
+      },
+    ]);
+    expect(filterModelGroups(multiGroups, '')).toHaveLength(2);
+    expect(filterModelGroups(multiGroups, 'sonnet').map((g) => g.models.map((m) => m.id))).toEqual([['claude-sonnet-4']]);
+    expect(filterModelGroups(multiGroups, 'deepseek fast').map((g) => g.models.map((m) => m.id))).toEqual([['deepseek-chat']]);
+    expect(
+      filterModelGroups(multiGroups, '前端', { 'anthropic/claude-sonnet-4': '适合前端 UI 开发' }).map((g) => g.models.map((m) => m.id)),
+    ).toEqual([['claude-sonnet-4']]);
+    expect(filterModelGroups(multiGroups, 'nonexistent-model-xyz')).toEqual([]);
+    expect(matchesModelQuery('auto select', 'Main session model auto-select')).toBe(true);
+    expect(matchesModelQuery('missing', 'Follow session')).toBe(false);
 
     const autoHtml = renderToStaticMarkup(React.createElement(WorkflowModelSelect, {
       ariaLabel: 'Subagent model',
@@ -1256,6 +1284,9 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
       t,
     }));
     expect(html).toContain('data-testid="workflow-settings-view"');
+    expect(html).not.toContain('dwf-settings-head');
+    expect(html).not.toContain('settings.subtitle');
+    expect(html).not.toContain('<h2>');
     expect(html).toContain('data-testid="workflow-setting-trigger"');
     expect(html).toContain('data-testid="trigger-mode-alwaysOn"');
     expect(html).toContain('data-testid="trigger-mode-onDemand"');
@@ -1265,6 +1296,7 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).toContain('data-testid="approval-mode-alwaysAllow"');
     expect(html).toContain('data-testid="workflow-setting-permission"');
     expect(html).toContain('data-testid="workflow-setting-model"');
+    expect(html).toContain('data-testid="workflow-setting-model-select-search-input"');
     expect(html).toContain('data-testid="workflow-setting-model-prefs"');
     expect(html).toContain('data-testid="workflow-setting-model-guide-input"');
     expect(html).toContain('dwf-settings-host');
