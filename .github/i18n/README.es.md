@@ -108,6 +108,7 @@ Tras reiniciar:
 | **Barra compacta de tiempo** | Sobre el compositor | Estética idéntica al panel nativo de Tareas con línea de tiempo horizontal desplazable |
 | **Pestaña de detalle** | Barra lateral derecha | Alterna grafo y lista, ajusta modelo/sandbox/concurrencia en vivo e inspecciona pasos, eventos, artefactos, código, preguntas y `hole()` |
 | **6 tipos de artefactos** | Detalle → Artefactos | `file`, `markdown`, `chart`, `table`, `metrics` y `board` (hasta 32 IDs y 16 versiones por ejecución) |
+| **Consulta de modelos bajo demanda** | `ListModels` / `WorkflowModels` + Ajustes | Evita inyectar el catálogo de modelos por adelantado en el contexto; el modelo consulta modelos activos, niveles de razonamiento, `[current]` y notas con `ListModels`, y actualiza preferencias mediante `WorkflowModels` o Ajustes |
 
 <img alt="04" src="../assets/route-04.svg" width="100%" />
 
@@ -128,18 +129,18 @@ dsh-workflow/
 │   ├── client/                   # UI: tarjetas, barra sobre compositor, Spine/Timeline, detalle, selector de modelo, Ajustes
 │   ├── core/                     # Concurrencia y utilidades de dominio
 │   ├── driver/                   # Controlador de subagentes DSH y gobernador de concurrencia
-│   └── host/                     # Entrada Cordis, 8 herramientas de modelo, aprobaciones y diario SQLite
+│   └── host/                     # Entrada Cordis, 10 herramientas de modelo (incl. ListModels / WorkflowModels), aprobaciones y diario SQLite
 ├── vendor/zcode/                 # Compilador, runtime y modelo visual de flujos dinámicos
 ├── skills/dynamic-workflows/     # Especificación integrada SKILL.md
 ├── locale/                       # 8 idiomas oficiales de DSH (zh / en / ja / de / es / fr / pt / ru)
 ├── docs/                         # Páginas de detalle y vistas previas SVG
 ├── specs/parity.json             # Instantánea congelada de contratos
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 suites (505 pruebas unitarias y de integración)
+└── tests/                        # 20 suites (508 pruebas unitarias y de integración)
 ```
 
 <details>
-<summary>Ver las 8 herramientas para el modelo</summary>
+<summary>Ver las 10 herramientas para el modelo</summary>
 
 | Herramienta | Propósito |
 | --- | --- |
@@ -151,5 +152,7 @@ dsh-workflow/
 | `ResumeWorkflowRun` | Reanuda una ejecución detenida (no `superseded`) |
 | `ResolveWorkflowQuestion` | Responde a una pregunta `escalate` activa de un subagente |
 | `EvalWorkflowSnippet` | Evalúa de forma síncrona un fragmento TypeScript sin subagentes |
+| `ListModels` | Consulta de catálogo de solo lectura sin argumentos (alineada con ZCode): lista modelos en vivo, `reasoningLevels`, `contextWindow`, `[current]` y notas bajo demanda sin preinyectarlos en el contexto |
+| `WorkflowModels` | Guarda o actualiza preferencias de enrutamiento (`routing_guide`) y notas por modelo (`model_notes`), o filtra por proveedor |
 
 </details>

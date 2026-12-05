@@ -108,6 +108,7 @@ Nach dem Neustart:
 | **Kompaktes Zeitachsen-Dock** | Über Eingabefeld | Im identischen Stil des nativen Aufgaben-Docks mit ausklappbarer, horizontal scrollbarer Live-Zeitachse |
 | **Laufdetail-Tab** | Rechte Seitenleiste | Wechsel zwischen Graph und Liste, Live-Änderung von Modell/Rechten/Parallelität, Schritte, Ereignisse, Artefakte, Quellcode, Rückfragen und `hole()`-Editor |
 | **6 Artefakt-Typen** | Detail → Artefakte | `file`, `markdown`, `chart`, `table`, `metrics` und `board` (bis zu 32 IDs und 16 Versionen je Lauf) |
+| **On-Demand-Modellabfrage** | `ListModels` / `WorkflowModels` + Einstellungen | Injiziert verfügbare Modelle nicht vorab in den Kontext; das Modell fragt Live-Modelle, Reasoning-Stufen, `[current]` und Notizen bei Bedarf per `ListModels` ab und pflegt Routing-Präferenzen über `WorkflowModels` oder Einstellungen |
 
 <img alt="04" src="../assets/route-04.svg" width="100%" />
 
@@ -128,18 +129,18 @@ dsh-workflow/
 │   ├── client/                   # UI: Chat-Karten, Composer-Dock, Spine/Timeline, Laufdetail, Modellwahl, Einstellungen
 │   ├── core/                     # Parallelitätsberechnung und Hilfsfunktionen
 │   ├── driver/                   # DSH-Subagenten-Treiber, Concurrency-Governor und Event-Bridge
-│   └── host/                     # Cordis-Einstieg, 8 Modell-Tools, Genehmigungslogik, SQLite-Journal
+│   └── host/                     # Cordis-Einstieg, 10 Modell-Tools (inkl. ListModels / WorkflowModels), Genehmigungslogik, SQLite-Journal
 ├── vendor/zcode/                 # Gebündelter Workflow-Compiler, Laufzeit und Darstellungsmodell
 ├── skills/dynamic-workflows/     # Integrierte Spezifikation SKILL.md
 ├── locale/                       # 8 DSH-UI-Sprachen (zh / en / ja / de / es / fr / pt / ru)
 ├── docs/                         # Plugin-Detailseiten und SVG-Vorschauen
 ├── specs/parity.json             # Eingefrorener Vertrags-Snapshot
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 Testsuiten (505 Tests)
+└── tests/                        # 20 Testsuiten (508 Tests)
 ```
 
 <details>
-<summary>Alle 8 Modell-Tools anzeigen</summary>
+<summary>Alle 10 Modell-Tools anzeigen</summary>
 
 | Tool | Zweck |
 | --- | --- |
@@ -151,5 +152,7 @@ dsh-workflow/
 | `ResumeWorkflowRun` | Setzt einen gestoppten (nicht `superseded`) Workflow-Lauf fort |
 | `ResolveWorkflowQuestion` | Beantwortet eine aktive `escalate`-Rückfrage eines Subagenten |
 | `EvalWorkflowSnippet` | Führt ein kurzes TypeScript-Snippet ohne Subagenten synchron aus |
+| `ListModels` | ZCode-konforme schreibgeschützte Katalogabfrage ohne Parameter: liefert konfigurierte Modelle, `reasoningLevels`, `contextWindow`, `[current]` und Notizen erst bei Bedarf |
+| `WorkflowModels` | Speichert oder aktualisiert Routing-Präferenzen (`routing_guide`) und Modellnotizen (`model_notes`) oder filtert nach Provider |
 
 </details>

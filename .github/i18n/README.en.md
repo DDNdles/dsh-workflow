@@ -108,6 +108,7 @@ After restarting:
 | **Compact Timeline Dock** | Above composer | Matches DSH's native Todo dock styling with an expandable, horizontally scrollable phase timeline and one-click jump to full details |
 | **Run Detail Side Tab** | Right sidebar tab | Switch between horizontal graph and phase spine, adjust model/sandbox/concurrency live, inspect steps/events/artifacts/source, answer escalations, and fill `hole()` sites |
 | **6 Structured Artifact Kinds** | Detail → Artifacts | Supports `file`, `markdown`, `chart`, `table`, `metrics`, and `board` (up to 32 artifact IDs and 16 versions per run, with inline preview and download) |
+| **On-Demand Model Discovery** | `ListModels` / `WorkflowModels` + Settings | Avoids pre-injecting available models into system prompts; models query live configured DSH models, reasoning levels, `[current]`, and saved notes on demand via read-only `ListModels`, and update routing notes via `WorkflowModels` or Settings |
 
 <img alt="04" src="../assets/route-04.svg" width="100%" />
 
@@ -128,18 +129,18 @@ dsh-workflow/
 │   ├── client/                   # UI: inline cards, composer dock, Spine/Timeline, run detail, model picker, Settings
 │   ├── core/                     # Concurrency calculation and domain helpers
 │   ├── driver/                   # DSH subagent driver, concurrency governor, and event bridge
-│   └── host/                     # Cordis host entry, 8 model-facing tools, approval policy, SQLite journal
+│   └── host/                     # Cordis host entry, 10 model-facing tools (incl. ListModels / WorkflowModels), approval policy, SQLite journal
 ├── vendor/zcode/                 # Vendored dynamic workflow compiler, runtime, and presentation model
 ├── skills/dynamic-workflows/     # Bundled workflow authoring specification SKILL.md
 ├── locale/                       # 8 DSH UI locales (zh / en / ja / de / es / fr / pt / ru)
 ├── docs/                         # DSH plugin detail docs and vector previews (DETAIL.zh.md / DETAIL.md)
 ├── specs/parity.json             # Frozen contract snapshot for tools, budgets, and status enums
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 test suites (505 unit and integration tests)
+└── tests/                        # 20 test suites (508 unit and integration tests)
 ```
 
 <details>
-<summary>Show all 8 model-facing tools</summary>
+<summary>Show all 10 model-facing tools</summary>
 
 | Tool | Purpose |
 | --- | --- |
@@ -151,5 +152,7 @@ dsh-workflow/
 | `ResumeWorkflowRun` | Replays a stopped (non-`superseded`) workflow run |
 | `ResolveWorkflowQuestion` | Answers a live subagent `escalate` question across sessions |
 | `EvalWorkflowSnippet` | Synchronously evaluates a non-agent TypeScript snippet to test logic quickly |
+| `ListModels` | ZCode-aligned zero-arg read-only catalog query: lists live host models, `reasoningLevels`, `contextWindow`, `[current]`, and saved notes on demand without pre-injecting models into context |
+| `WorkflowModels` | Saves or updates user workflow routing preferences (`routing_guide`) and per-model notes (`model_notes`), or lists models with an optional provider filter |
 
 </details>

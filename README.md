@@ -108,6 +108,7 @@ node scripts/verify-profile.mjs --profile desktop
 | **紧凑时间线停靠栏** | 对话输入框上方 | 与原生待办框风格一致的轻量悬浮栏，内置可左右滑动的真实横向阶段时间线，随时展开或跳转至右侧运行详情 |
 | **右侧运行详情标签页** | 右侧边栏 Tab | 支持横向时间线 / 阶段清单切换、运行中热调模型/权限/并发，查看步骤、事件、产物、源码、回答子代理提问与补全运行留白（`hole()`） |
 | **6 类结构化产物** | 详情页「产物」标签 | 支持 `file`、`markdown`、`chart`、`table`、`metrics`、`board`（单次运行上限 32 个产物 ID、16 个版本，支持行内预览与下载） |
+| **按需模型查询与偏好** | `ListModels` / `WorkflowModels` + 原生设置 | 不预先向系统提示词注入可用模型列表；模型通过只读工具 `ListModels` 按需实时查询宿主模型、推理强度、`[current]` 标注与自定义备注，并通过 `WorkflowModels` 或设置页维护选型偏好 |
 
 <img alt="04" src=".github/assets/route-04.svg" width="100%" />
 
@@ -128,18 +129,18 @@ dsh-workflow/
 │   ├── client/                   # 前端组件：聊天卡片、输入框停靠栏、Spine/Timeline、运行详情、模型选择器、原生设置页
 │   ├── core/                     # 并发计算与核心领域辅助
 │   ├── driver/                   # DSH 子智能体驱动、并发治理器与事件桥接
-│   └── host/                     # Cordis 插件入口、8 个模型面工具、审批策略、SQLite 持久化与配额恢复
+│   └── host/                     # Cordis 插件入口、10 个模型面工具（含 ListModels / WorkflowModels）、审批策略、SQLite 持久化与配额恢复
 ├── vendor/zcode/                 # 适配自 ZCode 的动态工作流编译器、运行时与展示模型
 ├── skills/dynamic-workflows/     # 内置动态工作流编写规范 SKILL.md
 ├── locale/                       # 8 门 DSH 界面语言包（zh / en / ja / de / es / fr / pt / ru）
 ├── docs/                         # DSH 插件详情页文档与矢量预览图（DETAIL.zh.md / DETAIL.md）
 ├── specs/parity.json             # 工具契约、预算与状态枚举冻结快照
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 个测试套件（505 项单测与集成测试）
+└── tests/                        # 20 个测试套件（508 项单测与集成测试）
 ```
 
 <details>
-<summary>展开查看 8 个模型面工具一览</summary>
+<summary>展开查看 10 个模型面工具一览</summary>
 
 | 工具名 | 作用 |
 | --- | --- |
@@ -151,5 +152,7 @@ dsh-workflow/
 | `ResumeWorkflowRun` | 重放已停止（非 `superseded`）的工作流运行 |
 | `ResolveWorkflowQuestion` | 跨会话回复子智能体通过 `escalate` 发起的待答提问 |
 | `EvalWorkflowSnippet` | 同步执行无演员验证片段，用于快速检验局部逻辑与脚本输出 |
+| `ListModels` | 对齐 ZCode 的无参只读目录查询：按需实时列出宿主已配置模型、`reasoningLevels`、`contextWindow`、`[current]` 标注及用户备注，不提前注入上下文 |
+| `WorkflowModels` | 保存或更新用户自定义模型路由偏好（`routing_guide`）与单模型备注（`model_notes`），亦支持按 provider 筛选查询 |
 
 </details>

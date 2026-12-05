@@ -108,6 +108,7 @@ node scripts/verify-profile.mjs --profile desktop
 | **コンパクトタイムラインドック** | 入力欄の上部 | DSH ネイティブのタスク枠と統一された外観で、展開すると横スクロール可能なリアルタイム段階グラフを表示 |
 | **実行詳細タブ** | 右サイドバー | 横タイムライン / リスト切替、モデル・権限・並列数のライブ変更、ステップ/イベント/成果物/ソース閲覧、質問応答と `hole()` 補完に対応 |
 | **6 種類の構造化成果物** | 詳細 → 成果物 | `file`・`markdown`・`chart`・`table`・`metrics`・`board` に対応（1 実行あたり最大 32 ID・16 版、インライン表示とダウンロード可） |
+| **オンデマンドモデル照会** | `ListModels` / `WorkflowModels` + 設定 | 利用可能モデル一覧を事前にコンテキストへ注入せず、読み取り専用の `ListModels` でライブ構成・推論強度・`[current]`・ユーザーメモを必要時に取得し、`WorkflowModels` や設定から選好を更新 |
 
 <img alt="04" src="../assets/route-04.svg" width="100%" />
 
@@ -128,18 +129,18 @@ dsh-workflow/
 │   ├── client/                   # UI：チャットカード・入力欄ドック・Spine/Timeline・詳細・モデル選択・設定
 │   ├── core/                     # 並列数計算・コアヘルパー
 │   ├── driver/                   # DSH サブエージェントドライバ・並列ガバナー・イベント橋渡し
-│   └── host/                     # Cordis エントリ・8 個のモデルツール・承認ポリシー・SQLite ジャーナル
+│   └── host/                     # Cordis エントリ・10 個のモデルツール（ListModels / WorkflowModels 含む）・承認ポリシー・SQLite ジャーナル
 ├── vendor/zcode/                 # 動的ワークフローコンパイラ・ランタイム・表示モデル
 ├── skills/dynamic-workflows/     # 内蔵ワークフロー作成仕様 SKILL.md
 ├── locale/                       # DSH 公式 8 言語ロケール（zh / en / ja / de / es / fr / pt / ru）
 ├── docs/                         # プラグイン詳細ページとプレビュー SVG
 ├── specs/parity.json             # ツール契約・予算・状態列挙のスナップショット
 ├── scripts/                      # build / verify / check-parity / install-profile / verify-profile
-└── tests/                        # 20 テストスイート（505 件の単体・結合テスト）
+└── tests/                        # 20 テストスイート（508 件の単体・結合テスト）
 ```
 
 <details>
-<summary>8 個のモデル向けツール一覧を表示</summary>
+<summary>10 個のモデル向けツール一覧を表示</summary>
 
 | ツール名 | 用途 |
 | --- | --- |
@@ -151,5 +152,7 @@ dsh-workflow/
 | `ResumeWorkflowRun` | 停止済み（非 `superseded`）ワークフロー実行を再開 |
 | `ResolveWorkflowQuestion` | サブエージェントからの `escalate` 質問へセッション横断で回答 |
 | `EvalWorkflowSnippet` | エージェントを使わない検証スニペットを同期実行 |
+| `ListModels` | ZCode 準拠の引数なし読み取り専用モデル照会：コンテキストへ事前注入せず、ライブ設定済みモデル・`reasoningLevels`・`contextWindow`・`[current]`・ユーザーメモをオンデマンド取得 |
+| `WorkflowModels` | ユーザー定義のルーティング指針（`routing_guide`）とモデル別メモ（`model_notes`）を保存・更新、またはプロバイダー絞り込み一覧を取得 |
 
 </details>
