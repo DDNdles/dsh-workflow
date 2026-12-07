@@ -54,7 +54,6 @@ export interface WorkflowSettingsViewProps {
 interface RichOption<T extends string> {
   value: T;
   label: string;
-  description: string;
   testId: string;
   isDefault?: boolean;
 }
@@ -83,12 +82,9 @@ function RichSettingsSelect<T extends string>({
         id: option.value,
         disabled,
         label: (
-          <span className="dwf-menu-option-copy" data-testid={option.testId}>
-            <span className="dwf-menu-option-top">
-              <span className="dwf-menu-option-title">{option.label}</span>
-              {option.isDefault && defaultTag ? <Tag tone="neutral">{defaultTag}</Tag> : null}
-            </span>
-            <span className="dwf-menu-option-desc">{option.description}</span>
+          <span className="dwf-menu-option-top" data-testid={option.testId}>
+            <span className="dwf-menu-option-title">{option.label}</span>
+            {option.isDefault && defaultTag ? <Tag tone="neutral">{defaultTag}</Tag> : null}
           </span>
         ),
       })),
@@ -117,7 +113,6 @@ function RichSettingsSelect<T extends string>({
       }
       className="dwf-settings-menu-root"
       items={items}
-      listClassName="dwf-settings-menu"
       minWidthFromAnchor
       onClose={() => setOpen(false)}
       onSelect={(next) => {
@@ -303,7 +298,6 @@ export function WorkflowSettingsView({
       TRIGGER_MODES.map((mode) => ({
         value: mode,
         label: t(`settings.trigger.${mode}.label`),
-        description: t(`settings.trigger.${mode}.desc`),
         testId: `trigger-mode-${mode}`,
         isDefault: mode === 'alwaysOn',
       })),
@@ -315,7 +309,6 @@ export function WorkflowSettingsView({
       APPROVAL_MODES.map((mode) => ({
         value: mode,
         label: t(`settings.approval.${mode}.label`),
-        description: t(`settings.approval.${mode}.desc`),
         testId: `approval-mode-${mode}`,
         isDefault: mode === 'ask',
       })),
@@ -327,7 +320,6 @@ export function WorkflowSettingsView({
       PERMISSION_MODES.map((mode) => ({
         value: mode,
         label: t(`settings.permission.${mode}.label`),
-        description: t(`settings.permission.${mode}.desc`),
         testId: `permission-mode-${mode}`,
         isDefault: mode === 'inherit',
       })),

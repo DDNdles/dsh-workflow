@@ -1087,12 +1087,8 @@ const css = `
 .dwf-settings-selector-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dwf-select-chevron{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform 120ms ease}
 .dwf-select-chevron.is-open{transform:rotate(180deg)}
-.dwf-settings-menu{width:min(300px,calc(100vw - 24px))}
-.dwf-settings-menu [role=menuitem]{align-items:flex-start}
-.dwf-menu-option-copy{display:flex;flex-direction:column;gap:2px;white-space:normal}
-.dwf-menu-option-top{display:flex;align-items:center;gap:6px}
-.dwf-menu-option-title{font-size:13px;font-weight:500;line-height:18px;color:var(--dsw-alias-label-primary)}
-.dwf-menu-option-desc{font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:normal}
+.dwf-menu-option-top{display:inline-flex;align-items:center;gap:6px}
+.dwf-menu-option-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary)}
 .dwf-settings-model-select{min-width:190px;max-width:300px}
 .dwf-settings-model-select .dwf-model-trigger{height:36px;padding:0 12px 0 14px;border:none;background:var(--dsw-alias-bg-module-platform);font-size:13.5px}
 .dwf-settings-model-select .dwf-model-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}

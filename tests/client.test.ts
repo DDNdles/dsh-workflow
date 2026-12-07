@@ -1309,7 +1309,10 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).toContain('data-testid="workflow-setting-model"');
     expect(html).toContain('data-testid="workflow-setting-model-select"');
     expect(html).not.toContain('dwf-settings-selector-icon');
+    expect(html).not.toContain('dwf-menu-option-desc');
     expect(html).not.toContain('dwf-model-trigger-ic');
+    expect(html).not.toContain('dwf-model-option-desc');
+    expect(html).not.toContain('dwf-model-option-id');
     expect(html).not.toContain('data-icon="dsh-ui-');
     expect(html).not.toContain('data-icon="dsw-icon-shield-outline-regular"');
     expect(html).toContain('data-icon="dsw-icon-chevron-down-outline-regular"');

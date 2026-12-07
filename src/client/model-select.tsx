@@ -398,9 +398,6 @@ export function WorkflowModelSelect({
                   >
                     <span className="dwf-model-option-copy">
                       <span className="dwf-model-option-name">{autoOption.label}</span>
-                      {autoOption.description ? (
-                        <span className="dwf-model-option-desc">{autoOption.description}</span>
-                      ) : null}
                     </span>
                     <span aria-hidden="true" className="dwf-model-option-check">
                       {isAuto ? <IconCheckOutlineRegular size={14} /> : null}
@@ -429,9 +426,6 @@ export function WorkflowModelSelect({
                         >
                           <span className="dwf-model-option-copy">
                             <span className="dwf-model-option-name">{model.name}</span>
-                            {model.name !== model.id ? (
-                              <span className="dwf-model-option-id dwf-mono">{model.id}</span>
-                            ) : null}
                           </span>
                           <span aria-hidden="true" className="dwf-model-option-check">
                             {active ? <IconCheckOutlineRegular size={14} /> : null}

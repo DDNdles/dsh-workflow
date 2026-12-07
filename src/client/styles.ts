@@ -1351,23 +1351,6 @@ button.dwf-tl-head-btn {
   line-height: 18px;
 }
 
-.dwf-model-option-id {
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--dsw-alias-label-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dwf-model-option-desc {
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-  margin-top: 2px;
-  white-space: normal;
-}
-
 .dwf-model-option-check {
   display: grid;
   place-items: center;
