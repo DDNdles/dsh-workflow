@@ -1166,13 +1166,6 @@ button.dwf-tl-head-btn {
   flex: 1 1 auto;
 }
 
-.dwf-model-trigger-ic {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--dsw-alias-label-secondary, var(--dwf-text-subtle));
-}
-
 .dwf-model-trigger-name {
   min-width: 0;
   overflow: hidden;
@@ -1341,14 +1334,6 @@ button.dwf-tl-head-btn {
 .dwf-model-option:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
-}
-
-.dwf-model-option-ic {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--dsw-alias-label-secondary, var(--dwf-text-subtle));
 }
 
 .dwf-model-option-copy {

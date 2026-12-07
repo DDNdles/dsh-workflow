@@ -51,7 +51,7 @@
 | **编排入口** | `/workflow` 命令 + `dynamic-workflows` 技能 | 引导模型设计子智能体拓扑并编写严格 TypeScript 脚本，支持内联脚本或 `.dsh/workflow-drafts/` 草稿路径 |
 | **编译与运行** | `vendor/zcode` + `src/driver/dsh.ts` | 基于 TypeScript 5.9 静态校验 `agent()`、`phase()`、`channel()`、`future()`、`hole()`、`files`/`git`/`world.run` 与 `artifact.*`；通过持久子智能体会话执行并受并发治理器控制 |
 | **持久化日志** | SQLite WAL（`~/.dsh/dsh-workflow/journal.sqlite`） | 完整记录运行阶段、节点、产物、提问与留白状态，支持重启恢复、修订缓存复用（`AmendWorkflow`）与中断续跑（`ResumeWorkflowRun`） |
-| **原生界面** | 聊天卡片 + 输入框停靠时间线 + 右侧详情页 + 原生设置 | 无需跳转独立页面，在对话内直接审阅拓扑、滑动查看横向时间线、实时调节模型/并发/沙箱权限；设置页与模型选择器基于 `@deepseek-ai/dsh-client-ui-primitives` 并配备统一 1px 细线语义图标 |
+| **原生界面** | 聊天卡片 + 输入框停靠时间线 + 右侧详情页 + 原生设置 | 无需跳转独立页面，在对话内直接审阅拓扑、滑动查看横向时间线、实时调节模型/并发/沙箱权限；设置页与模型选择器基于 `@deepseek-ai/dsh-client-ui-primitives` 原生组件实现 |
 
 <img alt="02" src=".github/assets/route-02.svg" width="100%" />
 
@@ -67,7 +67,7 @@
 
 ### 安装插件
 
-可直接从 [Releases](https://github.com/DDNdles/dsh-workflow/releases) 下载最新 `dsh-workflow-0.1.4.tgz`，或从源码自行构建打包：
+可直接从 [Releases](https://github.com/DDNdles/dsh-workflow/releases) 下载最新 `dsh-workflow-0.1.5.tgz`，或从源码自行构建打包：
 
 ```bash
 git clone https://github.com/DDNdles/dsh-workflow.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **方式一：CLI / Web profile 安装**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.4.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.5.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 在客户端 **设置 → 插件 → 从文件安装** 中选择 `.tgz` 包，或在客户端退出后使用内置 CLI 安装并重启：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.4.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.5.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 

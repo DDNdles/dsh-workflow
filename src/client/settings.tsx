@@ -5,24 +5,13 @@ import {
   IconCloseFillRegular,
   IconCloseOutlineRegular,
   IconSearchOutlineRegular,
-  IconShieldOutlineRegular,
   IconWarningOutlineRegular,
   Input,
   Menu,
-  PermissionIconFullAccessRegular,
-  PermissionIconReadOnlyRegular,
-  PermissionIconWorkspaceWriteRegular,
   Tag,
   Toast,
   type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import {
-  IconApprovalAskRegular,
-  IconApprovalAutoRegular,
-  IconTriggerAutoRegular,
-  IconTriggerCommandRegular,
-  IconTriggerDisabledRegular,
-} from './ui-kit/icons.js';
 import { rpc } from './rpc.js';
 import { WorkflowModelSelect, filterModelGroups, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import type {
@@ -66,7 +55,6 @@ interface RichOption<T extends string> {
   value: T;
   label: string;
   description: string;
-  icon: React.ReactNode;
   testId: string;
   isDefault?: boolean;
 }
@@ -93,7 +81,6 @@ function RichSettingsSelect<T extends string>({
     () =>
       options.map((option) => ({
         id: option.value,
-        icon: option.icon,
         disabled,
         label: (
           <span className="dwf-menu-option-copy" data-testid={option.testId}>
@@ -123,7 +110,6 @@ function RichSettingsSelect<T extends string>({
           type="button"
         >
           <span className="dwf-settings-selector-main">
-            <span aria-hidden="true" className="dwf-settings-selector-icon">{selected?.icon}</span>
             <span className="dwf-settings-selector-label">{selected?.label}</span>
           </span>
           <IconChevronDownOutlineRegular className={`dwf-select-chevron ${open ? 'is-open' : ''}`.trim()} size={14} />
@@ -165,23 +151,6 @@ function SettingsRow({
       <div className="dwf-settings-row-control">{control}</div>
     </div>
   );
-}
-
-function triggerIcon(mode: WorkflowTriggerMode): React.ReactNode {
-  if (mode === 'alwaysOn') return <IconTriggerAutoRegular size={14} />;
-  if (mode === 'onDemand') return <IconTriggerCommandRegular size={14} />;
-  return <IconTriggerDisabledRegular size={14} />;
-}
-
-function approvalIcon(mode: WorkflowApprovalMode): React.ReactNode {
-  return mode === 'ask' ? <IconApprovalAskRegular size={14} /> : <IconApprovalAutoRegular size={14} />;
-}
-
-function permissionIcon(mode: SubagentPermissionMode): React.ReactNode {
-  if (mode === 'read-only') return <PermissionIconReadOnlyRegular size={14} />;
-  if (mode === 'danger-full-access') return <PermissionIconFullAccessRegular size={14} />;
-  if (mode === 'workspace-write') return <PermissionIconWorkspaceWriteRegular size={14} />;
-  return <IconShieldOutlineRegular size={14} />;
 }
 
 export function WorkflowSettingsView({
@@ -335,7 +304,6 @@ export function WorkflowSettingsView({
         value: mode,
         label: t(`settings.trigger.${mode}.label`),
         description: t(`settings.trigger.${mode}.desc`),
-        icon: triggerIcon(mode),
         testId: `trigger-mode-${mode}`,
         isDefault: mode === 'alwaysOn',
       })),
@@ -348,7 +316,6 @@ export function WorkflowSettingsView({
         value: mode,
         label: t(`settings.approval.${mode}.label`),
         description: t(`settings.approval.${mode}.desc`),
-        icon: approvalIcon(mode),
         testId: `approval-mode-${mode}`,
         isDefault: mode === 'ask',
       })),
@@ -361,7 +328,6 @@ export function WorkflowSettingsView({
         value: mode,
         label: t(`settings.permission.${mode}.label`),
         description: t(`settings.permission.${mode}.desc`),
-        icon: permissionIcon(mode),
         testId: `permission-mode-${mode}`,
         isDefault: mode === 'inherit',
       })),

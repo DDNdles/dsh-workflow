@@ -1084,7 +1084,6 @@ const css = `
 .dwf-settings-selector{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;height:36px;min-width:156px;max-width:260px;padding:0 12px 0 14px;border:none;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:20px;cursor:pointer;transition:background-color .15s ease}
 .dwf-settings-selector:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .dwf-settings-selector-main{display:inline-flex;align-items:center;gap:8px;min-width:0;flex:1}
-.dwf-settings-selector-icon{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-label-secondary)}
 .dwf-settings-selector-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dwf-select-chevron{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform 120ms ease}
 .dwf-select-chevron.is-open{transform:rotate(180deg)}
