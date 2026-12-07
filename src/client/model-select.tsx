@@ -4,15 +4,18 @@ import {
   IconCheckOutlineRegular,
   IconChevronDownOutlineRegular,
   IconCloseFillRegular,
-  IconDataOutlineRegular,
   IconSearchOutlineRegular,
-  IconSparkleRegular,
   Input,
   Menu,
   MenuGroup,
   MenuSurface,
   observeStickyMenuGroups,
 } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  IconModelAutoRegular,
+  IconModelFixedRegular,
+  IconModelInheritRegular,
+} from './ui-kit/icons.js';
 
 export interface ModelEffortOption {
   id: string;
@@ -311,7 +314,13 @@ export function WorkflowModelSelect({
           >
             <span className="dwf-model-trigger-copy">
               <span aria-hidden="true" className="dwf-model-trigger-ic">
-                {isAuto ? <IconSparkleRegular size={14} /> : <IconDataOutlineRegular size={14} />}
+                {!base ? (
+                  <IconModelInheritRegular size={14} />
+                ) : isAuto ? (
+                  <IconModelAutoRegular size={14} />
+                ) : (
+                  <IconModelFixedRegular size={14} />
+                )}
               </span>
               <span className="dwf-model-trigger-name">{triggerText}</span>
               {triggerSub ? <span className="dwf-model-trigger-sub">{triggerSub}</span> : null}
@@ -382,6 +391,9 @@ export function WorkflowModelSelect({
                     role="menuitemradio"
                     type="button"
                   >
+                    <span aria-hidden="true" className="dwf-model-option-ic">
+                      <IconModelInheritRegular size={14} />
+                    </span>
                     <span className="dwf-model-option-copy">
                       <span className="dwf-model-option-name">{inheritLabel}</span>
                     </span>
@@ -401,6 +413,9 @@ export function WorkflowModelSelect({
                     role="menuitemradio"
                     type="button"
                   >
+                    <span aria-hidden="true" className="dwf-model-option-ic">
+                      <IconModelAutoRegular size={14} />
+                    </span>
                     <span className="dwf-model-option-copy">
                       <span className="dwf-model-option-name">{autoOption.label}</span>
                       {autoOption.description ? (

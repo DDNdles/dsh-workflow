@@ -1125,6 +1125,8 @@ const css = `
 .dwf-settings-catalog-search-input{display:flex;width:100%;box-sizing:border-box}
 .dwf-settings-catalog-search-input.has-query{padding-right:32px}
 .dwf-settings-catalog-search-input input{font-size:13px;line-height:20px}
+.dwf-settings .dwf-settings-catalog-search-input:focus-within{border-color:var(--dsw-alias-border-l4);box-shadow:none}
+.dwf-settings .dwf-settings-catalog-search-input input:focus,.dwf-settings .dwf-settings-catalog-search-input input:focus-visible,.dwf-settings .dwf-settings-note-input input:focus,.dwf-settings .dwf-settings-note-input input:focus-visible{outline:none;box-shadow:none}
 .dwf-settings-catalog-group{display:flex;flex-direction:column;gap:6px}
 .dwf-settings-catalog-group-title{font-size:11px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 .dwf-settings-empty-hint{margin:0;padding:8px 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}

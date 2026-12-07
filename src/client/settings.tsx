@@ -4,12 +4,8 @@ import {
   IconChevronDownOutlineRegular,
   IconCloseFillRegular,
   IconCloseOutlineRegular,
-  IconCodeOutlineRegular,
-  IconPlayOutlineRegular,
   IconSearchOutlineRegular,
   IconShieldOutlineRegular,
-  IconSparkleRegular,
-  IconStopFillRegular,
   IconWarningOutlineRegular,
   Input,
   Menu,
@@ -20,6 +16,13 @@ import {
   Toast,
   type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  IconApprovalAskRegular,
+  IconApprovalAutoRegular,
+  IconTriggerAutoRegular,
+  IconTriggerCommandRegular,
+  IconTriggerDisabledRegular,
+} from './ui-kit/icons.js';
 import { rpc } from './rpc.js';
 import { WorkflowModelSelect, filterModelGroups, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import type {
@@ -165,13 +168,13 @@ function SettingsRow({
 }
 
 function triggerIcon(mode: WorkflowTriggerMode): React.ReactNode {
-  if (mode === 'alwaysOn') return <IconSparkleRegular size={14} />;
-  if (mode === 'onDemand') return <IconCodeOutlineRegular size={14} />;
-  return <IconStopFillRegular size={14} />;
+  if (mode === 'alwaysOn') return <IconTriggerAutoRegular size={14} />;
+  if (mode === 'onDemand') return <IconTriggerCommandRegular size={14} />;
+  return <IconTriggerDisabledRegular size={14} />;
 }
 
 function approvalIcon(mode: WorkflowApprovalMode): React.ReactNode {
-  return mode === 'ask' ? <IconShieldOutlineRegular size={14} /> : <IconPlayOutlineRegular size={14} />;
+  return mode === 'ask' ? <IconApprovalAskRegular size={14} /> : <IconApprovalAutoRegular size={14} />;
 }
 
 function permissionIcon(mode: SubagentPermissionMode): React.ReactNode {

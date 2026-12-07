@@ -67,7 +67,7 @@
 
 ### Installer le plugin
 
-Téléchargez `dsh-workflow-0.1.2.tgz` depuis [Releases](https://github.com/DDNdles/dsh-workflow/releases) ou construisez-le depuis les sources :
+Téléchargez `dsh-workflow-0.1.4.tgz` depuis [Releases](https://github.com/DDNdles/dsh-workflow/releases) ou construisez-le depuis les sources :
 
 ```bash
 git clone https://github.com/DDNdles/dsh-workflow.git
@@ -80,7 +80,7 @@ npm pack --pack-destination ~/.dsh/plugin-cache
 **Option 1 : Profil CLI / Web**
 
 ```bash
-dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.2.tgz
+dsh plugin --profile web add ~/.dsh/plugin-cache/dsh-workflow-0.1.4.tgz
 node scripts/verify-profile.mjs --profile web
 ```
 
@@ -89,7 +89,7 @@ node scripts/verify-profile.mjs --profile web
 Installez le `.tgz` via **Paramètres → Plugins → Installer depuis un fichier** ou avec la CLI Desktop, puis redémarrez :
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.2.tgz"
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "$env:USERPROFILE\.dsh\plugin-cache\dsh-workflow-0.1.4.tgz"
 node scripts/verify-profile.mjs --profile desktop
 ```
 

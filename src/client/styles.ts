@@ -1257,6 +1257,7 @@ button.dwf-tl-head-btn {
   padding-right: 30px;
 }
 
+.dwf-model-surface .dwf-model-search-field:focus-within,
 .dwf-model-search-field:focus-within {
   border-color: transparent;
 }
@@ -1264,6 +1265,14 @@ button.dwf-tl-head-btn {
 .dwf-model-search-field input {
   font-size: 12px;
   line-height: 18px;
+}
+
+.dwf-model-surface .dwf-model-search-field input:focus,
+.dwf-model-surface .dwf-model-search-field input:focus-visible,
+.dwf-model-search-field input:focus,
+.dwf-model-search-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .dwf-model-search-clear {
@@ -1332,6 +1341,14 @@ button.dwf-tl-head-btn {
 .dwf-model-option:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
+}
+
+.dwf-model-option-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dsw-alias-label-secondary, var(--dwf-text-subtle));
 }
 
 .dwf-model-option-copy {

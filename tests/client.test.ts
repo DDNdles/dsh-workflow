@@ -953,7 +953,7 @@ describe('tab title, model select, and dock UX fixes', () => {
     }));
     expect(html).toContain('data-testid="test-model-select"');
     expect(html).toContain('aria-haspopup="menu"');
-    expect(html).toContain('data-icon="dsw-icon-data-outline-regular"');
+    expect(html).toContain('data-icon="dsh-ui-model-fixed-regular"');
     expect(html).toContain('DeepSeek Reasoner');
     expect(html).toContain('class="dwf-model-effort"');
     expect(html).toContain('High');
@@ -996,8 +996,19 @@ describe('tab title, model select, and dock UX fixes', () => {
     }));
     expect(autoHtml).toContain('Main session auto-select');
     expect(autoHtml).toContain('title="Pick models per task"');
-    expect(autoHtml).toContain('data-icon="dsw-icon-sparkle-regular"');
+    expect(autoHtml).toContain('data-icon="dsh-ui-model-auto-regular"');
     expect(autoHtml).not.toContain('dwf-mono">auto<');
+
+    const inheritHtml = renderToStaticMarkup(React.createElement(WorkflowModelSelect, {
+      ariaLabel: 'Subagent model',
+      value: '',
+      groups,
+      inheritLabel: 'Follow session',
+      onChange: () => {},
+      testId: 'test-model-select',
+    }));
+    expect(inheritHtml).toContain('Follow session');
+    expect(inheritHtml).toContain('data-icon="dsh-ui-model-inherit-regular"');
   });
 
   it('selects live runs first and latest recent terminal run for the composer dock', () => {
@@ -1290,12 +1301,15 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).not.toContain('<h2>');
     expect(html).toContain('data-testid="workflow-setting-trigger"');
     expect(html).toContain('data-selected-value="alwaysOn"');
+    expect(html).toContain('data-icon="dsh-ui-trigger-auto-regular"');
     expect(html).toContain('data-testid="workflow-setting-approval"');
     expect(html).toContain('data-selected-value="ask"');
+    expect(html).toContain('data-icon="dsh-ui-approval-ask-regular"');
     expect(html).toContain('data-testid="workflow-setting-permission"');
     expect(html).toContain('data-selected-value="inherit"');
     expect(html).toContain('data-testid="workflow-setting-model"');
     expect(html).toContain('data-testid="workflow-setting-model-select"');
+    expect(html).toContain('data-icon="dsh-ui-model-inherit-regular"');
     expect(html).toContain('data-icon="dsw-icon-chevron-down-outline-regular"');
     expect(html).toContain('data-testid="workflow-setting-model-prefs"');
     expect(html).toContain('data-testid="workflow-setting-model-guide-input"');
