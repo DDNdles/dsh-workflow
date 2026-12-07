@@ -70,7 +70,7 @@ await removeSourceMaps();
 await fs.mkdir('dist/host', { recursive: true });
 await fs.rm('dist/host/index.js.map', { force: true });
 await build({ entryPoints: ['src/host/index.ts'], outfile: 'dist/host/index.js', platform: 'node', target: 'node24', format: 'esm', bundle: true, packages: 'external', sourcemap: false });
-const client = await build({ entryPoints: ['src/client/index.tsx'], platform: 'browser', target: 'es2022', format: 'cjs', bundle: true, write: false, external: ['react', 'react/*'], jsx: 'automatic', sourcemap: false });
+const client = await build({ entryPoints: ['src/client/index.tsx'], platform: 'browser', target: 'es2022', format: 'cjs', bundle: true, write: false, external: ['react', 'react/*', 'react-dom', 'react-dom/*', '@deepseek-ai/dsh-client-ui-primitives'], jsx: 'automatic', sourcemap: false });
 const clientModule = client.outputFiles[0].text;
 assertion(!clientModule.includes('sourceMappingURL'), 'The DSH client bundle contains a sourceMappingURL');
 await fs.writeFile('dist/client.js', `window.__ModuleLoader__.load({id:"dsh-workflow",factory:(require)=>{const module={exports:{}};const exports=module.exports;\n${clientModule}\nreturn module.exports;}});\n`);

@@ -952,7 +952,8 @@ describe('tab title, model select, and dock UX fixes', () => {
       testId: 'test-model-select',
     }));
     expect(html).toContain('data-testid="test-model-select"');
-    expect(html).toContain('data-testid="test-model-select-search-input"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('data-icon="dsw-icon-data-outline-regular"');
     expect(html).toContain('DeepSeek Reasoner');
     expect(html).toContain('class="dwf-model-effort"');
     expect(html).toContain('High');
@@ -994,8 +995,8 @@ describe('tab title, model select, and dock UX fixes', () => {
       testId: 'test-model-select',
     }));
     expect(autoHtml).toContain('Main session auto-select');
-    expect(autoHtml).toContain('Pick models per task');
-    expect(autoHtml).toContain('data-testid="test-model-select-auto"');
+    expect(autoHtml).toContain('title="Pick models per task"');
+    expect(autoHtml).toContain('data-icon="dsw-icon-sparkle-regular"');
     expect(autoHtml).not.toContain('dwf-mono">auto<');
   });
 
@@ -1288,17 +1289,17 @@ describe('Workflow settings view, permission adjustment & run controls', () => {
     expect(html).not.toContain('settings.subtitle');
     expect(html).not.toContain('<h2>');
     expect(html).toContain('data-testid="workflow-setting-trigger"');
-    expect(html).toContain('data-testid="trigger-mode-alwaysOn"');
-    expect(html).toContain('data-testid="trigger-mode-onDemand"');
-    expect(html).toContain('data-testid="trigger-mode-disabled"');
+    expect(html).toContain('data-selected-value="alwaysOn"');
     expect(html).toContain('data-testid="workflow-setting-approval"');
-    expect(html).toContain('data-testid="approval-mode-ask"');
-    expect(html).toContain('data-testid="approval-mode-alwaysAllow"');
+    expect(html).toContain('data-selected-value="ask"');
     expect(html).toContain('data-testid="workflow-setting-permission"');
+    expect(html).toContain('data-selected-value="inherit"');
     expect(html).toContain('data-testid="workflow-setting-model"');
-    expect(html).toContain('data-testid="workflow-setting-model-select-search-input"');
+    expect(html).toContain('data-testid="workflow-setting-model-select"');
+    expect(html).toContain('data-icon="dsw-icon-chevron-down-outline-regular"');
     expect(html).toContain('data-testid="workflow-setting-model-prefs"');
     expect(html).toContain('data-testid="workflow-setting-model-guide-input"');
+    expect(html).toContain('data-testid="workflow-setting-model-guide-save"');
     expect(html).toContain('dwf-settings-host');
   });
 

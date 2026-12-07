@@ -1,18 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Check,
-  ChevronDown,
-  CircleOff,
-  Lock,
-  Search,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
-  X,
-  Zap,
-} from 'lucide-react';
+  Button,
+  IconChevronDownOutlineRegular,
+  IconCloseFillRegular,
+  IconCloseOutlineRegular,
+  IconCodeOutlineRegular,
+  IconPlayOutlineRegular,
+  IconSearchOutlineRegular,
+  IconShieldOutlineRegular,
+  IconSparkleRegular,
+  IconStopFillRegular,
+  IconWarningOutlineRegular,
+  Input,
+  Menu,
+  PermissionIconFullAccessRegular,
+  PermissionIconReadOnlyRegular,
+  PermissionIconWorkspaceWriteRegular,
+  Tag,
+  Toast,
+  type MenuItem,
+} from '@deepseek-ai/dsh-client-ui-primitives';
 import { rpc } from './rpc.js';
 import { WorkflowModelSelect, filterModelGroups, loadModelCatalog, type ModelProviderGroup } from './model-select.js';
 import type {
@@ -77,85 +84,61 @@ function RichSettingsSelect<T extends string>({
   onChange: (next: T) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const selected = options.find((opt) => opt.value === value) ?? options[0];
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const items: MenuItem[] = useMemo(
+    () =>
+      options.map((option) => ({
+        id: option.value,
+        icon: option.icon,
+        disabled,
+        label: (
+          <span className="dwf-menu-option-copy" data-testid={option.testId}>
+            <span className="dwf-menu-option-top">
+              <span className="dwf-menu-option-title">{option.label}</span>
+              {option.isDefault && defaultTag ? <Tag tone="neutral">{defaultTag}</Tag> : null}
+            </span>
+            <span className="dwf-menu-option-desc">{option.description}</span>
+          </span>
+        ),
+      })),
+    [defaultTag, disabled, options],
+  );
 
   return (
-    <div className="dwf-select-rich" ref={rootRef}>
-      <button
-        type="button"
-        className="dwf-select-trigger"
-        aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className="dwf-select-trigger-main">
-          <span className="dwf-select-trigger-icon" aria-hidden="true">{selected?.icon}</span>
-          <span className="dwf-select-trigger-label">{selected?.label}</span>
-        </span>
-        <ChevronDown size={14} className="dwf-select-chevron" aria-hidden="true" />
-      </button>
-      <div
-        className="dwf-select-popover"
-        role="radiogroup"
-        aria-label={ariaLabel}
-        hidden={!open}
-      >
-        {options.map((option) => {
-          const active = option.value === value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-testid={option.testId}
-              data-active={active ? 'true' : 'false'}
-              className={`dwf-select-option ${active ? 'is-active' : ''}`.trim()}
-              disabled={disabled}
-              onClick={() => {
-                setOpen(false);
-                if (option.value !== value) onChange(option.value);
-              }}
-            >
-              <span className="dwf-select-option-icon" aria-hidden="true">{option.icon}</span>
-              <span className="dwf-select-option-body">
-                <span className="dwf-select-option-top">
-                  <span className="dwf-select-option-title">{option.label}</span>
-                  {option.isDefault && defaultTag && (
-                    <span className="dwf-settings-default-tag">{defaultTag}</span>
-                  )}
-                </span>
-                <span className="dwf-select-option-desc">{option.description}</span>
-              </span>
-              {active && (
-                <span className="dwf-select-option-check" aria-hidden="true">
-                  <Check size={14} />
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <Menu
+      align="end"
+      anchor={
+        <button
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label={ariaLabel}
+          className="dwf-settings-selector"
+          data-selected-value={selected?.value}
+          disabled={disabled}
+          onClick={() => setOpen((current) => !current)}
+          type="button"
+        >
+          <span className="dwf-settings-selector-main">
+            <span aria-hidden="true" className="dwf-settings-selector-icon">{selected?.icon}</span>
+            <span className="dwf-settings-selector-label">{selected?.label}</span>
+          </span>
+          <IconChevronDownOutlineRegular className={`dwf-select-chevron ${open ? 'is-open' : ''}`.trim()} size={14} />
+        </button>
+      }
+      className="dwf-settings-menu-root"
+      items={items}
+      listClassName="dwf-settings-menu"
+      minWidthFromAnchor
+      onClose={() => setOpen(false)}
+      onSelect={(next) => {
+        setOpen(false);
+        if (next !== value) onChange(next as T);
+      }}
+      open={open}
+      portal
+      selectedId={value}
+    />
   );
 }
 
@@ -182,20 +165,20 @@ function SettingsRow({
 }
 
 function triggerIcon(mode: WorkflowTriggerMode): React.ReactNode {
-  if (mode === 'alwaysOn') return <Sparkles size={15} />;
-  if (mode === 'onDemand') return <Terminal size={15} />;
-  return <CircleOff size={15} />;
+  if (mode === 'alwaysOn') return <IconSparkleRegular size={14} />;
+  if (mode === 'onDemand') return <IconCodeOutlineRegular size={14} />;
+  return <IconStopFillRegular size={14} />;
 }
 
 function approvalIcon(mode: WorkflowApprovalMode): React.ReactNode {
-  return mode === 'ask' ? <ShieldCheck size={15} /> : <Zap size={15} />;
+  return mode === 'ask' ? <IconShieldOutlineRegular size={14} /> : <IconPlayOutlineRegular size={14} />;
 }
 
 function permissionIcon(mode: SubagentPermissionMode): React.ReactNode {
-  if (mode === 'read-only') return <Lock size={15} />;
-  if (mode === 'danger-full-access') return <ShieldAlert size={15} />;
-  if (mode === 'workspace-write') return <ShieldCheck size={15} />;
-  return <Shield size={15} />;
+  if (mode === 'read-only') return <PermissionIconReadOnlyRegular size={14} />;
+  if (mode === 'danger-full-access') return <PermissionIconFullAccessRegular size={14} />;
+  if (mode === 'workspace-write') return <PermissionIconWorkspaceWriteRegular size={14} />;
+  return <IconShieldOutlineRegular size={14} />;
 }
 
 export function WorkflowSettingsView({
@@ -220,14 +203,8 @@ export function WorkflowSettingsView({
   const [catalogQuery, setCatalogQuery] = useState('');
   const [loading, setLoading] = useState(!initialSettings);
   const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedSeq, setSavedSeq] = useState(0);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!savedNotice) return;
-    const timer = setTimeout(() => setSavedNotice(false), 2500);
-    return () => clearTimeout(timer);
-  }, [savedNotice]);
 
   useEffect(() => {
     if (initialSettings) {
@@ -273,7 +250,6 @@ export function WorkflowSettingsView({
   const applyPatch = async (patch: WorkflowPluginSettingsPatch) => {
     setSaving(true);
     setError('');
-    setSavedNotice(false);
     const optimistic = normalizeClientSettings({ ...settings, ...patch });
     setSettings(optimistic);
     try {
@@ -282,7 +258,7 @@ export function WorkflowSettingsView({
       setSettings(next);
       if (patch.subagentModelGuide !== undefined) setGuideDraft(next.subagentModelGuide);
       if (patch.subagentModelNotes !== undefined) setNotesDraft(next.subagentModelNotes);
-      setSavedNotice(true);
+      setSavedSeq((seq) => seq + 1);
       await onUpdated?.(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -350,46 +326,66 @@ export function WorkflowSettingsView({
     void applyPatch({ subagentModelNotes: nextNotes });
   };
 
-  const triggerOptions: RichOption<WorkflowTriggerMode>[] = TRIGGER_MODES.map((mode) => ({
-    value: mode,
-    label: t(`settings.trigger.${mode}.label`),
-    description: t(`settings.trigger.${mode}.desc`),
-    icon: triggerIcon(mode),
-    testId: `trigger-mode-${mode}`,
-    isDefault: mode === 'alwaysOn',
-  }));
+  const triggerOptions: RichOption<WorkflowTriggerMode>[] = useMemo(
+    () =>
+      TRIGGER_MODES.map((mode) => ({
+        value: mode,
+        label: t(`settings.trigger.${mode}.label`),
+        description: t(`settings.trigger.${mode}.desc`),
+        icon: triggerIcon(mode),
+        testId: `trigger-mode-${mode}`,
+        isDefault: mode === 'alwaysOn',
+      })),
+    [t],
+  );
 
-  const approvalOptions: RichOption<WorkflowApprovalMode>[] = APPROVAL_MODES.map((mode) => ({
-    value: mode,
-    label: t(`settings.approval.${mode}.label`),
-    description: t(`settings.approval.${mode}.desc`),
-    icon: approvalIcon(mode),
-    testId: `approval-mode-${mode}`,
-    isDefault: mode === 'ask',
-  }));
+  const approvalOptions: RichOption<WorkflowApprovalMode>[] = useMemo(
+    () =>
+      APPROVAL_MODES.map((mode) => ({
+        value: mode,
+        label: t(`settings.approval.${mode}.label`),
+        description: t(`settings.approval.${mode}.desc`),
+        icon: approvalIcon(mode),
+        testId: `approval-mode-${mode}`,
+        isDefault: mode === 'ask',
+      })),
+    [t],
+  );
 
-  const permissionOptions: RichOption<SubagentPermissionMode>[] = PERMISSION_MODES.map((mode) => ({
-    value: mode,
-    label: t(`settings.permission.${mode}.label`),
-    description: t(`settings.permission.${mode}.desc`),
-    icon: permissionIcon(mode),
-    testId: `permission-mode-${mode}`,
-    isDefault: mode === 'inherit',
-  }));
+  const permissionOptions: RichOption<SubagentPermissionMode>[] = useMemo(
+    () =>
+      PERMISSION_MODES.map((mode) => ({
+        value: mode,
+        label: t(`settings.permission.${mode}.label`),
+        description: t(`settings.permission.${mode}.desc`),
+        icon: permissionIcon(mode),
+        testId: `permission-mode-${mode}`,
+        isDefault: mode === 'inherit',
+      })),
+    [t],
+  );
 
   return (
     <div className="dwf-settings" data-testid="workflow-settings-view">
-      {savedNotice && (
-        <span className="dwf-status dwf-settings-saved-toast" data-state="completed" data-testid="workflow-settings-saved" role="status" aria-live="polite">
-          <Check size={13} />
-          {t('settings.saved')}
-        </span>
-      )}
+      {savedSeq > 0 && typeof document !== 'undefined' ? (
+        <Toast
+          holdMs={2500}
+          key={savedSeq}
+          onDone={() => setSavedSeq(0)}
+          text={t('settings.saved')}
+          tone="success"
+        />
+      ) : null}
 
-      {loading && <div className="dwf-message">{t('loading')}</div>}
-      {error && <div className="dwf-message" data-kind="error" role="alert">{error}</div>}
+      {loading ? <p className="dwf-settings-status" role="status">{t('loading')}</p> : null}
+      {error ? (
+        <div className="dwf-settings-alert" role="alert">
+          <IconWarningOutlineRegular size={14} />
+          <span>{error}</span>
+        </div>
+      ) : null}
 
-      <section className="dwf-settings-card" aria-label={t('settings.title')}>
+      <section className="dwf-settings-group" aria-label={t('settings.title')}>
         <SettingsRow
           testId="workflow-setting-trigger"
           label={t('settings.trigger.title')}
@@ -443,7 +439,7 @@ export function WorkflowSettingsView({
                 label: t('settings.model.auto'),
                 description: t('settings.model.autoDesc'),
               }}
-              className="dwf-select-rich"
+              className="dwf-settings-model-select"
               disabled={saving}
               effortLabel={t('run.reasoningEffort')}
               groups={modelGroups}
@@ -459,20 +455,19 @@ export function WorkflowSettingsView({
         />
       </section>
 
-      <section className="dwf-settings-card" aria-label={t('settings.modelPrefs.title')} data-testid="workflow-setting-model-prefs">
-        <div className="dwf-settings-section-head">
-          <h3>{t('settings.modelPrefs.title')}</h3>
-        </div>
+      <section className="dwf-settings-section" aria-label={t('settings.modelPrefs.title')} data-testid="workflow-setting-model-prefs">
+        <h3 className="dwf-settings-section-title">{t('settings.modelPrefs.title')}</h3>
 
         <div className="dwf-settings-block" data-testid="workflow-setting-model-guide">
-          <div className="dwf-settings-row-copy">
-            <div className="dwf-settings-row-label">{t('settings.modelPrefs.guideTitle')}</div>
-          </div>
+          <label className="dwf-settings-field-label" htmlFor="dwf-settings-model-guide-textarea">
+            {t('settings.modelPrefs.guideTitle')}
+          </label>
           <textarea
             aria-label={t('settings.modelPrefs.guideTitle')}
             className="dwf-settings-textarea"
             data-testid="workflow-setting-model-guide-input"
             disabled={saving}
+            id="dwf-settings-model-guide-textarea"
             onChange={(event) => setGuideDraft(event.target.value)}
             onKeyDown={(event) => {
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && guideDirty && !saving) {
@@ -485,9 +480,8 @@ export function WorkflowSettingsView({
             value={guideDraft}
           />
           <div className="dwf-settings-guide-actions">
-            {(guideDraft.trim() !== '' || settings.subagentModelGuide !== '') && (
-              <button
-                className="dwf-outline-btn is-ghost"
+            {(guideDraft.trim() !== '' || settings.subagentModelGuide !== '') ? (
+              <Button
                 disabled={saving}
                 onClick={() => {
                   setGuideDraft('');
@@ -495,33 +489,32 @@ export function WorkflowSettingsView({
                     void applyPatch({ subagentModelGuide: '' });
                   }
                 }}
-                type="button"
+                size="sm"
+                variant="ghost"
               >
                 {t('settings.modelPrefs.clear')}
-              </button>
-            )}
-            <button
-              className="dwf-outline-btn"
+              </Button>
+            ) : null}
+            <Button
               data-testid="workflow-setting-model-guide-save"
               disabled={saving || !guideDirty}
               onClick={() => void applyPatch({ subagentModelGuide: guideDraft })}
-              type="button"
+              size="sm"
+              variant="primary"
             >
               {t('settings.modelPrefs.save')}
-            </button>
+            </Button>
           </div>
         </div>
 
         <div className="dwf-settings-block" data-testid="workflow-setting-model-notes">
           <div className="dwf-settings-block-head">
-            <div className="dwf-settings-row-copy">
-              <div className="dwf-settings-row-label">{t('settings.modelPrefs.notesTitle')}</div>
-            </div>
-            {savedNoteEntries.length > 0 && (
-              <span className="dwf-settings-default-tag">
+            <span className="dwf-settings-field-label">{t('settings.modelPrefs.notesTitle')}</span>
+            {savedNoteEntries.length > 0 ? (
+              <Tag tone="neutral">
                 {t('settings.modelPrefs.annotatedCount', { count: savedNoteEntries.length })}
-              </span>
-            )}
+              </Tag>
+            ) : null}
           </div>
 
           {savedNoteEntries.length > 0 ? (
@@ -537,10 +530,11 @@ export function WorkflowSettingsView({
                         {info ? <span className="dwf-settings-note-name">{info.name}</span> : null}
                         <span className="dwf-settings-note-id dwf-mono">{canonical}</span>
                       </div>
-                      <button
+                      <Button
                         aria-label={t('settings.modelPrefs.remove')}
-                        className="dwf-icon-btn"
+                        className="dwf-settings-note-remove"
                         disabled={saving}
+                        icon={<IconCloseOutlineRegular size={14} />}
                         onClick={() => {
                           setNotesDraft((prev) => {
                             const next = { ...prev };
@@ -549,16 +543,15 @@ export function WorkflowSettingsView({
                           });
                           saveModelNote(canonical, '');
                         }}
+                        size="sm"
                         title={t('settings.modelPrefs.remove')}
-                        type="button"
-                      >
-                        <X size={13} />
-                      </button>
+                        variant="ghost"
+                      />
                     </div>
                     <div className="dwf-settings-note-input-row">
-                      <input
+                      <Input
                         aria-label={canonical}
-                        className="dwf-input"
+                        className="dwf-settings-note-input"
                         disabled={saving}
                         onBlur={() => saveModelNote(canonical, draftVal)}
                         onChange={(event) => setNotesDraft((prev) => ({ ...prev, [canonical]: event.target.value }))}
@@ -573,14 +566,14 @@ export function WorkflowSettingsView({
                         value={draftVal}
                       />
                       {dirty ? (
-                        <button
-                          className="dwf-outline-btn"
+                        <Button
                           disabled={saving}
                           onClick={() => saveModelNote(canonical, draftVal)}
-                          type="button"
+                          size="sm"
+                          variant="primary"
                         >
                           {t('settings.modelPrefs.save')}
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                   </div>
@@ -591,9 +584,9 @@ export function WorkflowSettingsView({
 
           {totalCatalogModels > 0 ? (
             <>
-              <button
+              <Button
                 aria-expanded={browseOpen}
-                className="dwf-outline-btn dwf-settings-browse-toggle"
+                className="dwf-settings-browse-toggle"
                 data-testid="workflow-setting-browse-models"
                 onClick={() => {
                   setBrowseOpen((current) => {
@@ -601,24 +594,25 @@ export function WorkflowSettingsView({
                     return !current;
                   });
                 }}
-                type="button"
+                size="sm"
+                variant="outline"
               >
                 <span>
                   {browseOpen
                     ? t('settings.modelPrefs.hideModels')
                     : t('settings.modelPrefs.browseModels')}
                 </span>
-                <ChevronDown aria-hidden="true" size={14} />
-              </button>
+                <IconChevronDownOutlineRegular className={`dwf-select-chevron ${browseOpen ? 'is-open' : ''}`.trim()} size={14} />
+              </Button>
 
               {browseOpen ? (
                 <div className="dwf-settings-catalog" data-testid="workflow-setting-model-catalog">
-                  <div className="dwf-model-search dwf-settings-catalog-search" data-testid="workflow-setting-catalog-search">
-                    <Search aria-hidden="true" className="dwf-model-search-ic" size={14} />
-                    <input
+                  <div className="dwf-settings-catalog-search" data-testid="workflow-setting-catalog-search">
+                    <Input
                       aria-label={t('settings.model.searchPlaceholder')}
-                      className="dwf-model-search-input"
+                      className={`dwf-settings-catalog-search-input ${catalogQuery ? 'has-query' : ''}`.trim()}
                       data-testid="workflow-setting-catalog-search-input"
+                      icon={<IconSearchOutlineRegular size={14} />}
                       onChange={(event) => setCatalogQuery(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === 'Escape' && catalogQuery) {
@@ -627,6 +621,7 @@ export function WorkflowSettingsView({
                         }
                       }}
                       placeholder={t('settings.model.searchPlaceholder')}
+                      role="searchbox"
                       type="text"
                       value={catalogQuery}
                     />
@@ -637,7 +632,7 @@ export function WorkflowSettingsView({
                         onClick={() => setCatalogQuery('')}
                         type="button"
                       >
-                        <X size={13} />
+                        <IconCloseFillRegular size={14} />
                       </button>
                     ) : null}
                   </div>
@@ -658,9 +653,9 @@ export function WorkflowSettingsView({
                               </div>
                             </div>
                             <div className="dwf-settings-note-input-row">
-                              <input
+                              <Input
                                 aria-label={canonical}
-                                className="dwf-input"
+                                className="dwf-settings-note-input"
                                 disabled={saving}
                                 onBlur={() => saveModelNote(canonical, draftVal)}
                                 onChange={(event) => setNotesDraft((prev) => ({ ...prev, [canonical]: event.target.value }))}
@@ -675,14 +670,14 @@ export function WorkflowSettingsView({
                                 value={draftVal}
                               />
                               {dirty ? (
-                                <button
-                                  className="dwf-outline-btn"
+                                <Button
                                   disabled={saving}
                                   onClick={() => saveModelNote(canonical, draftVal)}
-                                  type="button"
+                                  size="sm"
+                                  variant="primary"
                                 >
                                   {t('settings.modelPrefs.save')}
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
                           </div>
@@ -690,7 +685,7 @@ export function WorkflowSettingsView({
                       })}
                     </div>
                   )) : (
-                    <p className="dwf-settings-empty-hint" data-testid="workflow-setting-catalog-empty">
+                    <p className="dwf-settings-empty-hint" data-testid="workflow-setting-catalog-empty" role="status">
                       {t('settings.model.searchEmpty')}
                     </p>
                   )}

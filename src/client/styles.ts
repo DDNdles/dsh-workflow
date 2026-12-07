@@ -1109,7 +1109,7 @@ button.dwf-tl-head-btn {
 }
 
 /* ============================================================
-   Model Selector (ZCode-style grouped dropdown + effort picker)
+   Model Selector (built on @deepseek-ai/dsh-client-ui-primitives)
    ============================================================ */
 
 .dwf-model-select-wrap {
@@ -1133,43 +1133,44 @@ button.dwf-tl-head-btn {
 }
 
 .dwf-model-trigger {
+  anchor-name: var(--dwf-model-anchor);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--dwf-border);
-  border-radius: var(--dsw-radius-md, 7px);
-  background: var(--dwf-bg);
-  color: var(--dwf-text);
-  font-size: 12.5px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l3, var(--dwf-border));
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1, var(--dwf-bg));
+  color: var(--dsw-alias-label-primary, var(--dwf-text));
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .dwf-model-trigger:hover:not(:disabled) {
-  background: var(--dwf-surface-hover);
-}
-
-.dwf-model-trigger[aria-expanded='true'] {
-  border-color: var(--dwf-accent);
+  background: var(--dsw-alias-interactive-bg-hover, var(--dwf-surface-hover));
 }
 
 .dwf-model-trigger-copy {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
 .dwf-model-trigger-ic {
   flex: none;
-  color: var(--dwf-text-subtle);
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-secondary, var(--dwf-text-subtle));
 }
 
 .dwf-model-trigger-name {
@@ -1177,154 +1178,160 @@ button.dwf-tl-head-btn {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
 }
 
 .dwf-model-trigger-sub {
   flex: none;
   font-size: 11px;
-  color: var(--dwf-text-subtlest);
+  color: var(--dsw-alias-label-tertiary, var(--dwf-text-subtlest));
 }
 
-.dwf-model-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  min-width: 240px;
-  max-height: 300px;
-  overflow: hidden;
-  z-index: 40;
-  padding: 4px;
-  border: 1px solid var(--dwf-border);
-  border-radius: var(--dsw-radius-lg, 10px);
-  background: var(--dsw-alias-bg-layer-2, var(--dwf-card-bg));
-  box-shadow: var(--dsw-elevation-prominent, 0 10px 28px rgba(0, 0, 0, 0.28));
+.dwf-model-surface {
+  box-sizing: border-box;
+  position: fixed;
+  position-anchor: var(--dwf-model-anchor);
+  top: max(12px, calc(anchor(bottom) + 4px));
+  bottom: 12px;
+  left: 12px;
+  right: max(12px, anchor(right));
+  align-self: start;
+  justify-self: end;
+  position-try-fallbacks: --dwf-model-above, --dwf-model-below-start, --dwf-model-above-start;
+  margin: 0;
+  z-index: 1100;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.dwf-model-popover[hidden] {
-  display: none;
-}
-
-.dwf-model-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border: 1px solid var(--dwf-border);
-  border-radius: var(--dsw-radius-md, 7px);
-  background: var(--dwf-bg);
-  flex: none;
-}
-
-.dwf-model-search:focus-within {
-  border-color: var(--dwf-accent);
-}
-
-.dwf-model-search-ic {
-  flex: none;
-  color: var(--dwf-text-subtlest);
-}
-
-.dwf-model-search-input {
-  flex: 1 1 auto;
-  min-width: 0;
+  width: max-content;
+  height: fit-content;
+  min-width: min(max(260px, anchor-size(width)), calc(100vw - 24px));
+  max-width: min(380px, calc(100vw - 24px));
+  max-height: min(360px, calc(100dvh - 48px));
+  overflow: hidden;
+  padding: 4px;
   border: 0;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+@position-try --dwf-model-above {
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 4px));
+  align-self: end;
+}
+
+@position-try --dwf-model-below-start {
+  left: max(12px, anchor(left));
+  right: 12px;
+  justify-self: start;
+}
+
+@position-try --dwf-model-above-start {
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 4px));
+  left: max(12px, anchor(left));
+  right: 12px;
+  align-self: end;
+  justify-self: start;
+}
+
+.dwf-model-search-row {
+  position: relative;
+  flex-shrink: 0;
+  margin: 2px 0 3px;
+}
+
+.dwf-model-search-field {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  border: 0 solid transparent;
   background: transparent;
-  color: var(--dwf-text);
-  font-size: 12.5px;
+}
+
+.dwf-model-search-field.has-query {
+  padding-right: 30px;
+}
+
+.dwf-model-search-field:focus-within {
+  border-color: transparent;
+}
+
+.dwf-model-search-field input {
+  font-size: 12px;
   line-height: 18px;
-  outline: none;
-  padding: 0;
-}
-
-.dwf-model-search-input:focus-visible {
-  outline: none;
-}
-
-.dwf-model-search-input::placeholder {
-  color: var(--dwf-text-subtlest);
 }
 
 .dwf-model-search-clear {
-  flex: none;
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 0;
-  border-radius: 4px;
+  border: none;
+  border-radius: 50%;
   background: transparent;
-  color: var(--dwf-text-subtlest);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
 
 .dwf-model-search-clear:hover {
-  background: var(--dwf-surface-hover);
-  color: var(--dwf-text);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .dwf-model-list {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: 244px;
+  overflow-x: hidden;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .dwf-model-empty {
-  padding: 14px 8px;
-  text-align: center;
+  padding: 10px 8px;
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
-  color: var(--dwf-text-subtlest);
-}
-
-.dwf-model-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding-top: 4px;
-  border-top: 1px solid var(--dwf-border-subtle);
-  margin-top: 2px;
-}
-
-.dwf-model-group-label {
-  padding: 4px 8px 2px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--dwf-text-subtlest);
-  letter-spacing: 0.02em;
+  line-height: 18px;
 }
 
 .dwf-model-option {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md, 8px);
+  outline: none;
   background: transparent;
-  color: var(--dwf-text);
-  font-size: 12.5px;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
 }
 
-.dwf-model-option:hover:not(:disabled) {
-  background: var(--dwf-surface-hover);
+.dwf-model-option:hover:not(:disabled),
+.dwf-model-option:focus-visible:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.dwf-model-option.is-active {
-  background: color-mix(in srgb, var(--dwf-accent) 12%, transparent);
+.dwf-model-option:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
 }
 
 .dwf-model-option-copy {
@@ -1338,40 +1345,59 @@ button.dwf-tl-head-btn {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .dwf-model-option-id {
-  font-size: 10.5px;
-  color: var(--dwf-text-subtlest);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-label-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dwf-model-option-desc {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--dwf-text-subtlest);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
   margin-top: 2px;
   white-space: normal;
 }
 
 .dwf-model-option-check {
-  flex: none;
-  color: var(--dwf-accent);
+  display: grid;
+  place-items: center;
+  flex: 0 0 14px;
+  color: var(--dsw-alias-label-primary);
 }
 
 .dwf-model-effort {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 32px;
-  max-width: 104px;
-  padding: 0 7px;
-  border: 1px solid var(--dwf-border);
-  border-radius: var(--dsw-radius-md, 7px);
-  background: var(--dwf-bg);
-  color: var(--dwf-text);
+  max-width: 112px;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-border-l3, var(--dwf-border));
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1, var(--dwf-bg));
+  color: var(--dsw-alias-label-primary, var(--dwf-text));
+  font: inherit;
   font-size: 12px;
+  cursor: pointer;
+}
+
+.dwf-model-effort:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dwf-surface-hover));
+}
+
+.dwf-model-effort-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ============================================================

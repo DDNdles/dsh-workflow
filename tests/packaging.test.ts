@@ -25,19 +25,32 @@ const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'u
 const manifest = JSON.parse(read('package.json'));
 
 describe('package manifest', () => {
-  test('peerDependencies cover every @deepseek-ai import under src', () => {
-    const imports = new Set<string>();
+  test('peerDependencies cover host @deepseek-ai imports and client externals cover browser ui-primitives', () => {
+    const clientRoot = path.join(root, 'src', 'client') + path.sep;
+    const browserExternals = new Set(['@deepseek-ai/dsh-client-ui-primitives']);
+    const hostImports = new Set<string>();
+    const clientOnlyImports = new Set<string>();
     for (const file of walk(path.join(root, 'src'))) {
       if (!/\.(?:ts|tsx)$/.test(file)) continue;
       const source = fs.readFileSync(file, 'utf8');
       const pattern = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](@deepseek-ai\/[^'"]+)['"]/g;
-      for (const match of source.matchAll(pattern)) imports.add(packageName(match[1]));
+      for (const match of source.matchAll(pattern)) {
+        const pkg = packageName(match[1]);
+        if (file.startsWith(clientRoot) && browserExternals.has(pkg)) clientOnlyImports.add(pkg);
+        else hostImports.add(pkg);
+      }
     }
-    expect(imports.size).toBeGreaterThan(0);
+    expect(hostImports.size).toBeGreaterThan(0);
     const peers = manifest.peerDependencies ?? {};
-    for (const name of [...imports].sort()) {
+    for (const name of [...hostImports].sort()) {
       expect(peers[name], `${name} must be declared in peerDependencies`).toBeTypeOf('string');
       expect(peers[name].length, `${name} peer range must not be empty`).toBeGreaterThan(0);
+    }
+    const buildSource = read('scripts/build.mjs');
+    for (const name of [...clientOnlyImports].sort()) {
+      expect(manifest.devDependencies?.[name], `${name} must be declared in devDependencies`).toBeTypeOf('string');
+      expect(buildSource, `${name} must be externalized in scripts/build.mjs`).toContain(`'${name}'`);
+      expect(peers[name], `${name} is browser-provided via __ModuleLoader__ and must not be a host peerDependency`).toBeUndefined();
     }
     expect(manifest.peerDependenciesMeta ?? {}).toEqual({});
   });
@@ -158,6 +171,7 @@ describe('build outputs', () => {
       expect(fs.existsSync(file), `${relative} must exist; run npm run build first`).toBe(true);
       expect(read(relative), `${relative} must not reference a source map`).not.toContain('sourceMappingURL');
     }
+    expect(read('dist/client.js'), 'client bundle must externalize @deepseek-ai/dsh-client-ui-primitives to DSH __ModuleLoader__').toContain('require("@deepseek-ai/dsh-client-ui-primitives")');
   });
 
   test('vendor declaration files carry no sourceMappingURL comment', () => {

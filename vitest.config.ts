@@ -6,6 +6,7 @@ export default defineConfig({
     '@deepseek-ai/dsh-subagent':mock('dsh-subagent.ts'),
     '@deepseek-ai/dsh-llm':mock('dsh-llm.ts'),
     '@deepseek-ai/dsh-home-paths':mock('dsh-home-paths.ts'),
+    '@deepseek-ai/dsh-client-ui-primitives':mock('dsh-client-ui-primitives.tsx'),
   }},
   test:{include:['tests/**/*.test.ts'],testTimeout:30000,pool:'forks',maxWorkers:2},
 });
